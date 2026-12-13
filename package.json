@@ -30,7 +30,7 @@
     "./package.json": "./package.json"
   },
   "peerDependencies": {
-    "statius": "^0.8.0"
+    "statius": "^0.8.0 || ^0.9.0"
   },
   "engines": {
     "bun": ">=1.4.6"
