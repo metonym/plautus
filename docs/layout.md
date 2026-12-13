@@ -77,5 +77,6 @@ and drifting hashes with their evaluate-to-hash times.
 
 ## Related
 
+- [Design rules](rules.md)
 - [Baselines on disk](baselines.md)
 - [Image comparison](images.md)
