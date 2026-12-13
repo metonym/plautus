@@ -50,7 +50,49 @@ export const CONTRAST_LARGE_BOLD_FONT_PX: number = 18.66;
 
 type Rgba = readonly [number, number, number, number];
 
+const RGB_FUNCTION = /^rgba?\(\s*([^)]*)\)$/i;
+const SRGB_FUNCTION = /^color\(\s*srgb\s+([^)]*)\)$/i;
+const COLOR_PARTS = /\s*[,/]\s*|\s+/;
+
+// A `color(srgb)` number is of 1, so it scales by 255; a percentage is
+// of 255 in either.
+function channelOf(part: string | undefined, scale: number): number {
+  if (part === undefined) return Number.NaN;
+  return part.endsWith("%")
+    ? (Number.parseFloat(part) * 255) / 100
+    : Number.parseFloat(part) * scale;
+}
+
+// `rgb()` and `color(srgb)` are read here, since `Bun.color` rounds
+// each channel to a byte, and a composited color (12.5, 100.25) is
+// off by up to 0.4% of its ratio. Alpha is 0 to 255, as Bun.color's.
+function exactRgba(value: string): Rgba | undefined {
+  const rgb = RGB_FUNCTION.exec(value);
+  const srgb = rgb ? undefined : SRGB_FUNCTION.exec(value);
+  const body = rgb?.[1] ?? srgb?.[1];
+  if (body === undefined) return undefined;
+  const parts = body.trim().split(COLOR_PARTS);
+  const scale = rgb ? 1 : 255;
+  const alphaPart = parts[3];
+  const alpha =
+    alphaPart === undefined
+      ? 1
+      : alphaPart.endsWith("%")
+        ? Number.parseFloat(alphaPart) / 100
+        : Number.parseFloat(alphaPart);
+  const color: Rgba = [
+    channelOf(parts[0], scale),
+    channelOf(parts[1], scale),
+    channelOf(parts[2], scale),
+    Math.min(1, Math.max(0, alpha)) * 255,
+  ];
+  if (parts.length > 4 || !color.every(Number.isFinite)) return undefined;
+  return color;
+}
+
 function rgba(value: string): Rgba | undefined {
+  const exact = exactRgba(value.trim());
+  if (exact) return exact;
   const color = Bun.color(value, "[rgba]");
   if (!color) return undefined;
   return [color[0], color[1], color[2], color[3]];
@@ -435,6 +477,213 @@ export async function collectContrastNodes(
       limit: options.limit ?? CONTRAST_NODE_LIMIT,
     },
   );
+}
+
+/** Options for `contrastOf`, and for `toHaveContrast` on a locator. */
+export interface ContrastOfOptions {
+  /**
+   * The color property to read, such as `fill`, `stroke`,
+   * `border-top-color`, or `background-color`. Default `color`,
+   * which is held to the text ratio for its size; any other
+   * property to the non-text ratio, 3:1.
+   */
+  readonly property?: string;
+  /** A pseudo-element to read the property from, such as `::before`. */
+  readonly pseudo?: string;
+}
+
+/** The slice of a locator `contrastOf` needs: one evaluate. */
+export interface ContrastLocator {
+  evaluate<R, A>(
+    fn: (element: Element, arg: A) => R,
+    arg: A,
+  ): Promise<Awaited<R>>;
+}
+
+// The page sends colors, not a ratio, since the ratio is computed here
+// at full precision and the message shows both colors.
+interface ContrastReading {
+  readonly fg: string;
+  readonly bg: string;
+  readonly reason?: string;
+  readonly fontSizePx: number;
+  readonly fontWeight: number;
+}
+
+// Page side, self-contained since it is sent as source. Each box from
+// the element (or its pseudo-element) up to the root is a layer: its
+// background color, and its opacity, which fades the box and all it
+// holds over what is below, as the browser paints a group. The color
+// paints inside the innermost box. The backdrop is the same paint with
+// the color left out, so a color the element hides (opacity 0, fill
+// none) reads as the backdrop, a ratio of 1.
+function contrastInPage(
+  element: Element,
+  arg: { readonly property: string; readonly pseudo: string | null },
+): ContrastReading {
+  type Color = [number, number, number, number];
+  const canvas = document.createElement("canvas");
+  canvas.width = 1;
+  canvas.height = 1;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  const part = (value: string | undefined, scale: number): number => {
+    if (value === undefined) return Number.NaN;
+    return value.endsWith("%")
+      ? (Number.parseFloat(value) * 255) / 100
+      : Number.parseFloat(value) * scale;
+  };
+  // rgb() and color(srgb) keep their fractions; anything else the
+  // canvas converts, to bytes.
+  const parse = (value: string): Color | undefined => {
+    const text = value.trim();
+    if (text === "none" || text === "transparent") return [0, 0, 0, 0];
+    if (text.startsWith("url(")) return undefined;
+    const exact =
+      /^rgba?\(\s*([^)]*)\)$/i.exec(text) ??
+      /^color\(\s*srgb\s+([^)]*)\)$/i.exec(text);
+    if (exact) {
+      const scale = text.startsWith("color") ? 255 : 1;
+      const parts = (exact[1] ?? "").trim().split(/\s*[,/]\s*|\s+/);
+      const alpha = parts[3];
+      const color: Color = [
+        part(parts[0], scale),
+        part(parts[1], scale),
+        part(parts[2], scale),
+        alpha === undefined
+          ? 1
+          : alpha.endsWith("%")
+            ? Number.parseFloat(alpha) / 100
+            : Number.parseFloat(alpha),
+      ];
+      if (color.every(Number.isFinite)) return color;
+    }
+    if (!ctx) return undefined;
+    ctx.clearRect(0, 0, 1, 1);
+    ctx.fillStyle = "rgba(0, 0, 0, 0)";
+    ctx.fillStyle = text;
+    ctx.fillRect(0, 0, 1, 1);
+    const data = ctx.getImageData(0, 0, 1, 1).data;
+    return [data[0] ?? 0, data[1] ?? 0, data[2] ?? 0, (data[3] ?? 0) / 255];
+  };
+  const over = (top: Color, below: Color): Color => [
+    top[0] * top[3] + below[0] * (1 - top[3]),
+    top[1] * top[3] + below[1] * (1 - top[3]),
+    top[2] * top[3] + below[2] * (1 - top[3]),
+    1,
+  ];
+  const mix = (inner: Color, under: Color, opacity: number): Color => [
+    inner[0] * opacity + under[0] * (1 - opacity),
+    inner[1] * opacity + under[1] * (1 - opacity),
+    inner[2] * opacity + under[2] * (1 - opacity),
+    1,
+  ];
+  interface Box {
+    readonly bg: Color;
+    readonly opacity: number;
+    readonly image: boolean;
+  }
+  const own = getComputedStyle(element, arg.pseudo);
+  const styles: CSSStyleDeclaration[] = [own];
+  if (arg.pseudo !== null) styles.push(getComputedStyle(element));
+  for (let node = element.parentElement; node; node = node.parentElement) {
+    styles.push(getComputedStyle(node));
+  }
+  const fontSizePx = Number.parseFloat(own.fontSize);
+  const weight = Number.parseFloat(own.fontWeight);
+  const fontWeight = Number.isNaN(weight) ? 400 : weight;
+  const raw = own.getPropertyValue(arg.property);
+  const parsed = parse(raw);
+  const fail = (reason: string): ContrastReading => ({
+    fg: raw,
+    bg: "unknown",
+    reason,
+    fontSizePx,
+    fontWeight,
+  });
+  if (parsed === undefined) return fail(`${arg.property} is ${raw}`);
+  // SVG paint fades by its own opacity too, so a half fill-opacity
+  // counts as half alpha.
+  const paintOpacity =
+    arg.property === "fill" || arg.property === "stroke"
+      ? Number.parseFloat(own.getPropertyValue(`${arg.property}-opacity`))
+      : 1;
+  const fg: Color = [
+    parsed[0],
+    parsed[1],
+    parsed[2],
+    parsed[3] * (Number.isFinite(paintOpacity) ? paintOpacity : 1),
+  ];
+  // Outermost first. The innermost box's own background is the color
+  // itself when that is the property read, so it is left out.
+  const boxes: Box[] = styles
+    .map((style, index): Box => {
+      const layer =
+        index === 0 && arg.property === "background-color"
+          ? undefined
+          : parse(style.backgroundColor);
+      const opacity = Number.parseFloat(style.opacity);
+      return {
+        bg: layer ?? [0, 0, 0, 0],
+        opacity: Number.isFinite(opacity) ? opacity : 1,
+        image: style.backgroundImage !== "none",
+      };
+    })
+    .reverse();
+  // Paint below the innermost opaque box with no fade above it never
+  // shows, so a background image there doesn't matter.
+  let start = 0;
+  for (let index = 0; index < boxes.length; index++) {
+    const box = boxes[index];
+    if (box === undefined || box.opacity < 1) break;
+    if (box.bg[3] >= 1) start = index;
+  }
+  if (boxes.slice(start).some((box) => box.image))
+    return fail("background image");
+  const paint = (color: Color): Color => {
+    const render = (index: number, under: Color): Color => {
+      const box = boxes[index];
+      if (box === undefined) return over(color, under);
+      const inner = render(index + 1, over(box.bg, under));
+      return mix(inner, under, box.opacity);
+    };
+    return render(start, [255, 255, 255, 1]);
+  };
+  const text = (color: Color): string =>
+    `rgb(${color[0]}, ${color[1]}, ${color[2]})`;
+  return {
+    fg: text(paint(fg)),
+    bg: text(paint([0, 0, 0, 0])),
+    fontSizePx,
+    fontWeight,
+  };
+}
+
+async function readContrastOf(
+  locator: ContrastLocator,
+  options: ContrastOfOptions,
+): Promise<ContrastReading> {
+  return locator.evaluate(contrastInPage, {
+    property: options.property ?? "color",
+    pseudo: options.pseudo ?? null,
+  });
+}
+
+/**
+ * The WCAG 2 contrast of one element's color against the backdrop a
+ * viewer sees behind it, at full precision: `property` (default
+ * `color`) of the element, or of its `pseudo`-element, composited
+ * over every background up to the first opaque one, each box's
+ * opacity applied, then the white canvas. Undefined when a
+ * background image shows behind it, or the paint is a gradient.
+ */
+export async function contrastOf(
+  locator: ContrastLocator,
+  options: ContrastOfOptions = {},
+): Promise<number | undefined> {
+  const reading = await readContrastOf(locator, options);
+  return reading.reason === undefined
+    ? contrastRatio(reading.fg, reading.bg)
+    : undefined;
 }
 
 /** An axe violation with its nodes. */
@@ -855,6 +1104,9 @@ const ratioText = (ratio: number): string => `${sig(ratio)}:1`;
 // The last dim footer line of every result message, so a reader learns
 // which principle failed and where it is written down.
 const AXE_PRINCIPLE = "Accessible to everyone (WCAG 2, through axe-core)";
+const TEXT_PRINCIPLE = "Text contrast (WCAG 1.4.3)";
+const NON_TEXT_PRINCIPLE = "Non-text contrast (WCAG 1.4.11)";
+const CONTRAST_PRINCIPLE = "Contrast (WCAG 1.4.3 text, 1.4.11 non-text)";
 
 const textNodes = (n: number): string =>
   `${count(n)} text ${n === 1 ? "node" : "nodes"}`;
@@ -935,12 +1187,14 @@ function pageContrastFailure(
       verdict: `${count(failing.length)} of ${count(nodes.length)} text nodes below their contrast`,
       qualifier: `under ${selector}`,
       body: contrastRows(paint, failing),
+      footer: TEXT_PRINCIPLE,
     };
   }
   return {
     mark: "pass",
     verdict: "Contrast passes",
     qualifier: `${textNodes(nodes.length)} under ${selector}`,
+    footer: TEXT_PRINCIPLE,
   };
 }
 
@@ -967,7 +1221,111 @@ function pairFailure(paint: Paint, report: ContrastReport): Failure {
     mark: report.pass ? "pass" : "fail",
     verdict: `${pair} is ${report.pass ? ratio : paint.bad(ratio)}`,
     qualifier: `${sizeText(report)} needs ${ratioText(report.threshold)}`,
+    footer: TEXT_PRINCIPLE,
   };
+}
+
+function isContrastLocator(value: unknown): value is ContrastLocator {
+  return (
+    isRecord(value) &&
+    typeof value["evaluate"] === "function" &&
+    typeof value["evaluateAll"] === "function" &&
+    typeof value["goto"] !== "function"
+  );
+}
+
+// Named by its selector, `locator('svg path')`, since a reader finds the
+// element by it; a locator that can't print one is "the element".
+function locatorName(locator: ContrastLocator): string {
+  const print: unknown = Reflect.get(locator, "toString");
+  if (typeof print !== "function" || print === Object.prototype.toString)
+    return "the element";
+  const name: unknown = Reflect.apply(print, locator, []);
+  return typeof name === "string" ? name : "the element";
+}
+
+// Shown as the hex it rounds to, since a composited color has fractional
+// channels and a reader searches their stylesheet for hex.
+function shownColor(value: string): string {
+  const color = rgba(value);
+  if (color === undefined || color[3] < 255) return value;
+  const hex = [color[0], color[1], color[2]]
+    .map((channel) => Math.round(channel).toString(16).padStart(2, "0"))
+    .join("");
+  return `#${hex}`;
+}
+
+function locatorContrast(
+  hint: string,
+  locator: ContrastLocator,
+  expected: unknown,
+): Promise<MatcherReturnType> {
+  const options: ContrastOfOptions & { readonly minRatio?: number } = isRecord(
+    expected,
+  )
+    ? expected
+    : {};
+  const property = options.property ?? "color";
+  const target = `${options.pseudo ?? ""}${options.pseudo ? " " : ""}${property}`;
+  const principle = property === "color" ? TEXT_PRINCIPLE : NON_TEXT_PRINCIPLE;
+  return readContrastOf(locator, options).then(
+    (reading): MatcherReturnType => {
+      const ratio =
+        reading.reason === undefined
+          ? contrastRatio(reading.fg, reading.bg)
+          : undefined;
+      const needs =
+        typeof expected === "number"
+          ? expected
+          : (options.minRatio ??
+            (property === "color"
+              ? contrastThreshold(reading.fontSizePx, reading.fontWeight)
+              : CONTRAST_RATIO_NON_TEXT));
+      const pass = ratio !== undefined && ratio >= needs;
+      const name = locatorName(locator);
+      const kind =
+        property === "color"
+          ? `${sig(reading.fontSizePx)} px text`
+          : "non-text";
+      return {
+        pass,
+        name: "toHaveContrast",
+        expected: needs,
+        actual: ratio,
+        message: () => {
+          const paint = messagePaint();
+          const failure: Failure =
+            ratio === undefined
+              ? {
+                  verdict: `${target} of ${name} has no ratio`,
+                  qualifier: reading.reason ?? "a color didn't parse",
+                  footer: principle,
+                }
+              : {
+                  mark: pass ? "pass" : "fail",
+                  verdict: `${target} of ${name} is ${pass ? ratioText(ratio) : paint.bad(ratioText(ratio))}`,
+                  qualifier: `${kind} needs ${ratioText(needs)}`,
+                  body: [
+                    `  ${shownColor(reading.fg)} on ${shownColor(reading.bg)}, as composited`,
+                  ],
+                  footer: principle,
+                };
+          return failureMessage(hint, failure, paint);
+        },
+      };
+    },
+    (error: unknown): MatcherReturnType => ({
+      pass: false,
+      name: "toHaveContrast",
+      actual: locator,
+      expected,
+      message: () =>
+        failureMessage(hint, {
+          verdict: `Couldn't read the ${target} of ${locatorName(locator)}`,
+          body: [`  ${reasonOf(error)}`],
+        }),
+    }),
+  );
 }
 
 function toHaveContrast(
@@ -980,7 +1338,8 @@ function toHaveContrast(
         readonly minRatio?: number;
         readonly selector?: string;
         readonly limit?: number;
-      },
+      }
+    | (ContrastOfOptions & { readonly minRatio?: number }),
 ): MatcherReturnType | Promise<MatcherReturnType> {
   const hint = this.utils.matcherHint(
     "toHaveContrast",
@@ -1025,6 +1384,11 @@ function toHaveContrast(
       actual: report.ratio,
       message: pairMessage(report),
     };
+  }
+
+  // The received is a locator: measure its color over its backdrop.
+  if (isContrastLocator(received)) {
+    return locatorContrast(hint, received, expected);
   }
 
   // The received is a page: measure the text it renders.
@@ -1110,8 +1474,15 @@ function toHaveContrast(
         return failureMessage(
           hint,
           pass
-            ? { mark: "pass", verdict: `${ratio} meets ${needs}` }
-            : { verdict: `${paint.bad(ratio)} is below ${needs}` },
+            ? {
+                mark: "pass",
+                verdict: `${ratio} meets ${needs}`,
+                footer: CONTRAST_PRINCIPLE,
+              }
+            : {
+                verdict: `${paint.bad(ratio)} is below ${needs}`,
+                footer: CONTRAST_PRINCIPLE,
+              },
           paint,
         );
       },

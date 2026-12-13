@@ -29,7 +29,9 @@ export type {
   AxeSweepOptions,
   AxeViolation,
   ContrastInput,
+  ContrastLocator,
   ContrastNode,
+  ContrastOfOptions,
   ContrastReport,
   ContrastSweep,
 } from "./a11y.ts";
@@ -43,6 +45,7 @@ export {
   CONTRAST_RATIO_NON_TEXT,
   CONTRAST_RATIO_TEXT,
   contrastGrade,
+  contrastOf,
   contrastRatio,
   contrastThreshold,
   emulateA11yMedia,
