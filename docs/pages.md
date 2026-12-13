@@ -27,6 +27,43 @@ so a slow font cannot hang the suite.
 await settlePage(page, { timeoutMs: 2_000 });
 ```
 
+A hover or close delay is a `setTimeout`, not an animation,
+so a settled page can still have a tooltip about to open.
+`trackTimers(page)` tracks the page's pending timeouts,
+in this document and every one after it;
+call it before the action whose delays count.
+`settlePage(page, { timers: true })` then also waits
+until none is pending and the animations they start have ended,
+up to the same cap.
+Timeouts of 0 ms and those over `maxDelayMs` (default 1,000, the cap)
+aren't tracked: a longer one is a cache or a poll,
+not a delay to wait out.
+Without `trackTimers`, `timers: true` throws.
+
+```ts
+import { settlePage, trackTimers } from "plautus";
+
+await trackTimers(page);
+await page.hover(".tooltip-trigger");
+await settlePage(page, { timers: true });
+```
+
+Under `freezePage`, in either order with `trackTimers`,
+the clock's timers aren't tracked: they fire only when the test runs the
+clock, so `settlePage` doesn't wait on them.
+
+`settleScroll(locator)` waits until a scroller holds still:
+its scroll offsets, its scroll size,
+and the box of everything in it read the same for two frames in a row.
+A scroll event lands a frame after the scroll,
+and a virtual list renders, measures and corrects over the frames
+after that.
+
+```ts
+await list.evaluate((element) => element.scrollTo({ top: 2_000 }));
+await settleScroll(list);
+```
+
 `screenshot` after a settle replaces the old pattern:
 
 ```ts

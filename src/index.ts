@@ -262,8 +262,19 @@ export {
   summarizeInteractions,
   summarizeLongFrames,
 } from "./perf.ts";
-export type { SettleOptions, SettlePage } from "./settle.ts";
-export { SETTLE_TIMEOUT_MS, settlePage } from "./settle.ts";
+export type {
+  SettleLocator,
+  SettleOptions,
+  SettlePage,
+  TrackTimersOptions,
+  TrackTimersPage,
+} from "./settle.ts";
+export {
+  SETTLE_TIMEOUT_MS,
+  settlePage,
+  settleScroll,
+  trackTimers,
+} from "./settle.ts";
 export type { ShootOptions, ShootPage } from "./shoot.ts";
 export { shootPage, shootRows } from "./shoot.ts";
 import { a11yMatchers as a11y } from "./a11y.ts";
