@@ -1,6 +1,6 @@
 {
   "name": "plautus",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "UI quality checks for statius: design rules, visual diffs, a11y, speed.",
   "license": "MIT",
   "author": "Eric Liu (https://github.com/metonym)",
