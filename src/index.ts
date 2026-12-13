@@ -322,9 +322,13 @@ export type {
 } from "./sweep.ts";
 export {
   sweepColorScheme,
+  sweepContainer,
   sweepDir,
   sweepForcedColors,
+  sweepPseudoLocale,
   sweepRules,
+  sweepTextSpacing,
+  sweepTextZoom,
   sweepWidth,
 } from "./sweep.ts";
 import { a11yMatchers as a11y } from "./a11y.ts";

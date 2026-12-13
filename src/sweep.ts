@@ -182,6 +182,21 @@ const LAYOUT_RULES: readonly RuleName[] = [
   "tokens",
 ];
 
+// What longer or wider text can change, so a text axis reruns only
+// these: how it fits and wraps, what it pushes past an edge or under
+// another element, and the targets it widens.
+const TEXT_RULES: readonly RuleName[] = [
+  "overflow",
+  "borders",
+  "fits",
+  "aligned",
+  "pitch",
+  "occluded",
+  "target",
+  "readable",
+  "scroll",
+];
+
 // Across a whole page one ring per widget is expected, so the ring
 // rule counts each composite widget on its own.
 const RING_GROUPS =
@@ -274,6 +289,237 @@ export function sweepDir(dir: "ltr" | "rtl"): SweepAxis {
     },
     reset: async (page) => {
       await page.evaluate(restoreDir, undefined);
+    },
+  };
+}
+
+// Page side: every text node's text, and each placeholder and button
+// label, accented and padded by `expand` of its length, as a
+// translation runs longer. Code and form values keep theirs. The
+// originals stay on the window, so a reset puts each back; the same
+// seed pads the same way on every run.
+function pseudoLocalize([expand, seed]: readonly [number, number]): void {
+  const key = Symbol.for("plautus.pseudo-locale");
+  if (Reflect.get(window, key) !== undefined) return;
+  const kept: { node: Node; attr: string | null; value: string }[] = [];
+  Reflect.set(window, key, kept);
+  const plain = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+  const accented = [..."áƀçðéƒĝĥíĵķĺɱñóþǫŕšţúṽŵẋýžÅƁÇÐÉƑĜĤÎĴĶĻṀÑÖÞǪŔŠŢÛṼŴẊÝŽ"];
+  const pad = "ŀőŕéɱ ïþšûɱ ðőŀőŕ šîţ áɱéţ ";
+  let state = seed >>> 0 || 1;
+  const next = (): number => {
+    state ^= state << 13;
+    state ^= state >>> 17;
+    state ^= state << 5;
+    return (state >>> 0) % pad.length;
+  };
+  const convert = (text: string): string => {
+    const core = text.trim();
+    if (!/\p{L}/u.test(core)) return text;
+    const lead = text.slice(0, text.indexOf(core));
+    const trail = text.slice(lead.length + core.length);
+    const start = next();
+    let extra = "";
+    for (let i = 0; i < Math.ceil(core.length * expand); i++)
+      extra += pad[(start + i) % pad.length] ?? "";
+    const letters = [...core]
+      .map((c) => accented[plain.indexOf(c)] ?? c)
+      .join("");
+    return `${lead}[${letters}${extra}]${trail}`;
+  };
+  const skip =
+    "script, style, noscript, template, textarea, code, pre, kbd, samp";
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (!node.parentElement || node.parentElement.closest(skip)) continue;
+    const text = node.textContent ?? "";
+    const changed = convert(text);
+    if (changed === text) continue;
+    kept.push({ node, attr: null, value: text });
+    node.textContent = changed;
+  }
+  const labels =
+    "[placeholder], input[type=button][value], input[type=submit][value], input[type=reset][value]";
+  for (const el of document.body.querySelectorAll(labels)) {
+    const attr = el.hasAttribute("placeholder") ? "placeholder" : "value";
+    const value = el.getAttribute(attr) ?? "";
+    kept.push({ node: el, attr, value });
+    el.setAttribute(attr, convert(value));
+  }
+}
+
+function restoreLocale(): void {
+  const key = Symbol.for("plautus.pseudo-locale");
+  const kept: unknown = Reflect.get(window, key);
+  if (!Array.isArray(kept)) return;
+  for (const entry of kept.toReversed()) {
+    const node: unknown = Reflect.get(Object(entry), "node");
+    const attr: unknown = Reflect.get(Object(entry), "attr");
+    const value = String(Reflect.get(Object(entry), "value"));
+    if (node instanceof Element && typeof attr === "string")
+      node.setAttribute(attr, value);
+    else if (node instanceof Text) node.textContent = value;
+  }
+  Reflect.deleteProperty(window, key);
+}
+
+/**
+ * Pseudo-localized text: each text node, placeholder and button label
+ * accented and padded by `expand` (default 0.4) of its length, in
+ * brackets, as a translation runs longer and shows where it is cut.
+ * The same `seed` (default 1) pads the same way on every run, and the
+ * reset puts back every original. It can change text fit, overflow,
+ * nested edges, alignment, pitch, covered controls, target size,
+ * readable text and stray scrolls.
+ */
+export function sweepPseudoLocale(
+  options: { readonly expand?: number; readonly seed?: number } = {},
+): SweepAxis {
+  const args = [options.expand ?? 0.4, options.seed ?? 1] as const;
+  return {
+    axis: "locale",
+    name: "pseudo",
+    rules: TEXT_RULES,
+    when: "after-open",
+    apply: async (page) => {
+      await page.evaluate(pseudoLocalize, args);
+    },
+    reset: async (page) => {
+      await page.evaluate(restoreLocale, undefined);
+    },
+  };
+}
+
+// Page side: WCAG 1.4.12's spacing, in one style sheet the reset takes
+// out again. `!important` wins over the page's own rules, since a user
+// style sheet would too.
+function addTextSpacing(css: string): void {
+  if (document.querySelector("style[data-plautus-text-spacing]")) return;
+  const sheet = document.createElement("style");
+  sheet.setAttribute("data-plautus-text-spacing", "");
+  sheet.textContent = css;
+  (document.head ?? document.documentElement).append(sheet);
+}
+
+function removeTextSpacing(): void {
+  document.querySelector("style[data-plautus-text-spacing]")?.remove();
+}
+
+const TEXT_SPACING =
+  "* { line-height: 1.5 !important; letter-spacing: 0.12em !important; word-spacing: 0.16em !important; } p { margin-bottom: 2em !important; }";
+
+/**
+ * WCAG 1.4.12 text spacing: line height 1.5 times the font size,
+ * paragraph spacing 2 times, letter spacing 0.12 times and word
+ * spacing 0.16 times, which content must take without loss. It can
+ * change what longer text changes.
+ */
+export function sweepTextSpacing(): SweepAxis {
+  return {
+    axis: "text-spacing",
+    name: "text-spacing",
+    rules: TEXT_RULES,
+    when: "after-open",
+    apply: async (page) => {
+      await page.evaluate(addTextSpacing, TEXT_SPACING);
+    },
+    reset: async (page) => {
+      await page.evaluate(removeTextSpacing, undefined);
+    },
+  };
+}
+
+// Page side: an element's `style` attribute set over, with the one it
+// had kept on the window, null when it had none, so a reset leaves no
+// empty attribute behind.
+function setStyle([selector, css, key]: readonly [
+  string,
+  string,
+  string,
+]): number {
+  const id = Symbol.for(key);
+  if (Reflect.get(window, id) !== undefined) return 0;
+  const els = [...document.querySelectorAll(selector)].filter(
+    (el) => el instanceof HTMLElement || el instanceof SVGElement,
+  );
+  Reflect.set(
+    window,
+    id,
+    els.map((el) => ({ el, style: el.getAttribute("style") })),
+  );
+  for (const el of els)
+    el.setAttribute("style", `${el.getAttribute("style") ?? ""}; ${css}`);
+  return els.length;
+}
+
+function restoreStyle(key: string): void {
+  const id = Symbol.for(key);
+  const kept: unknown = Reflect.get(window, id);
+  if (!Array.isArray(kept)) return;
+  for (const entry of kept) {
+    const el: unknown = Reflect.get(Object(entry), "el");
+    const before: unknown = Reflect.get(Object(entry), "style");
+    if (!(el instanceof Element)) continue;
+    if (typeof before === "string") el.setAttribute("style", before);
+    else el.removeAttribute("style");
+  }
+  Reflect.deleteProperty(window, id);
+}
+
+function rootFontSize(): number {
+  return Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
+}
+
+/**
+ * WCAG 1.4.4 resize text: the root font size times `factor` (default
+ * 2), so text sized in `rem` or `em` grows as a reader's setting makes
+ * it. It can change what longer text changes.
+ */
+export function sweepTextZoom(factor = 2): SweepAxis {
+  const key = "plautus.text-zoom";
+  return {
+    axis: "text-zoom",
+    name: `zoom-${factor * 100}`,
+    rules: TEXT_RULES,
+    when: "after-open",
+    apply: async (page) => {
+      const size = await page.evaluate(rootFontSize, undefined);
+      await page.evaluate(setStyle, [
+        ":root",
+        `font-size: ${size * factor}px !important`,
+        key,
+      ] as const);
+    },
+    reset: async (page) => {
+      await page.evaluate(restoreStyle, key);
+    },
+  };
+}
+
+/**
+ * The width of the elements `selector` names, as a container query or
+ * a resizable pane sees it: `px` wide, at least and at most. It can
+ * change anything laid out, as the window's width can. Fails when the
+ * selector names nothing.
+ */
+export function sweepContainer(selector: string, px: number): SweepAxis {
+  const key = `plautus.container ${selector}`;
+  return {
+    axis: `container ${selector}`,
+    name: `container-${px}`,
+    rules: LAYOUT_RULES,
+    when: "after-open",
+    apply: async (page) => {
+      const found = await page.evaluate(setStyle, [
+        selector,
+        `width: ${px}px !important; min-width: ${px}px !important; max-width: ${px}px !important`,
+        key,
+      ] as const);
+      if (found === 0)
+        throw new Error(`plautus: sweepContainer found no ${selector}`);
+    },
+    reset: async (page) => {
+      await page.evaluate(restoreStyle, key);
     },
   };
 }
