@@ -9,25 +9,10 @@ its contrast and aria tree, and how fast it answers.
 The first run writes the baselines beside your tests;
 after that, a design-token change fails naming the node and what it did.
 
-```text
-✗ 0.47% of pixels changed · none allowed
-
-  see tests/.plautus/artifacts/home.spec.ts/home.chromium-darwin.diff.png
-  PLAUTUS_UPDATE=1 to accept
-
-✗ 3 of 3 nodes changed
-
-  card    grew 8 × 8 px
-          border-radius 8 → 6 px
-          padding 16 → 20 px
-  price   moved 4 px right, 4 px down
-          color #6b6b6b → #999999
-  search  moved 8 px down
-
-✗ 1 of 2 text nodes below their contrast · under body
-
-  price  2.85:1  of 4.5  #999999 on #ffffff
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/metonym/plautus/master/.github/assets/drift-dark.svg">
+  <img alt="statius test after a design-token change: the aria tree passes; toMatchScreenshot fails at 0.47% of pixels with its diff sheet; toMatchLayoutHash names the card's width, height, radius 8 to 6 px and padding 16 to 20 px, the price's offset and gray, and the search box moved 8 px; toHaveContrast fails the price at 2.85:1 against 4.5:1" src="https://raw.githubusercontent.com/metonym/plautus/master/.github/assets/drift-light.svg">
+</picture>
 
 That's one card restyled by a token change: radius, padding,
 and a lighter gray.
@@ -56,7 +41,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test("pixels", async ({ page }) => {
-  parity(await page.screenshot()).toMatchImage("home");
+  await parity(page).toMatchScreenshot("home");
 });
 
 test("layout", async ({ page }) => {
@@ -110,7 +95,7 @@ Diff sheets and received files go to `.plautus/`; ignore it.
 The pages ship in the package, under `node_modules/plautus/docs/`.
 
 - [Image comparison](https://github.com/metonym/plautus/blob/master/docs/images.md):
-  `toMatchImage`, tolerance, masks, diff sheets
+  `toMatchScreenshot`, `toMatchImage`, tolerance, masks, diff sheets
 - [Baselines on disk](https://github.com/metonym/plautus/blob/master/docs/baselines.md):
   where they live, CI, updates
 - [Layout checks](https://github.com/metonym/plautus/blob/master/docs/layout.md):
