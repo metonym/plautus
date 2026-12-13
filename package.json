@@ -1,0 +1,39 @@
+{
+  "name": "plautus",
+  "version": "0.1.0",
+  "description": "Visual regression checks for statius: pixels, layout, a11y, speed.",
+  "license": "MIT",
+  "author": "Eric Liu (https://github.com/metonym)",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/metonym/plautus.git"
+  },
+  "homepage": "https://github.com/metonym/plautus",
+  "bugs": "https://github.com/metonym/plautus/issues",
+  "keywords": [
+    "test",
+    "e2e",
+    "browser",
+    "statius",
+    "visual-regression",
+    "screenshot",
+    "image",
+    "bun",
+    "zero-dependency"
+  ],
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./src/index.ts"
+    },
+    "./package.json": "./package.json"
+  },
+  "peerDependencies": {
+    "statius": "^0.8.0"
+  },
+  "engines": {
+    "bun": ">=1.4.6"
+  },
+  "sideEffects": false
+}

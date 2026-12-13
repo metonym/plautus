@@ -1,0 +1,103 @@
+# Image comparison
+
+`toMatchImage` holds a PNG to an expected PNG or a stored baseline,
+pixel by pixel, and fails with the share that changed
+and a diff sheet to open.
+
+## Compare two images
+
+```ts
+import { expect } from "statius";
+import { parityMatchers } from "plautus";
+
+const parityExpect = expect.extend(parityMatchers);
+parityExpect(actualPng).toMatchImage(expectedPng);
+```
+
+`toMatchImage` compares PNG bytes pixel by pixel against PNG bytes
+or against a named baseline on disk ([baselines](baselines.md)).
+Given anything else, it fails saying what it takes.
+Options set the tolerance, masks, trim, the share that may differ,
+and where to write a diff sheet:
+
+```ts
+parityExpect(actualPng).toMatchImage(expectedPng, {
+  tolerance: 40,
+  mask: [{ x: 0, y: 0, width: 16, height: 16 }],
+  trim: 2,
+  maxDiffsPercent: 3,
+  diffPath: "parity-diff.png",
+});
+```
+
+The share defaults to 3% against an expected image,
+which another renderer may have drawn,
+and to 0 against a named baseline, which the same browser drew.
+
+The report is the differing share percent, the mean difference over 255,
+and the diff sheet path when one was written.
+A failure leads with the verdict, then what to open and how to accept:
+
+```text
+✗ 0.47% of pixels changed · none allowed
+
+  see tests/.plautus/artifacts/home.spec.ts/home.chromium-darwin.diff.png
+  PLAUTUS_UPDATE=1 to accept
+```
+
+Both images composite over an opaque `background` (white by default)
+before comparing, so a transparent pixel counts as the color behind it.
+Images of different sizes fail, so a truncated or overflowing render
+can't pass on the part that matches;
+`sizes: "overlap"` compares the top-left overlap alone.
+
+## Native pixel diff
+
+`compareImages` decodes both PNGs, then runs its pixel loop natively in
+process: the C core at `src/native/diff.c` is built once per source
+revision and loaded through Bun FFI,
+so no process spawns and no new dependency joins.
+
+```ts
+import { diffRgba, diffRgbaNative } from "plautus";
+
+const report = compareImages(actualPng, expectedPng);
+diffRgbaNative(); // true when the C core loaded
+```
+
+The rule is `compareImages`' rule: both pixels composite over the
+background, a pixel differs when its largest channel difference passes
+the tolerance, and masked and trimmed pixels leave the share
+and the mean.
+`diffRgbaJs` runs the same counts in TypeScript,
+so a consumer can hold one engine against the other;
+a noisy test pair gives identical counts on both.
+Off darwin or linux, or without a C compiler,
+`diffNativeAvailable()` reports false and the TypeScript loop runs with
+the same counts.
+
+The same C core unfilters PNG rows for `decodePng`;
+`decodePngJs` unfilters them in TypeScript, to the same RGBA,
+for every filter type and color type the decoder reads.
+
+Byte-equal PNGs skip all of it: `compareImages` checks the bytes first,
+and an equal pair passes at 0% with the size read from the header,
+no decode, and no diff sheet, since the sheet would show no difference.
+Two native renders of one row byte-repeat, so they compare this way.
+
+One call after a warm-up, median of 10 to 15 runs,
+on a screenshot-like page, rows filtered adaptively as libpng does
+(Apple M2, load 3.5 to 4.5):
+
+| Call | 740x500 | 1280x8000 |
+| --- | ---: | ---: |
+| `compareImages`, equal bytes | 12.0 µs | 70.0 µs |
+| `compareImages`, 1% of pixels differ | 3.20 ms | 64.5 ms |
+| `decodePng` | 767 µs | 15.4 ms |
+| `decodePngJs` | 4.22 ms | 66.0 ms |
+
+## Related
+
+- [Baselines on disk](baselines.md)
+- [Page capture](pages.md)
+- [SwiftUI against web](native.md)
