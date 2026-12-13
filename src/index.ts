@@ -266,6 +266,8 @@ export type {
   AlignedOptions,
   PageOverflowOptions,
   PitchOptions,
+  ProximityOptions,
+  ReadableOptions,
   RuleDefaults,
   RuleEdge,
   RuleFinding,
@@ -276,6 +278,10 @@ export type {
   RulesLocator,
   RulesPage,
   SingleRingOptions,
+  SpacingOptions,
+  StrayScrollOptions,
+  TargetSizeOptions,
+  TokensOptions,
 } from "./rules.ts";
 export {
   findRuleProblems,

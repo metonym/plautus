@@ -16,6 +16,7 @@ import {
   type RuleProblem,
   type RuleRequest,
   type RuleResult,
+  type RuleTokens,
 } from "./rules-page.ts";
 
 export type { RuleEdge, RuleName } from "./rules-page.ts";
@@ -81,6 +82,65 @@ export const RULE_PRINCIPLES: Readonly<Record<RuleName, RulePrinciple>> = {
     principle: "WCAG 2.4.7",
     source: "https://www.w3.org/WAI/WCAG22/Understanding/focus-visible",
     why: "one ring says where focus or the selection is; two say nothing",
+  },
+  occluded: {
+    matcher: "toBeClickable",
+    name: "Operability",
+    principle: "WCAG 2.5.8, Fitts's law",
+    source:
+      "https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum, Fitts's law (Fitts, 1954)",
+    why: "a click lands on what covers a control, not on the control it shows",
+  },
+  tokens: {
+    matcher: "toUseTokens",
+    name: "Consistency",
+    principle: "Nielsen #4",
+    source:
+      "https://www.nngroup.com/articles/consistency-and-standards/ (Nielsen, 1994)",
+    why: "a value off the tokens is a one-off that drifts from every other screen",
+  },
+  spacing: {
+    matcher: "toFollowSpacingScale",
+    name: "Rhythm",
+    principle: "spacing scale",
+    source: "a modular spacing scale, as design systems set one in 4 px steps",
+    why: "space on one scale repeats; a step off it reads as a mistake",
+  },
+  proximity: {
+    matcher: "toGroupByProximity",
+    name: "Proximity",
+    principle: "Gestalt proximity",
+    source: "Gestalt law of proximity (Wertheimer, 1923)",
+    why: "what sits close reads as one group, so groups need more space between them than inside",
+  },
+  target: {
+    matcher: "toHaveTargetSize",
+    name: "Target size",
+    principle: "WCAG 2.5.8, Fitts's law",
+    source:
+      "https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum, Fitts's law (Fitts, 1954)",
+    why: "a small target beside another is slow to hit, and a miss lands on its neighbor",
+  },
+  readable: {
+    matcher: "toHaveReadableText",
+    name: "Legibility",
+    principle: "WCAG 1.4.8",
+    source: "https://www.w3.org/WAI/WCAG22/Understanding/visual-presentation",
+    why: "small text strains the eye, and a long line loses the reader at each return",
+  },
+  scroll: {
+    matcher: "toHaveNoStrayScroll",
+    name: "Clarity",
+    principle: "no accidental affordances",
+    source: "signifiers (Norman, The Design of Everyday Things, 2013)",
+    why: "a scrollbar that scrolls a few pixels promises content that isn't there",
+  },
+  images: {
+    matcher: "toHaveSharpImages",
+    name: "Fidelity",
+    principle: "an image at its own pixels",
+    source: "https://web.dev/articles/serve-responsive-images",
+    why: "an upscaled image blurs, a stretched one distorts, and an oversized one costs bytes nobody sees",
   },
 };
 
@@ -184,6 +244,81 @@ export interface RuleOptions extends RuleDefaults {
   readonly skip?: string;
   /** `toHaveNoPageOverflow`: a page taller than the window fails too. */
   readonly vertical?: boolean;
+  /** `toUseTokens`: the colors allowed. */
+  readonly colors?: readonly string[];
+  /** `toUseTokens`: the font sizes allowed, in px or as CSS lengths. */
+  readonly fontSizes?: readonly (number | string)[];
+  /** `toUseTokens`: the line heights allowed: a ratio, or a CSS length. */
+  readonly lineHeights?: readonly (number | string)[];
+  /** `toUseTokens`: the font weights allowed. */
+  readonly fontWeights?: readonly number[];
+  /** `toUseTokens`: the root's custom properties are tokens too. */
+  readonly fromRoot?: boolean;
+  /** `toFollowSpacingScale`: the steps, in CSS px. */
+  readonly scale?: readonly number[];
+  /** `toGroupByProximity`: the items in each group. */
+  readonly items?: string;
+  /** `toHaveTargetSize`: the least width and height, in CSS px. */
+  readonly min?: number;
+  /** `toHaveReadableText`: the smallest text, in CSS px. */
+  readonly minPx?: number;
+  /** `toHaveReadableText`: the longest line, in characters; 0 is off. */
+  readonly maxLineChars?: number;
+  /** `toHaveNoStrayScroll`: the most a stray scroll moves, in CSS px. */
+  readonly maxPx?: number;
+}
+
+/** Options for `toUseTokens`; a kind left out isn't checked. */
+export interface TokensOptions extends RuleDefaults {
+  /** The colors allowed, as any CSS color. */
+  readonly colors?: readonly string[];
+  /** The font sizes allowed: px, or a CSS length such as `1rem`. */
+  readonly fontSizes?: readonly (number | string)[];
+  /** The line heights allowed: a ratio such as 1.5, or a CSS length. */
+  readonly lineHeights?: readonly (number | string)[];
+  /** The font weights allowed. */
+  readonly fontWeights?: readonly number[];
+  /**
+   * The root's custom properties are tokens too: each color a color,
+   * each length a size or line height, each number a weight or ratio.
+   * Default `false`.
+   */
+  readonly fromRoot?: boolean;
+}
+
+/** Options for `toFollowSpacingScale`. */
+export interface SpacingOptions extends RuleDefaults {
+  /**
+   * The steps padding, margin and gap may take, in CSS px.
+   * Default 0, 2, 4, 8, 12, 16, 24, 32, 40, 48, 64, 80, 96.
+   */
+  readonly scale?: readonly number[];
+}
+
+/** Options for `toGroupByProximity`. */
+export interface ProximityOptions extends RuleDefaults {
+  /** The items in each group. Default its children. */
+  readonly items?: string;
+}
+
+/** Options for `toHaveTargetSize`. */
+export interface TargetSizeOptions extends RuleDefaults {
+  /** The least width and height, in CSS px. Default 24. */
+  readonly min?: number;
+}
+
+/** Options for `toHaveReadableText`. */
+export interface ReadableOptions extends RuleDefaults {
+  /** The smallest text, in CSS px. Default 12. */
+  readonly minPx?: number;
+  /** The longest line of prose, in characters; 0 is off. Default 80. */
+  readonly maxLineChars?: number;
+}
+
+/** Options for `toHaveNoStrayScroll`. */
+export interface StrayScrollOptions extends RuleDefaults {
+  /** The most a stray scroll moves, in CSS px. Default 4. */
+  readonly maxPx?: number;
 }
 
 /** Options for `toBeAligned`. */
@@ -286,6 +421,28 @@ function isScope(value: unknown): value is RuleScope {
   );
 }
 
+// Tokens cross into the page as CSS values, since only the page can
+// compute them: a bare number is px for a font size and a ratio for a
+// line height, as CSS reads one.
+function tokensOf(options: RuleOptions): RuleTokens {
+  const css = (
+    values: readonly (number | string)[] | undefined,
+    unit: string,
+  ): readonly string[] | null =>
+    values === undefined
+      ? null
+      : values.map((value) =>
+          typeof value === "number" ? `${value}${unit}` : value,
+        );
+  return {
+    colors: options.colors ?? null,
+    fontSizes: css(options.fontSizes, "px"),
+    lineHeights: css(options.lineHeights, ""),
+    fontWeights: css(options.fontWeights, ""),
+    fromRoot: options.fromRoot ?? false,
+  };
+}
+
 function request(
   rule: RuleName,
   options: RuleOptions,
@@ -299,6 +456,15 @@ function request(
     ...(options.grid === undefined ? {} : { grid: options.grid }),
     ...(options.vertical === undefined ? {} : { vertical: options.vertical }),
     ...(options.skip === undefined ? {} : { skip: options.skip }),
+    ...(rule === "tokens" ? { tokens: tokensOf(options) } : {}),
+    ...(options.scale === undefined ? {} : { scale: options.scale }),
+    ...(options.items === undefined ? {} : { items: options.items }),
+    ...(options.min === undefined ? {} : { min: options.min }),
+    ...(options.minPx === undefined ? {} : { minPx: options.minPx }),
+    ...(options.maxLineChars === undefined
+      ? {}
+      : { maxLineChars: options.maxLineChars }),
+    ...(options.maxPx === undefined ? {} : { maxPx: options.maxPx }),
     hidden: settings.hidden.join(", "),
     unstableIds: settings.unstableIds?.source ?? "",
     unstableClasses: settings.unstableClasses?.source ?? "",
@@ -443,10 +609,8 @@ async function collect(
 ): Promise<Collected> {
   const settings = resolve(suite.defaults, options);
   const locator = toLocator(scope);
-  const result: RuleResult = await locator.evaluateAll(
-    measureRules,
-    request(rule, options, settings),
-  );
+  const req = request(rule, options, settings);
+  const result: RuleResult = await locator.evaluateAll(measureRules, req);
   const problems: RuleProblem[] = [...result.problems];
   if (result.hover.length > 0) {
     const page = pageOf(scope, locator);
@@ -529,6 +693,37 @@ function verdict(
         ? `${count(rings)} rings where 1 is allowed`
         : `${plural(groups, "group")} show more than one ring`;
     }
+    case "occluded":
+      return `${count(n)} of ${plural(checked, "control")} covered`;
+    case "tokens":
+      return `${plural(n, "value")} off the tokens`;
+    case "spacing":
+      return `${count(n)} of ${plural(checked, "element")} off the spacing scale`;
+    case "proximity":
+      return `${count(n)} of ${plural(checked, "group")} too close to another`;
+    case "target":
+      return `${count(n)} of ${plural(checked, "target")} too small and too close`;
+    case "readable": {
+      const small = of((f) => f.kind === "small text");
+      const long = of((f) => f.kind === "long lines");
+      return [
+        small > 0
+          ? `${count(small)} of ${plural(checked, "text element")} too small`
+          : "",
+        long > 0 ? `${plural(long, "block")} with lines too long` : "",
+      ]
+        .filter(Boolean)
+        .join(", ");
+    }
+    case "scroll":
+      return `${plural(n, "stray scroll")} of a few pixels`;
+    case "images": {
+      const kinds = ["upscaled", "stretched", "oversized"]
+        .map((kind) => ({ kind, n: of((f) => f.kind === kind) }))
+        .filter(({ n: some }) => some > 0)
+        .map(({ kind, n: some }) => `${count(some)} ${kind}`);
+      return `${kinds.join(", ")} of ${plural(checked, "image")}`;
+    }
   }
 }
 
@@ -554,6 +749,14 @@ const LEAST: Readonly<Record<RuleName, number>> = {
   borders: 1,
   overflow: 1,
   ring: 1,
+  occluded: 1,
+  tokens: 1,
+  spacing: 1,
+  proximity: 2,
+  target: 1,
+  readable: 1,
+  scroll: 1,
+  images: 1,
 };
 
 function ruleFailure(
@@ -691,11 +894,75 @@ function toHaveSingleRing(
   return matchRule(this, received, "ring", options);
 }
 
+function toBeClickable(
+  this: ExpectMatcherState,
+  received: unknown,
+  options: RuleDefaults = {},
+): MatcherReturnType | Promise<MatcherReturnType> {
+  return matchRule(this, received, "occluded", options);
+}
+
+function toUseTokens(
+  this: ExpectMatcherState,
+  received: unknown,
+  options: TokensOptions,
+): MatcherReturnType | Promise<MatcherReturnType> {
+  return matchRule(this, received, "tokens", options, "options");
+}
+
+function toFollowSpacingScale(
+  this: ExpectMatcherState,
+  received: unknown,
+  options: SpacingOptions = {},
+): MatcherReturnType | Promise<MatcherReturnType> {
+  return matchRule(this, received, "spacing", options);
+}
+
+function toGroupByProximity(
+  this: ExpectMatcherState,
+  received: unknown,
+  options: ProximityOptions = {},
+): MatcherReturnType | Promise<MatcherReturnType> {
+  return matchRule(this, received, "proximity", options);
+}
+
+function toHaveTargetSize(
+  this: ExpectMatcherState,
+  received: unknown,
+  options: TargetSizeOptions = {},
+): MatcherReturnType | Promise<MatcherReturnType> {
+  return matchRule(this, received, "target", options);
+}
+
+function toHaveReadableText(
+  this: ExpectMatcherState,
+  received: unknown,
+  options: ReadableOptions = {},
+): MatcherReturnType | Promise<MatcherReturnType> {
+  return matchRule(this, received, "readable", options);
+}
+
+function toHaveNoStrayScroll(
+  this: ExpectMatcherState,
+  received: unknown,
+  options: StrayScrollOptions = {},
+): MatcherReturnType | Promise<MatcherReturnType> {
+  return matchRule(this, received, "scroll", options);
+}
+
+function toHaveSharpImages(
+  this: ExpectMatcherState,
+  received: unknown,
+  options: RuleDefaults = {},
+): MatcherReturnType | Promise<MatcherReturnType> {
+  return matchRule(this, received, "images", options);
+}
+
 /**
  * The design rule matchers for `expect.extend`. Each holds a page, a
- * locator, or locators to one rule, in one evaluate, and a failure
- * names the principle, each offending element by a short CSS path, and
- * what was measured. A scope with nothing to measure fails.
+ * locator, or locators to one rule, and a failure names the principle,
+ * each offending element by a short CSS path, and what was measured. A
+ * scope with nothing to measure fails.
  *
  * - `toBeAligned({ edge, ink, tolerance })`: the elements share an edge.
  * - `toKeepPitch({ grid, skip, tolerance })`: rows keep one pitch.
@@ -707,6 +974,19 @@ function toHaveSingleRing(
  *   sideways.
  * - `toHaveSingleRing({ skip })`: each group holds at most one focus
  *   or selection ring.
+ * - `toBeClickable()`: nothing covers a control where a pointer lands.
+ * - `toUseTokens({ colors, fontSizes, lineHeights, fontWeights,
+ *   fromRoot })`: every color and type value is a token.
+ * - `toFollowSpacingScale({ scale })`: padding, margin and gap are on
+ *   the scale.
+ * - `toGroupByProximity({ items })`: groups sit at least twice as far
+ *   apart as their items.
+ * - `toHaveTargetSize({ min })`: targets are 24 px, or spaced as WCAG
+ *   2.5.8 allows.
+ * - `toHaveReadableText({ minPx, maxLineChars })`: no tiny text, no
+ *   long lines.
+ * - `toHaveNoStrayScroll({ maxPx })`: no scroller scrolls a few pixels.
+ * - `toHaveSharpImages()`: no image upscaled, stretched or oversized.
  */
 export const ruleMatchers: {
   readonly toBeAligned: typeof toBeAligned;
@@ -715,6 +995,14 @@ export const ruleMatchers: {
   readonly toHaveNoNestedBorders: typeof toHaveNoNestedBorders;
   readonly toHaveNoPageOverflow: typeof toHaveNoPageOverflow;
   readonly toHaveSingleRing: typeof toHaveSingleRing;
+  readonly toBeClickable: typeof toBeClickable;
+  readonly toUseTokens: typeof toUseTokens;
+  readonly toFollowSpacingScale: typeof toFollowSpacingScale;
+  readonly toGroupByProximity: typeof toGroupByProximity;
+  readonly toHaveTargetSize: typeof toHaveTargetSize;
+  readonly toHaveReadableText: typeof toHaveReadableText;
+  readonly toHaveNoStrayScroll: typeof toHaveNoStrayScroll;
+  readonly toHaveSharpImages: typeof toHaveSharpImages;
 } = {
   toBeAligned,
   toKeepPitch,
@@ -722,4 +1010,12 @@ export const ruleMatchers: {
   toHaveNoNestedBorders,
   toHaveNoPageOverflow,
   toHaveSingleRing,
+  toBeClickable,
+  toUseTokens,
+  toFollowSpacingScale,
+  toGroupByProximity,
+  toHaveTargetSize,
+  toHaveReadableText,
+  toHaveNoStrayScroll,
+  toHaveSharpImages,
 };

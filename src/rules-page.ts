@@ -17,7 +17,30 @@ export type RuleEdge =
 
 /** The design rules, by the short name a finding carries. */
 export type RuleName =
-  "aligned" | "pitch" | "fits" | "borders" | "overflow" | "ring";
+  | "aligned"
+  | "pitch"
+  | "fits"
+  | "borders"
+  | "overflow"
+  | "ring"
+  | "occluded"
+  | "tokens"
+  | "spacing"
+  | "proximity"
+  | "target"
+  | "readable"
+  | "scroll"
+  | "images";
+
+// The design tokens `toUseTokens` allows, as CSS values; `null` leaves
+// a kind unchecked unless the root's custom properties hold some.
+export interface RuleTokens {
+  readonly colors: readonly string[] | null;
+  readonly fontSizes: readonly string[] | null;
+  readonly lineHeights: readonly string[] | null;
+  readonly fontWeights: readonly string[] | null;
+  readonly fromRoot: boolean;
+}
 
 // What the node side asks for: plain data, since it crosses into the
 // page. The pattern options travel as RegExp sources.
@@ -33,6 +56,13 @@ export interface RuleRequest {
   readonly unstableIds: string;
   readonly unstableClasses: string;
   readonly tooltipTriggers: string;
+  readonly tokens?: RuleTokens;
+  readonly scale?: readonly number[];
+  readonly items?: string;
+  readonly min?: number;
+  readonly minPx?: number;
+  readonly maxLineChars?: number;
+  readonly maxPx?: number;
 }
 
 /** What one finding names: `kind` and `path` stay put across runs. */
@@ -1063,6 +1093,833 @@ export async function measureRules(
     return { checked, problems, summary: "elements", hover: [] };
   };
 
+  // What a pointer or the keyboard reaches: links, buttons, form fields,
+  // button roles and anything with a tabindex. An element the scope
+  // names counts too when it is one, or holds none, since then it is
+  // the control a test points at; a container only holds its controls.
+  const CONTROLS =
+    "a[href], area[href], button, input:not([type=hidden]), select, textarea, summary, [role=button], [tabindex]";
+  const skipped = (el: Element): boolean =>
+    !!el.closest("script, style, template, noscript, head") ||
+    !visible(el) ||
+    hiddenClass(el) ||
+    hiddenOnPurpose(el);
+  const usable = (el: Element): boolean =>
+    !el.matches(":disabled") && !el.closest("[inert]") && shown(el);
+  const inOrder = (els: Iterable<Element>): Element[] =>
+    [...new Set(els)].sort((a, b) =>
+      a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1,
+    );
+  const isPage = (el: Element): boolean =>
+    el === document.documentElement || el === document.body;
+  const controls = (): Element[] =>
+    inOrder(
+      roots.flatMap((root) => {
+        const inside = [...root.querySelectorAll(CONTROLS)];
+        const own =
+          !isPage(root) && (root.matches(CONTROLS) || inside.length === 0);
+        return own ? [root, ...inside] : inside;
+      }),
+    ).filter(usable);
+  const sizeOf = (box: Box): string =>
+    `${px(box.right - box.left)} x ${px(box.bottom - box.top)}`;
+  const boxOf = (el: Element): Box => {
+    const { left, right, top, bottom } = el.getBoundingClientRect();
+    return { left, right, top, bottom };
+  };
+  const gapBetween = (a: Box, b: Box): number =>
+    Math.hypot(
+      Math.max(0, b.left - a.right, a.left - b.right),
+      Math.max(0, b.top - a.bottom, a.top - b.bottom),
+    );
+  // The points a pointer may land on: the center, and halfway from it
+  // to each edge, so a rounded corner is never taken for a cover. Only
+  // points in the window are tested, since nothing hits outside it.
+  const covers = (
+    el: Element,
+  ): { names: string[]; tested: number; cover: Element | null } => {
+    const box = el.getBoundingClientRect();
+    const x = (box.left + box.right) / 2;
+    const y = (box.top + box.bottom) / 2;
+    const dx = box.width / 4;
+    const dy = box.height / 4;
+    const points = [
+      { name: "center", x, y },
+      { name: "top", x, y: y - dy },
+      { name: "right", x: x + dx, y },
+      { name: "bottom", x, y: y + dy },
+      { name: "left", x: x - dx, y },
+    ];
+    const doc = document.documentElement;
+    // A control in a shadow root is hit through its own root, so its
+    // host doesn't cover it.
+    const root = el.getRootNode();
+    const from = root instanceof ShadowRoot ? root : document;
+    const names: string[] = [];
+    let tested = 0;
+    let cover: Element | null = null;
+    for (const point of points) {
+      if (
+        point.x < 0 ||
+        point.y < 0 ||
+        point.x >= doc.clientWidth ||
+        point.y >= doc.clientHeight
+      )
+        continue;
+      tested++;
+      const hit = from.elementFromPoint(point.x, point.y);
+      // A label that activates the control reaches it too.
+      if (hit && (el.contains(hit) || hit.closest("label")?.control === el))
+        continue;
+      names.push(point.name);
+      cover ??= hit;
+    }
+    return { names, tested, cover };
+  };
+
+  // Brings a control into the middle of the window when it isn't wholly
+  // in it, keeping where every scroller was, so `restoreScroll` puts
+  // the page back as it was found.
+  const scrolls = new Map<Element, readonly [number, number]>();
+  const windowAt = [scrollX, scrollY] as const;
+  const bringIntoView = (el: Element): void => {
+    const box = el.getBoundingClientRect();
+    const doc = document.documentElement;
+    if (
+      box.left >= 0 &&
+      box.top >= 0 &&
+      box.right <= doc.clientWidth &&
+      box.bottom <= doc.clientHeight
+    )
+      return;
+    for (let node = el.parentElement; node; node = node.parentElement)
+      if (!scrolls.has(node))
+        scrolls.set(node, [node.scrollLeft, node.scrollTop]);
+    el.scrollIntoView({
+      block: "center",
+      inline: "center",
+      behavior: "instant",
+    });
+  };
+  const restoreScroll = (): void => {
+    for (const [node, [left, top]] of scrolls)
+      node.scrollTo({ left, top, behavior: "instant" });
+    window.scrollTo({
+      left: windowAt[0],
+      top: windowAt[1],
+      behavior: "instant",
+    });
+  };
+
+  const checkOccluded = (): RuleResult => {
+    const problems: RuleProblem[] = [];
+    let checked = 0;
+    try {
+      for (const el of controls()) {
+        // A control that lets the pointer through opts out of it.
+        if (style(el).pointerEvents === "none") continue;
+        bringIntoView(el);
+        const { names, tested, cover } = covers(el);
+        if (tested === 0) continue;
+        checked++;
+        if (names.length === 0) continue;
+        const box = boxOf(el);
+        const above = cover ? boxOf(cover) : box;
+        const overlap = {
+          left: Math.max(box.left, above.left),
+          right: Math.min(box.right, above.right),
+          top: Math.max(box.top, above.top),
+          bottom: Math.min(box.bottom, above.bottom),
+        };
+        problems.push(
+          problem(
+            path(el),
+            "covered",
+            `${path(el)}: covered by ${cover ? path(cover) : "nothing the pointer reaches"} at ${names.join(", ")}, ${names.length} of ${tested} points (it overlaps ${sizeOf(overlap)} of ${sizeOf(box)})`,
+          ),
+        );
+      }
+    } finally {
+      restoreScroll();
+    }
+    return { checked, problems, summary: "controls", hover: [] };
+  };
+
+  // An inline link in a sentence: its line holds other text, so WCAG
+  // 2.5.8 exempts it from the target size.
+  const inSentence = (el: Element): boolean => {
+    if (style(el).display !== "inline") return false;
+    let block = el.parentElement;
+    while (block && /^(inline|contents)$/.test(style(block).display))
+      block = block.parentElement;
+    const words = (node: Node | null): string =>
+      (node?.textContent ?? "").replace(/\s+/g, " ").trim();
+    return words(block).length > words(el).length;
+  };
+
+  const checkTarget = (): RuleResult => {
+    const min = request.min ?? 24;
+    const radius = min / 2;
+    const others = [...document.querySelectorAll(CONTROLS)].filter(usable);
+    const small = (box: Box): boolean =>
+      box.right - box.left < min - tolerance ||
+      box.bottom - box.top < min - tolerance;
+    const center = (box: Box): { x: number; y: number } => ({
+      x: (box.left + box.right) / 2,
+      y: (box.top + box.bottom) / 2,
+    });
+    const problems: RuleProblem[] = [];
+    let checked = 0;
+    for (const el of controls()) {
+      if (inSentence(el)) continue;
+      checked++;
+      const box = boxOf(el);
+      if (!small(box)) continue;
+      const at = center(box);
+      // WCAG 2.5.8's spacing: a small target passes only when a circle of
+      // the minimum's diameter on its center meets no other target, nor
+      // the circle of another undersized one.
+      let met: { el: Element; gap: number } | null = null;
+      for (const other of others) {
+        if (other === el || other.contains(el) || el.contains(other)) continue;
+        const near = boxOf(other);
+        const to = center(near);
+        const gap = Math.hypot(
+          Math.max(near.left - at.x, 0, at.x - near.right),
+          Math.max(near.top - at.y, 0, at.y - near.bottom),
+        );
+        const hit =
+          gap < radius - tolerance ||
+          (small(near) &&
+            Math.hypot(to.x - at.x, to.y - at.y) < min - tolerance);
+        if (hit && (!met || gap < met.gap)) met = { el: other, gap };
+      }
+      if (!met) continue;
+      problems.push(
+        problem(
+          path(el),
+          "small target",
+          `${path(el)}: ${sizeOf(box)}, under ${min}px, and its ${min}px circle meets ${path(met.el)}, ${px(met.gap)} from its center`,
+        ),
+      );
+    }
+    return { checked, problems, summary: "targets", hover: [] };
+  };
+
+  // The lines a block lays out itself, grouped from its text's rects
+  // and its inline children's, since a child block lays out its own.
+  const blockLines = (el: Element): Box[] => {
+    const rects: DOMRect[] = [];
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (!node.textContent?.trim()) continue;
+      let holder = node.parentElement;
+      while (
+        holder &&
+        holder !== el &&
+        /^(inline|contents)$/.test(style(holder).display)
+      )
+        holder = holder.parentElement;
+      if (holder !== el) continue;
+      for (const rect of trimmedRects(node))
+        if (rect.width && rect.height) rects.push(rect);
+    }
+    rects.sort((a, b) => a.top - b.top);
+    const lines: Box[] = [];
+    for (const rect of rects) {
+      const line = lines.at(-1);
+      if (line && rect.top < line.bottom - rect.height / 2) {
+        line.left = Math.min(line.left, rect.left);
+        line.right = Math.max(line.right, rect.right);
+        line.bottom = Math.max(line.bottom, rect.bottom);
+      } else
+        lines.push({
+          left: rect.left,
+          right: rect.right,
+          top: rect.top,
+          bottom: rect.bottom,
+        });
+    }
+    return lines;
+  };
+
+  const checkReadable = (): RuleResult => {
+    const minPx = request.minPx ?? 12;
+    const maxChars = request.maxLineChars ?? 80;
+    // An average character, from a sentence of lowercase letters,
+    // capitals, spaces and digits, since no one glyph's width stands
+    // for a line of text.
+    const SAMPLE = "The quick brown fox jumps over the lazy dog, 1234. ";
+    const ctx = document.createElement("canvas").getContext("2d");
+    if (!ctx) throw new Error("plautus: no 2d context to measure a font");
+    const charWidth = (s: CSSStyleDeclaration): number => {
+      ctx.font = `${s.fontStyle} ${s.fontWeight} ${s.fontSize} ${s.fontFamily}`;
+      return ctx.measureText(SAMPLE).width / SAMPLE.length;
+    };
+    const problems: RuleProblem[] = [];
+    let checked = 0;
+    for (const el of roots.flatMap((root) => all(root))) {
+      if (el.closest("svg") || skipped(el)) continue;
+      const own = union(ownLines(el));
+      if (own && hasArea(inView(own, el))) {
+        checked++;
+        const size = num(style(el).fontSize);
+        if (size < minPx - tolerance)
+          problems.push(
+            problem(
+              path(el),
+              "small text",
+              `${path(el)}: text ${px(size)}, under ${minPx}px`,
+            ),
+          );
+      }
+      if (maxChars <= 0 || /^(inline|contents)$/.test(style(el).display))
+        continue;
+      const lines = blockLines(el);
+      if (lines.length === 0) continue;
+      // Prose: a paragraph or a list item, or a run of three lines.
+      if (!el.matches("p, li, dd") && lines.length < 3) continue;
+      const widest = Math.max(...lines.map((line) => line.right - line.left));
+      const chars = widest / charWidth(style(el));
+      if (chars > maxChars + 0.5)
+        problems.push(
+          problem(
+            path(el),
+            "long lines",
+            `${path(el)}: lines up to ${px(widest)} wide, about ${Math.round(chars)} characters, over ${maxChars}`,
+          ),
+        );
+    }
+    return { checked, problems, summary: "text elements", hover: [] };
+  };
+
+  const checkScroll = (): RuleResult => {
+    const maxPx = request.maxPx ?? 4;
+    const doc = document.documentElement;
+    const problems: RuleProblem[] = [];
+    let checked = 0;
+    for (const el of roots.flatMap((root) => all(root))) {
+      if (skipped(el)) continue;
+      // The body's overflow moves to the window when the root's is
+      // visible, so the root stands for both.
+      if (el === document.body && style(doc).overflow === "visible") continue;
+      checked++;
+      const s = style(el);
+      const page = el === doc;
+      const axes = [
+        {
+          way: "down",
+          kind: "stray scroll y",
+          overflow: s.overflowY,
+          size: "Height",
+          scroll: el.scrollHeight,
+          client: el.clientHeight,
+        },
+        {
+          way: "sideways",
+          kind: "stray scroll x",
+          overflow: s.overflowX,
+          size: "Width",
+          scroll: el.scrollWidth,
+          client: el.clientWidth,
+        },
+      ];
+      for (const axis of axes) {
+        // The root scrolls the window unless it hides its overflow.
+        const scrolls = page
+          ? !/hidden|clip/.test(axis.overflow)
+          : /auto|scroll/.test(axis.overflow);
+        const extra = axis.scroll - axis.client;
+        if (!scrolls || extra < 0.5 || extra > maxPx) continue;
+        const at = page ? "page" : path(el);
+        problems.push(
+          problem(
+            at,
+            axis.kind,
+            `${at}: scrolls ${px(extra)} ${axis.way} (scroll${axis.size} ${px(axis.scroll)}, client${axis.size} ${px(axis.client)}), a scrollbar from rounding`,
+          ),
+        );
+      }
+    }
+    return { checked, problems, summary: "elements", hover: [] };
+  };
+
+  const checkImages = async (): Promise<RuleResult> => {
+    const dpr = devicePixelRatio;
+    const problems: RuleProblem[] = [];
+    let checked = 0;
+    const round = (n: number): number => Math.round(n * 100) / 100;
+    for (const img of roots.flatMap((root) => all(root))) {
+      if (!(img instanceof HTMLImageElement) || skipped(img)) continue;
+      // Only a decoded bitmap: a vector source is sharp at any size.
+      if (!img.complete || img.naturalWidth === 0) continue;
+      if (/\.svg(?:[?#]|$)|^data:image\/svg/i.test(img.currentSrc)) continue;
+      // The natural size is per CSS px when a srcset density applies,
+      // so the pixels come from the source alone.
+      let pixels = { width: img.naturalWidth, height: img.naturalHeight };
+      if (img.srcset || img.closest("picture")) {
+        const probe = new Image();
+        probe.src = img.currentSrc;
+        await probe.decode().catch(() => undefined);
+        if (probe.naturalWidth > 0)
+          pixels = { width: probe.naturalWidth, height: probe.naturalHeight };
+      }
+      const s = style(img);
+      const box = img.getBoundingClientRect();
+      const cw =
+        box.width -
+        num(s.borderLeftWidth) -
+        num(s.borderRightWidth) -
+        num(s.paddingLeft) -
+        num(s.paddingRight);
+      const ch =
+        box.height -
+        num(s.borderTopWidth) -
+        num(s.borderBottomWidth) -
+        num(s.paddingTop) -
+        num(s.paddingBottom);
+      if (cw <= 0 || ch <= 0) continue;
+      checked++;
+      const iw = img.naturalWidth;
+      const ih = img.naturalHeight;
+      const fit = s.objectFit;
+      const contain = Math.min(cw / iw, ch / ih);
+      const scale =
+        fit === "contain"
+          ? contain
+          : fit === "cover"
+            ? Math.max(cw / iw, ch / ih)
+            : fit === "none"
+              ? 1
+              : fit === "scale-down"
+                ? Math.min(contain, 1)
+                : null;
+      const drawn =
+        scale === null
+          ? { width: cw, height: ch }
+          : { width: iw * scale, height: ih * scale };
+      const at = path(img);
+      const from = `${pixels.width} x ${pixels.height} pixels`;
+      const size = `${px(drawn.width)} x ${px(drawn.height)}`;
+      const need = Math.max(
+        (drawn.width * dpr) / pixels.width,
+        (drawn.height * dpr) / pixels.height,
+      );
+      if (
+        drawn.width > pixels.width / dpr + tolerance ||
+        drawn.height > pixels.height / dpr + tolerance
+      )
+        problems.push(
+          problem(
+            at,
+            "upscaled",
+            `${at}: drawn ${size} from ${from} at ${dpr}x, upscaled ${round(need)}x`,
+          ),
+        );
+      const aspect = cw / ch;
+      const natural = iw / ih;
+      if (scale === null && Math.abs(aspect / natural - 1) > 0.01)
+        problems.push(
+          problem(
+            at,
+            "stretched",
+            `${at}: drawn ${size}, aspect ${round(aspect)} where its own is ${round(natural)}, stretched by object-fit fill`,
+          ),
+        );
+      if (
+        pixels.width > 2 * drawn.width * dpr &&
+        pixels.height > 2 * drawn.height * dpr
+      )
+        problems.push(
+          problem(
+            at,
+            "oversized",
+            `${at}: ${from} drawn at ${size}, ${round(1 / need)}x what ${dpr}x needs`,
+          ),
+        );
+    }
+    return { checked, problems, summary: "images", hover: [] };
+  };
+
+  const checkProximity = (): RuleResult => {
+    // What a reader sees of an item: its text and icons, its pictures,
+    // or else its box.
+    const drawnOf = (el: Element): Box => {
+      const pictures = [
+        ...(el.matches("img, video, canvas") ? [el] : []),
+        ...el.querySelectorAll("img, video, canvas"),
+      ]
+        .filter((pic) => visible(pic))
+        .map(boxOf);
+      const own = ink(el);
+      return union([...(own ? [own] : []), ...pictures]) ?? boxOf(el);
+    };
+    interface Gap {
+      readonly gap: number;
+      readonly from: Element;
+      readonly to: Element;
+    }
+    const groups = roots.map((group) => {
+      const items = (
+        request.items
+          ? [...group.querySelectorAll(request.items)]
+          : [...group.children]
+      )
+        .filter((item) => !skipped(item))
+        .map((item) => ({ el: item, ink: drawnOf(item) }));
+      // The widest gap inside, by each item's nearest neighbor only, so
+      // the far ends of a long list don't count as a gap.
+      let widest: Gap | null = null;
+      for (const item of items) {
+        let nearest: Gap | null = null;
+        for (const other of items) {
+          if (other === item) continue;
+          const gap = gapBetween(item.ink, other.ink);
+          if (!nearest || gap < nearest.gap)
+            nearest = { gap, from: item.el, to: other.el };
+        }
+        if (nearest && (!widest || nearest.gap > widest.gap)) widest = nearest;
+      }
+      return { el: group, ink: union(items.map((item) => item.ink)), widest };
+    });
+    const problems: RuleProblem[] = [];
+    const seen = new Set<string>();
+    let checked = 0;
+    for (const [index, group] of groups.entries()) {
+      if (!group.ink) continue;
+      checked++;
+      let nearest: { gap: number; index: number } | null = null;
+      for (const [at, other] of groups.entries()) {
+        if (at === index || !other.ink) continue;
+        const gap = gapBetween(group.ink, other.ink);
+        if (!nearest || gap < nearest.gap) nearest = { gap, index: at };
+      }
+      const other = nearest ? groups[nearest.index] : undefined;
+      if (!nearest || !other) continue;
+      const pair = [index, nearest.index].sort().join(" ");
+      const inner =
+        group.widest && (!other.widest || group.widest.gap >= other.widest.gap)
+          ? group.widest
+          : other.widest;
+      if (seen.has(pair) || !inner || nearest.gap >= 2 * inner.gap - tolerance)
+        continue;
+      seen.add(pair);
+      problems.push(
+        problem(
+          path(group.el),
+          "groups too close",
+          `${path(group.el)}: ${px(nearest.gap)} from ${path(other.el)}, under twice ${px(inner.gap)}, the widest gap inside a group (${path(inner.from)} to ${path(inner.to)})`,
+        ),
+      );
+    }
+    return { checked, problems, summary: "groups", hover: [] };
+  };
+
+  // Hex for an opaque rgb color, since a stylesheet holds it so and the
+  // reader searches for it.
+  const hex = (color: string): string => {
+    const match = /^rgb\((\d+), (\d+), (\d+)\)$/.exec(color);
+    if (!match) return color;
+    return `#${match
+      .slice(1)
+      .map((part) => Number(part).toString(16).padStart(2, "0"))
+      .join("")}`;
+  };
+  const channels = (color: string): number[] | null => {
+    const match = /rgba?\(([^)]+)\)/.exec(color);
+    if (!match) return null;
+    const parts = (match[1] ?? "")
+      .split(/[\s,/]+/)
+      .filter(Boolean)
+      .map((part) => num(part));
+    return [parts[0] ?? 0, parts[1] ?? 0, parts[2] ?? 0, parts[3] ?? 1];
+  };
+
+  // Every custom property on the root, as the cascade computes it: those
+  // the computed style lists, and those a `:root` or `html` rule
+  // declares, since not every browser lists them.
+  const declared = (list: CSSStyleDeclaration): string[] =>
+    Array.from({ length: list.length }, (_, i) => list.item(i)).filter((name) =>
+      name.startsWith("--"),
+    );
+  const rootProperties = (rootStyle: CSSStyleDeclaration): Set<string> => {
+    const names = new Set(declared(rootStyle));
+    for (const sheet of document.styleSheets) {
+      let rules: CSSRuleList;
+      try {
+        rules = sheet.cssRules;
+      } catch {
+        continue;
+      }
+      for (const rule of rules)
+        if (
+          rule instanceof CSSStyleRule &&
+          /^(:root|html)$/.test(rule.selectorText.trim())
+        )
+          for (const name of declared(rule.style)) names.add(name);
+    }
+    return names;
+  };
+
+  interface TokenSets {
+    readonly colors: Set<string>;
+    readonly sizes: Set<number>;
+    readonly heights: Set<number>;
+    readonly ratios: Set<number>;
+    readonly weights: Set<number>;
+  }
+
+  // The tokens as computed values: each color through a probe's color,
+  // each length through its font size, so `#fff` and `1rem` compare.
+  const tokenSets = (tokens: RuleTokens, probe: HTMLElement): TokenSets => {
+    const colorOf = (value: string): string | null => {
+      probe.style.color = "";
+      probe.style.color = value;
+      return probe.style.color === "" ? null : style(probe).color;
+    };
+    const lengthOf = (value: string): number | null => {
+      if (value.endsWith("%")) return null;
+      probe.style.fontSize = "";
+      probe.style.fontSize = value;
+      return probe.style.fontSize === "" ? null : num(style(probe).fontSize);
+    };
+    const sets: TokenSets = {
+      colors: new Set(),
+      sizes: new Set(),
+      heights: new Set(),
+      ratios: new Set(),
+      weights: new Set(),
+    };
+    const add = <T>(set: Set<T>, value: T | null): void => {
+      if (value !== null) set.add(value);
+    };
+    for (const value of tokens.colors ?? []) add(sets.colors, colorOf(value));
+    for (const value of tokens.fontSizes ?? [])
+      add(sets.sizes, lengthOf(value));
+    for (const value of tokens.lineHeights ?? [])
+      if (/^[\d.]+$/.test(value)) sets.ratios.add(num(value));
+      else add(sets.heights, lengthOf(value));
+    for (const value of tokens.fontWeights ?? []) sets.weights.add(num(value));
+    if (!tokens.fromRoot) return sets;
+    // A root token is a color, a length (a size or a line height), or a
+    // number (a weight, or a line height ratio), since a custom property
+    // carries no type.
+    const rootStyle = style(document.documentElement);
+    for (const name of rootProperties(rootStyle)) {
+      const value = rootStyle.getPropertyValue(name).trim();
+      if (!value) continue;
+      const n = /^-?\d*\.?\d+$/.test(value) ? num(value) : null;
+      const color = n === null ? colorOf(value) : null;
+      const length = n === null && !color ? lengthOf(value) : null;
+      if (n !== null && Number.isInteger(n) && n >= 1 && n <= 1000)
+        sets.weights.add(n);
+      add(sets.ratios, n);
+      add(sets.colors, color);
+      add(sets.sizes, length);
+      add(sets.heights, length);
+    }
+    return sets;
+  };
+
+  const checkTokens = (): RuleResult => {
+    const tokens = request.tokens;
+    if (!tokens) throw new Error("plautus: toUseTokens needs tokens");
+    const probe = document.createElement("div");
+    probe.style.cssText = "position: absolute; visibility: hidden";
+    document.body.append(probe);
+    let sets: TokenSets;
+    try {
+      sets = tokenSets(tokens, probe);
+    } finally {
+      probe.remove();
+    }
+    const { colors, sizes, heights, ratios, weights } = sets;
+    const checks = {
+      colors: tokens.colors !== null || colors.size > 0,
+      sizes: tokens.fontSizes !== null || sizes.size > 0,
+      heights:
+        tokens.lineHeights !== null || heights.size > 0 || ratios.size > 0,
+      weights: tokens.fontWeights !== null || weights.size > 0,
+    };
+    // With no kind to hold, every page would pass.
+    if (!Object.values(checks).some(Boolean))
+      throw new Error(
+        "plautus: no tokens to hold to: pass colors, fontSizes, lineHeights or fontWeights, or fromRoot with custom properties on :root",
+      );
+    const near = (set: Set<number>, value: number, by = tolerance) =>
+      [...set].some((token) => Math.abs(token - value) <= by);
+    const nearestLength = (set: Set<number>, value: number): string => {
+      const best = [...set].sort(
+        (a, b) => Math.abs(a - value) - Math.abs(b - value),
+      )[0];
+      return best === undefined ? "" : `; nearest ${px(best)}`;
+    };
+    const nearestColor = (value: string): string => {
+      const from = channels(value);
+      let best: { color: string; d: number } | null = null;
+      for (const token of colors) {
+        const to = channels(token);
+        if (!from || !to) continue;
+        const d = Math.hypot(
+          (from[0] ?? 0) - (to[0] ?? 0),
+          (from[1] ?? 0) - (to[1] ?? 0),
+          (from[2] ?? 0) - (to[2] ?? 0),
+        );
+        if (!best || d < best.d) best = { color: token, d };
+      }
+      return best ? `; nearest ${hex(best.color)}` : "";
+    };
+    // Each value off the tokens once, at the first element that uses
+    // it, with how many use it, so one stray color isn't a
+    // hundred findings.
+    interface Off {
+      readonly el: Element;
+      readonly prop: string;
+      readonly value: string;
+      readonly hint: string;
+      n: number;
+    }
+    const off = new Map<string, Off>();
+    const note = (
+      el: Element,
+      prop: string,
+      value: string,
+      hint: string,
+    ): void => {
+      const found = off.get(`${prop} ${value}`);
+      if (found) found.n++;
+      else off.set(`${prop} ${value}`, { el, prop, value, hint, n: 1 });
+    };
+    // The colors an element paints: its text's, only if it has text, its
+    // background, and each border side's that draws. Transparent paints
+    // nothing, and a border in the text's color is `currentColor`.
+    const painted = (
+      s: CSSStyleDeclaration,
+      text: boolean,
+    ): { prop: string; value: string }[] =>
+      [
+        ...(text ? [{ prop: "color", value: s.color }] : []),
+        { prop: "background-color", value: s.backgroundColor },
+        ...SIDES.filter(
+          (at) =>
+            num(side(s, `border-${at}-width`)) > 0 &&
+            !/none|hidden/.test(side(s, `border-${at}-style`)),
+        ).map((at) => ({
+          prop: "border-color",
+          value: side(s, `border-${at}-color`),
+        })),
+      ].filter(
+        ({ prop, value }) =>
+          alpha(value) > 0 && !(prop === "border-color" && value === s.color),
+      );
+    const forced = matchMedia("(forced-colors: active)").matches;
+    let checked = 0;
+    for (const el of roots.flatMap((root) => all(root))) {
+      if (el.closest("svg") || skipped(el)) continue;
+      checked++;
+      const s = style(el);
+      const text = hasOwnText(el);
+      // System colors paint under forced colors, unless an element keeps
+      // its own.
+      if (checks.colors && (!forced || s.forcedColorAdjust === "none"))
+        for (const { prop, value } of painted(s, text))
+          if (!colors.has(value))
+            note(el, prop, hex(value), nearestColor(value));
+      if (!text) continue;
+      const size = num(s.fontSize);
+      if (checks.sizes && !near(sizes, size))
+        note(el, "font-size", px(size), nearestLength(sizes, size));
+      const height = num(s.lineHeight);
+      if (
+        checks.heights &&
+        s.lineHeight !== "normal" &&
+        !near(heights, height) &&
+        !near(ratios, height / size, 0.01)
+      )
+        note(el, "line-height", px(height), nearestLength(heights, height));
+      const weight = num(s.fontWeight);
+      if (checks.weights && !weights.has(weight))
+        note(el, "font-weight", String(weight), "");
+    }
+    const problems = [...off.values()].map(({ el, prop, value, hint, n }) =>
+      problem(
+        path(el),
+        `off-token ${prop}`,
+        `${path(el)}: ${prop} ${value} is not a token, on ${n} ${n === 1 ? "element" : "elements"}${hint}`,
+      ),
+    );
+    return { checked, problems, summary: "elements", hover: [] };
+  };
+
+  const checkSpacing = (): RuleResult => {
+    const scale = request.scale ?? [
+      0, 2, 4, 8, 12, 16, 24, 32, 40, 48, 64, 80, 96,
+    ];
+    const PROPS = [
+      "padding-top",
+      "padding-right",
+      "padding-bottom",
+      "padding-left",
+      "margin-top",
+      "margin-right",
+      "margin-bottom",
+      "margin-left",
+      "row-gap",
+      "column-gap",
+    ];
+    // On the scale, or a pixel off it, since a 1px border is often
+    // taken back from the padding beside it.
+    const onScale = (value: number): boolean =>
+      scale.some((at) =>
+        [at - 1, at, at + 1].some(
+          (to) => Math.abs(Math.abs(value) - to) <= tolerance,
+        ),
+      );
+    const nearest = (value: number): number =>
+      [...scale].sort(
+        (a, b) => Math.abs(a - Math.abs(value)) - Math.abs(b - Math.abs(value)),
+      )[0] ?? 0;
+    const problems: RuleProblem[] = [];
+    let checked = 0;
+    for (const el of roots.flatMap((root) => all(root))) {
+      if (el.closest("svg") || skipped(el)) continue;
+      checked++;
+      // Computed values, not used ones: an `auto` margin or a `normal`
+      // gap is a keyword, and a percentage is relative, so neither is
+      // a step to hold.
+      const map =
+        typeof el.computedStyleMap === "function"
+          ? el.computedStyleMap()
+          : null;
+      const s = style(el);
+      const read = (prop: string): number | null => {
+        if (map) {
+          const value = map.get(prop);
+          return value instanceof CSSUnitValue && value.unit === "px"
+            ? value.value
+            : null;
+        }
+        const raw = s.getPropertyValue(prop);
+        return /^-?[\d.]+px$/.test(raw) ? num(raw) : null;
+      };
+      const off: string[] = [];
+      for (const prop of PROPS) {
+        const value = read(prop);
+        if (value === null || onScale(value)) continue;
+        off.push(`${prop} ${px(value)} (nearest ${px(nearest(value))})`);
+      }
+      if (off.length)
+        problems.push(
+          problem(
+            path(el),
+            "off scale",
+            `${path(el)}: ${off.join(", ")}, off the spacing scale`,
+          ),
+        );
+    }
+    return { checked, problems, summary: "elements", hover: [] };
+  };
+
   switch (request.rule) {
     case "aligned":
       return checkAligned();
@@ -1076,5 +1933,21 @@ export async function measureRules(
       return checkOverflow();
     case "ring":
       return checkRing();
+    case "occluded":
+      return checkOccluded();
+    case "tokens":
+      return checkTokens();
+    case "spacing":
+      return checkSpacing();
+    case "proximity":
+      return checkProximity();
+    case "target":
+      return checkTarget();
+    case "readable":
+      return checkReadable();
+    case "scroll":
+      return checkScroll();
+    case "images":
+      return checkImages();
   }
 }

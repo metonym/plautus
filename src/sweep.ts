@@ -158,6 +158,28 @@ const DEFAULT_RULES: readonly RuleName[] = [
   "borders",
   "fits",
   "ring",
+  "occluded",
+  "target",
+  "readable",
+  "scroll",
+  "images",
+];
+
+// What a change in the window's or a box's width can change: anything
+// laid out, since a media or container query may restyle it.
+const LAYOUT_RULES: readonly RuleName[] = [
+  "overflow",
+  "borders",
+  "fits",
+  "aligned",
+  "pitch",
+  "occluded",
+  "target",
+  "readable",
+  "scroll",
+  "images",
+  "spacing",
+  "tokens",
 ];
 
 // Across a whole page one ring per widget is expected, so the ring
@@ -177,7 +199,7 @@ export function sweepWidth(
   return {
     axis: "width",
     name: String(width),
-    rules: ["overflow", "borders", "fits", "aligned", "pitch"],
+    rules: LAYOUT_RULES,
     apply: (page, start) =>
       page.setViewportSize({
         width,
@@ -198,7 +220,7 @@ export function sweepForcedColors(): SweepAxis {
   return {
     axis: "forced-colors",
     name: "forced",
-    rules: ["borders", "ring"],
+    rules: ["borders", "ring", "tokens"],
     apply: (page) => page.emulateMedia({ forcedColors: "active" }),
     reset: (page) => page.emulateMedia({ forcedColors: null }),
   };
@@ -212,7 +234,7 @@ export function sweepColorScheme(scheme: "light" | "dark"): SweepAxis {
   return {
     axis: "color-scheme",
     name: scheme,
-    rules: ["borders", "ring"],
+    rules: ["borders", "ring", "tokens", "images"],
     apply: (page) => page.emulateMedia({ colorScheme: scheme }),
     reset: (page) => page.emulateMedia({ colorScheme: null }),
   };
@@ -245,7 +267,7 @@ export function sweepDir(dir: "ltr" | "rtl"): SweepAxis {
   return {
     axis: "dir",
     name: dir,
-    rules: ["overflow", "fits", "borders", "aligned"],
+    rules: ["overflow", "fits", "borders", "aligned", "occluded", "scroll"],
     when: "after-open",
     apply: async (page) => {
       await page.evaluate(setDir, dir);
@@ -322,6 +344,14 @@ const RULE_NAMES = new Set<string>([
   "borders",
   "overflow",
   "ring",
+  "occluded",
+  "tokens",
+  "spacing",
+  "proximity",
+  "target",
+  "readable",
+  "scroll",
+  "images",
 ]);
 
 function isRuleName(value: unknown): value is RuleName {
