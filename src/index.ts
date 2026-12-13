@@ -264,6 +264,7 @@ export {
 } from "./perf.ts";
 export type {
   AlignedOptions,
+  HoldStillOptions,
   PageOverflowOptions,
   PitchOptions,
   ProximityOptions,
@@ -274,12 +275,16 @@ export type {
   RuleName,
   RuleOptions,
   RulePrinciple,
+  RulesCdpSession,
   RuleScope,
   RulesLocator,
   RulesPage,
+  RuleState,
   SingleRingOptions,
   SpacingOptions,
+  StatesOptions,
   StrayScrollOptions,
+  TabOptions,
   TargetSizeOptions,
   TokensOptions,
 } from "./rules.ts";

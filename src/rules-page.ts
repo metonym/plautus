@@ -24,13 +24,25 @@ export type RuleName =
   | "overflow"
   | "ring"
   | "occluded"
+  | "states"
   | "tokens"
   | "spacing"
   | "proximity"
   | "target"
   | "readable"
   | "scroll"
-  | "images";
+  | "images"
+  | "focus"
+  | "still"
+  | "order";
+
+// The steps of a rule the node side drives between evaluates, since
+// forcing a state, pressing Tab and waiting can't happen in one: `mark`
+// numbers the elements it holds with `data-plautus-mark`, `focus` focuses
+// the first, `rects` reads one and its siblings, `active` reads the
+// focused one, `boxes` reads every box, and `clear` takes the marks off.
+export type RuleStep =
+  "mark" | "focus" | "rects" | "active" | "boxes" | "clear";
 
 // The design tokens `toUseTokens` allows, as CSS values; `null` leaves
 // a kind unchecked unless the root's custom properties hold some.
@@ -56,6 +68,9 @@ export interface RuleRequest {
   readonly unstableIds: string;
   readonly unstableClasses: string;
   readonly tooltipTriggers: string;
+  readonly step?: RuleStep;
+  readonly id?: number;
+  readonly max?: number;
   readonly tokens?: RuleTokens;
   readonly scale?: readonly number[];
   readonly items?: string;
@@ -86,13 +101,67 @@ export interface RuleResult {
   readonly problems: RuleProblem[];
   readonly summary: string;
   readonly hover: RuleHover[];
+  readonly marks?: RuleMark[];
+  readonly boxes?: RuleBox[];
+  readonly active?: RuleActive | null;
 }
 
-interface Box {
+export interface Box {
   left: number;
   right: number;
   top: number;
   bottom: number;
+}
+
+// How an element draws its edges, read at rest and focused, so the node
+// side can weigh the change by contrast. Every color is opaque: `fill`
+// is the background composited on `backdrop`, the first opaque color
+// behind the element.
+export interface RuleLook {
+  readonly outline: {
+    readonly style: string;
+    readonly width: number;
+    readonly color: string;
+    readonly offset: number;
+  };
+  readonly shadow: { readonly color: string; readonly inset: boolean } | null;
+  readonly borders: readonly {
+    readonly width: number;
+    readonly color: string;
+  }[];
+  readonly fill: string;
+  readonly backdrop: string;
+}
+
+// An element a stepped rule holds, by its mark, so the node side can
+// find it again between steps.
+export interface RuleMark {
+  readonly id: number;
+  readonly path: string;
+  readonly box: Box;
+  readonly siblings: readonly RuleBox[];
+  readonly look: RuleLook | null;
+  // Half the line height, the row tolerance reading order allows.
+  readonly row: number;
+  readonly rtl: boolean;
+  // A field for text, which Tab reaches in every browser.
+  readonly field: boolean;
+}
+
+export interface RuleBox {
+  readonly key: string;
+  readonly path: string;
+  readonly box: Box;
+}
+
+// The focused element, read after each Tab, since only the browser
+// knows where Tab took focus.
+interface RuleActive {
+  readonly id: number;
+  readonly path: string;
+  readonly look: RuleLook;
+  // The element that covers every point of it, or null.
+  readonly coveredBy: string | null;
 }
 
 interface Band {
@@ -1132,6 +1201,11 @@ export async function measureRules(
       Math.max(0, b.left - a.right, a.left - b.right),
       Math.max(0, b.top - a.bottom, a.top - b.bottom),
     );
+  const finishTransitions = (): void => {
+    for (const animation of document.getAnimations())
+      if (animation instanceof CSSTransition) animation.finish();
+  };
+
   // The points a pointer may land on: the center, and halfway from it
   // to each edge, so a rounded corner is never taken for a cover. Only
   // points in the window are tested, since nothing hits outside it.
@@ -1920,6 +1994,196 @@ export async function measureRules(
     return { checked, problems, summary: "elements", hover: [] };
   };
 
+  // The first opaque color behind an element, else the canvas.
+  const backdropOf = (el: Element): string => {
+    for (let node = el.parentElement; node; node = node.parentElement) {
+      const color = style(node).backgroundColor;
+      if (alpha(color) >= 1) return color;
+    }
+    const probe = document.createElement("div");
+    probe.style.backgroundColor = "Canvas";
+    document.body.append(probe);
+    const canvas = style(probe).backgroundColor;
+    probe.remove();
+    return canvas;
+  };
+  const over = (top: string, under: string): string => {
+    const a = channels(top);
+    const b = channels(under);
+    if (!a || !b) return top;
+    const k = a[3] ?? 1;
+    return `rgb(${[0, 1, 2].map((i) => (a[i] ?? 0) * k + (b[i] ?? 0) * (1 - k)).join(", ")})`;
+  };
+  const lookOf = (el: Element): RuleLook => {
+    const s = style(el);
+    const backdrop = backdropOf(el);
+    const shadow =
+      s.boxShadow === "none"
+        ? null
+        : (s.boxShadow
+            .split(/,(?![^(]*\))/)
+            .map((part) => ({
+              color: /rgba?\([^)]*\)/.exec(part)?.[0] ?? "transparent",
+              inset: /\binset\b/.test(part),
+            }))
+            .find((part) => alpha(part.color) > 0) ?? null);
+    return {
+      outline: {
+        style: s.outlineStyle,
+        width: s.outlineStyle === "none" ? 0 : num(s.outlineWidth),
+        color: s.outlineColor,
+        offset: num(s.outlineOffset) || 0,
+      },
+      shadow,
+      borders: SIDES.map((at) => ({
+        width: /none|hidden/.test(side(s, `border-${at}-style`))
+          ? 0
+          : num(side(s, `border-${at}-width`)),
+        color: side(s, `border-${at}-color`),
+      })),
+      fill: over(s.backgroundColor, backdrop),
+      backdrop,
+    };
+  };
+
+  const marked = (id: number): Element | null =>
+    document.querySelector(`[data-plautus-mark="${id}"]`);
+  // Keyed by place among all the parent's children, so a sibling a
+  // state shows or hides doesn't shift the others' keys.
+  const siblingsOf = (el: Element): RuleBox[] =>
+    [...(el.parentElement?.children ?? [])]
+      .map((other, at) => ({ other, at }))
+      .filter(({ other }) => other !== el && !skipped(other))
+      .map(({ other, at }) => ({
+        key: String(at),
+        path: path(other),
+        box: boxOf(other),
+      }));
+
+  // Numbers the elements a stepped rule holds, so later steps find them
+  // again: for `states` the scope's elements and the controls in them;
+  // for `focus` and `order` what Tab reaches in the scope, up to `max`.
+  const markAll = (): RuleResult => {
+    const tabbable = request.rule === "focus" || request.rule === "order";
+    if (tabbable && document.activeElement instanceof HTMLElement)
+      document.activeElement.blur();
+    const els = tabbable
+      ? inOrder(roots.flatMap((root) => all(root)))
+          .filter(
+            (el) =>
+              (el instanceof HTMLElement || el instanceof SVGElement) &&
+              el.tabIndex >= 0 &&
+              usable(el),
+          )
+          .slice(0, request.max ?? 50)
+      : controls();
+    const marks: RuleMark[] = els.map((el, id) => {
+      el.setAttribute("data-plautus-mark", String(id));
+      const s = style(el);
+      const line = num(s.lineHeight) || num(s.fontSize) * 1.2;
+      return {
+        id,
+        path: path(el),
+        box: boxOf(el),
+        siblings: siblingsOf(el),
+        look: tabbable ? lookOf(el) : null,
+        row: line / 2,
+        rtl: rtl(el),
+        field: el.matches(
+          "textarea, select, [contenteditable=true], input:not([type=checkbox], [type=radio], [type=button], [type=submit], [type=reset], [type=image], [type=file], [type=range], [type=color])",
+        ),
+      };
+    });
+    return {
+      checked: marks.length,
+      problems: [],
+      summary: "elements",
+      hover: [],
+      marks,
+    };
+  };
+
+  const runStep = (now: RuleStep): RuleResult => {
+    const empty: RuleResult = {
+      checked: 0,
+      problems: [],
+      summary: "",
+      hover: [],
+    };
+    switch (now) {
+      case "mark":
+        return markAll();
+      case "focus": {
+        const el = marked(request.id ?? 0);
+        if (el instanceof HTMLElement || el instanceof SVGElement) el.focus();
+        return empty;
+      }
+      case "rects": {
+        // A transition would show the state halfway, so it ends first.
+        finishTransitions();
+        const el = marked(request.id ?? 0);
+        if (!el) return empty;
+        return {
+          ...empty,
+          boxes: [
+            { key: "self", path: path(el), box: boxOf(el) },
+            ...siblingsOf(el),
+          ],
+        };
+      }
+      case "active": {
+        let el = document.activeElement;
+        while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
+        if (!el || isPage(el)) return { ...empty, active: null };
+        const { names, tested, cover } = covers(el);
+        return {
+          ...empty,
+          active: {
+            id: Number(el.getAttribute("data-plautus-mark") ?? "-1"),
+            path: path(el),
+            look: lookOf(el),
+            coveredBy:
+              tested > 0 && names.length === tested
+                ? cover
+                  ? path(cover)
+                  : "nothing the pointer reaches"
+                : null,
+          },
+        };
+      }
+      case "boxes": {
+        // The nodes a layout snapshot holds, else every element.
+        const parity = roots.flatMap((root) => [
+          ...(root.matches("[data-parity]") ? [root] : []),
+          ...root.querySelectorAll("[data-parity]"),
+        ]);
+        const els = (
+          parity.length > 0 ? parity : roots.flatMap((root) => all(root))
+        ).filter((el) => !skipped(el));
+        const counts = new Map<string, number>();
+        const boxes = els.map((el) => {
+          const at = path(el);
+          const n = counts.get(at) ?? 0;
+          counts.set(at, n + 1);
+          return { key: `${at} ${n}`, path: at, box: boxOf(el) };
+        });
+        return { ...empty, checked: boxes.length, boxes };
+      }
+      case "clear":
+        for (const el of document.querySelectorAll("[data-plautus-mark]"))
+          el.removeAttribute("data-plautus-mark");
+        if (
+          (request.rule === "focus" || request.rule === "order") &&
+          document.activeElement instanceof HTMLElement
+        )
+          document.activeElement.blur();
+        finishTransitions();
+        return empty;
+    }
+  };
+
+  if (request.step) return runStep(request.step);
+
   switch (request.rule) {
     case "aligned":
       return checkAligned();
@@ -1949,5 +2213,10 @@ export async function measureRules(
       return checkScroll();
     case "images":
       return checkImages();
+    case "states":
+    case "focus":
+    case "still":
+    case "order":
+      throw new Error(`plautus: ${request.rule} runs in steps`);
   }
 }

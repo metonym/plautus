@@ -8,16 +8,23 @@
 
 import type { ExpectMatcherState, MatcherReturnType } from "statius";
 
-import { count, type Failure, failureMessage } from "./message.ts";
+import { contrastRatio } from "./a11y.ts";
+import { count, cssColor, type Failure, failureMessage } from "./message.ts";
 import {
+  type Box,
   measureRules,
+  type RuleBox,
   type RuleEdge,
+  type RuleLook,
+  type RuleMark,
   type RuleName,
   type RuleProblem,
   type RuleRequest,
   type RuleResult,
+  type RuleStep,
   type RuleTokens,
 } from "./rules-page.ts";
+import { settlePage } from "./settle.ts";
 
 export type { RuleEdge, RuleName } from "./rules-page.ts";
 
@@ -91,6 +98,13 @@ export const RULE_PRINCIPLES: Readonly<Record<RuleName, RulePrinciple>> = {
       "https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum, Fitts's law (Fitts, 1954)",
     why: "a click lands on what covers a control, not on the control it shows",
   },
+  states: {
+    matcher: "toHoldBoxAcrossStates",
+    name: "Stability",
+    principle: "nothing moves under the user",
+    source: "https://web.dev/articles/cls",
+    why: "a box that moves on hover, focus or press moves what the pointer aims at",
+  },
   tokens: {
     matcher: "toUseTokens",
     name: "Consistency",
@@ -141,6 +155,29 @@ export const RULE_PRINCIPLES: Readonly<Record<RuleName, RulePrinciple>> = {
     principle: "an image at its own pixels",
     source: "https://web.dev/articles/serve-responsive-images",
     why: "an upscaled image blurs, a stretched one distorts, and an oversized one costs bytes nobody sees",
+  },
+  focus: {
+    matcher: "toShowFocus",
+    name: "Focus visible",
+    principle: "WCAG 2.4.7, 1.4.11, 2.4.11",
+    source:
+      "https://www.w3.org/WAI/WCAG22/Understanding/focus-visible, https://www.w3.org/WAI/WCAG22/Understanding/non-text-contrast, https://www.w3.org/WAI/WCAG22/Understanding/focus-not-obscured-minimum",
+    why: "a keyboard user finds focus only by its change, and only where nothing covers it",
+  },
+  still: {
+    matcher: "toHoldStill",
+    name: "Stability",
+    principle: "CLS",
+    source: "https://web.dev/articles/cls",
+    why: "content that moves once shown loses the reader's place, or takes the wrong click",
+  },
+  order: {
+    matcher: "toFollowReadingOrder",
+    name: "Meaningful sequence",
+    principle: "WCAG 2.4.3, 1.3.2",
+    source:
+      "https://www.w3.org/WAI/WCAG22/Understanding/focus-order, https://www.w3.org/WAI/WCAG22/Understanding/meaningful-sequence",
+    why: "Tab that jumps around the screen loses a keyboard user",
   },
 };
 
@@ -244,6 +281,8 @@ export interface RuleOptions extends RuleDefaults {
   readonly skip?: string;
   /** `toHaveNoPageOverflow`: a page taller than the window fails too. */
   readonly vertical?: boolean;
+  /** `toHoldBoxAcrossStates`: the states to force. */
+  readonly states?: readonly RuleState[];
   /** `toUseTokens`: the colors allowed. */
   readonly colors?: readonly string[];
   /** `toUseTokens`: the font sizes allowed, in px or as CSS lengths. */
@@ -266,6 +305,20 @@ export interface RuleOptions extends RuleDefaults {
   readonly maxLineChars?: number;
   /** `toHaveNoStrayScroll`: the most a stray scroll moves, in CSS px. */
   readonly maxPx?: number;
+  /** `toShowFocus`, `toFollowReadingOrder`: the most focus stops. */
+  readonly max?: number;
+  /** `toHoldStill`: how long the page holds still, in ms. */
+  readonly ms?: number;
+}
+
+/** A state `toHoldBoxAcrossStates` forces on an element. */
+export type RuleState =
+  "hover" | "focus" | "active" | "focus-visible" | "focus-within";
+
+/** Options for `toHoldBoxAcrossStates`. */
+export interface StatesOptions extends RuleDefaults {
+  /** The states to force, one at a time. Default hover, focus, active. */
+  readonly states?: readonly RuleState[];
 }
 
 /** Options for `toUseTokens`; a kind left out isn't checked. */
@@ -319,6 +372,18 @@ export interface ReadableOptions extends RuleDefaults {
 export interface StrayScrollOptions extends RuleDefaults {
   /** The most a stray scroll moves, in CSS px. Default 4. */
   readonly maxPx?: number;
+}
+
+/** Options for `toShowFocus` and `toFollowReadingOrder`. */
+export interface TabOptions extends RuleDefaults {
+  /** The most focus stops to Tab through. Default 50. */
+  readonly max?: number;
+}
+
+/** Options for `toHoldStill`. */
+export interface HoldStillOptions extends RuleDefaults {
+  /** How long the page must hold still, in ms. Default 300. */
+  readonly ms?: number;
 }
 
 /** Options for `toBeAligned`. */
@@ -388,6 +453,21 @@ export interface RulesPage {
   ): Promise<unknown>;
   viewportSize(): { readonly width: number; readonly height: number } | null;
   readonly mouse: { move(x: number, y: number): Promise<void> };
+  /** `toShowFocus` and `toFollowReadingOrder` press Tab. */
+  readonly keyboard?: { press(key: string): Promise<void> };
+  /** `toHoldBoxAcrossStates` forces states through DevTools. */
+  context?(): {
+    newCDPSession(page: RulesPage): Promise<RulesCdpSession>;
+  };
+}
+
+/** The slice of a DevTools session `toHoldBoxAcrossStates` uses. */
+export interface RulesCdpSession {
+  send(
+    method: string,
+    params?: Readonly<Record<string, unknown>>,
+  ): Promise<unknown>;
+  detach(): Promise<void>;
 }
 
 /** What a rule checks: a page, a locator, or several locators. */
@@ -456,6 +536,7 @@ function request(
     ...(options.grid === undefined ? {} : { grid: options.grid }),
     ...(options.vertical === undefined ? {} : { vertical: options.vertical }),
     ...(options.skip === undefined ? {} : { skip: options.skip }),
+    ...(options.max === undefined ? {} : { max: options.max }),
     ...(rule === "tokens" ? { tokens: tokensOf(options) } : {}),
     ...(options.scale === undefined ? {} : { scale: options.scale }),
     ...(options.items === undefined ? {} : { items: options.items }),
@@ -599,6 +680,397 @@ function pageOf(scope: RuleScope, locator: RulesLocator): RulesPage {
   return isPage(scope) && !isLocator(scope) ? scope : locator.page();
 }
 
+// The rules a page can't hold in one evaluate: a state forced through
+// DevTools, Tab pressed, or time let pass between two reads. Each runs
+// the page side in steps, and takes its marks off when done.
+type SteppedRule = "states" | "focus" | "still" | "order";
+
+const STEPPED = new Set<RuleName>(["states", "focus", "still", "order"]);
+
+function isStepped(rule: RuleName): rule is SteppedRule {
+  return STEPPED.has(rule);
+}
+
+const px = (n: number): string => `${Math.round(n * 100) / 100}px`;
+
+// How a box changed, in the words a reader looks for, so a message
+// needs no arithmetic: what grew, and which way it moved. Empty unless
+// it moved more than `tolerance`.
+function boxChange(from: Box, to: Box, tolerance: number): string[] {
+  const change: string[] = [];
+  const dw = to.right - to.left - (from.right - from.left);
+  const dh = to.bottom - to.top - (from.bottom - from.top);
+  const dx = to.left - from.left;
+  const dy = to.top - from.top;
+  if (Math.abs(dw) > tolerance)
+    change.push(`${dw > 0 ? "grows" : "shrinks"} ${px(Math.abs(dw))} wide`);
+  if (Math.abs(dh) > tolerance)
+    change.push(`${dh > 0 ? "grows" : "shrinks"} ${px(Math.abs(dh))} tall`);
+  if (Math.abs(dx) > tolerance)
+    change.push(`moves ${px(Math.abs(dx))} ${dx > 0 ? "right" : "left"}`);
+  if (Math.abs(dy) > tolerance)
+    change.push(`moves ${px(Math.abs(dy))} ${dy > 0 ? "down" : "up"}`);
+  return change;
+}
+
+interface Steps {
+  readonly page: RulesPage;
+  readonly locator: RulesLocator;
+  readonly request: RuleRequest;
+  readonly options: RuleOptions;
+}
+
+// The steps that read the scope run on its locator; the rest need only
+// the page, since they find their element by its mark, or read the
+// focused one.
+function stepOf(
+  steps: Steps,
+  step: RuleStep,
+  id?: number,
+): Promise<RuleResult> {
+  const scoped = step === "mark" || step === "boxes";
+  const on = scoped ? steps.locator : steps.page.locator(":root");
+  return on.evaluateAll(measureRules, {
+    ...steps.request,
+    step,
+    ...(id === undefined ? {} : { id }),
+  });
+}
+
+const field = (value: unknown, name: string): unknown =>
+  Reflect.get(Object(value), name);
+
+// Forces each state on each element through DevTools'
+// `CSS.forcePseudoState`, which only Chromium has, and compares the
+// element's box and its siblings' to their boxes at rest.
+async function holdStates(steps: Steps): Promise<RuleResult> {
+  const { page, request: req } = steps;
+  const states = steps.options.states ?? ["hover", "focus", "active"];
+  if (!page.context)
+    throw new Error(
+      "plautus: toHoldBoxAcrossStates forces states through the page's DevTools session, and this page has no context()",
+    );
+  const session = await page.context().newCDPSession(page);
+  const { marks = [] } = await stepOf(steps, "mark");
+  const problems: RuleProblem[] = [];
+  try {
+    await session.send("DOM.enable");
+    await session.send("CSS.enable");
+    const doc = await session.send("DOM.getDocument", { depth: 0 });
+    const root = field(field(doc, "root"), "nodeId");
+    for (const mark of marks) {
+      const found = await session.send("DOM.querySelector", {
+        nodeId: root,
+        selector: `[data-plautus-mark="${mark.id}"]`,
+      });
+      const nodeId = field(found, "nodeId");
+      if (typeof nodeId !== "number" || nodeId === 0) continue;
+      for (const state of states) {
+        await session.send("CSS.forcePseudoState", {
+          nodeId,
+          forcedPseudoClasses: [state],
+        });
+        let boxes: readonly RuleBox[];
+        try {
+          ({ boxes = [] } = await stepOf(steps, "rects", mark.id));
+        } finally {
+          await session.send("CSS.forcePseudoState", {
+            nodeId,
+            forcedPseudoClasses: [],
+          });
+        }
+        const moved = statesMoved(mark, boxes, req.tolerance);
+        if (moved.length > 0)
+          problems.push({
+            kind: `moves on ${state}`,
+            path: mark.path,
+            message: `${mark.path} on :${state}: ${moved.join("; ")}`,
+          });
+      }
+    }
+  } finally {
+    await stepOf(steps, "clear");
+    await session.send("CSS.disable").catch(() => undefined);
+    await session.send("DOM.disable").catch(() => undefined);
+    await session.detach();
+  }
+  return { checked: marks.length, problems, summary: "elements", hover: [] };
+}
+
+function statesMoved(
+  mark: RuleMark,
+  boxes: readonly RuleBox[],
+  tolerance: number,
+): string[] {
+  const moved: string[] = [];
+  const self = boxes.find((box) => box.key === "self");
+  const own = self ? boxChange(mark.box, self.box, tolerance) : [];
+  if (own.length > 0) moved.push(`its box ${own.join(", ")}`);
+  for (const sibling of mark.siblings) {
+    const now = boxes.find((box) => box.key === sibling.key);
+    const change = now ? boxChange(sibling.box, now.box, tolerance) : [];
+    if (change.length > 0) moved.push(`${sibling.path} ${change.join(", ")}`);
+  }
+  return moved;
+}
+
+// Tabs through the marked elements from the first, as a keyboard user
+// arrives: focused by script, then Shift+Tab and Tab, so the browser
+// shows focus as it does for keys. Stops when every mark was reached,
+// focus leaves the page, or a mark comes round again.
+async function tabThrough(
+  steps: Steps,
+  visit: (active: NonNullable<RuleResult["active"]>, mark: RuleMark) => void,
+): Promise<readonly RuleMark[]> {
+  const keyboard = steps.page.keyboard;
+  if (!keyboard)
+    throw new Error("plautus: Tab needs the page's keyboard, page.keyboard");
+  const { marks = [] } = await stepOf(steps, "mark");
+  try {
+    const first = marks[0];
+    if (!first) return marks;
+    // A field takes Tab in every browser, so the key is tried on a mark
+    // that isn't one when there is such a mark.
+    const probe = marks.find((mark) => !mark.field) ?? first;
+    const key = await tabKey(steps, keyboard, probe.id);
+    if (!key)
+      throw new Error(
+        `plautus: neither Tab nor Alt+Tab reached ${probe.path}, one of ${count(marks.length)} elements that take focus`,
+      );
+    await tabInto(steps, keyboard, key, first.id);
+    const seen = new Set<number>();
+    for (let presses = 0; presses < marks.length * 2 + 10; presses++) {
+      const { active } = await stepOf(steps, "active");
+      if (!active) break;
+      const mark = marks[active.id];
+      if (mark) {
+        if (seen.has(mark.id)) break;
+        seen.add(mark.id);
+        visit(active, mark);
+        if (seen.size === marks.length) break;
+      }
+      await keyboard.press(key);
+    }
+  } finally {
+    await stepOf(steps, "clear");
+  }
+  return marks;
+}
+
+async function tabInto(
+  steps: Steps,
+  keyboard: NonNullable<RulesPage["keyboard"]>,
+  key: string,
+  id: number,
+): Promise<number> {
+  await stepOf(steps, "focus", id);
+  await keyboard.press(key.replace("Tab", "Shift+Tab"));
+  await keyboard.press(key);
+  const { active } = await stepOf(steps, "active");
+  return active?.id ?? -1;
+}
+
+// The key that moves focus to every control. WebKit, as Safari does
+// by default, tabs only to fields, and Alt+Tab (Option) reaches the
+// rest; the key that brings focus back to a control that isn't a field
+// is the one.
+async function tabKey(
+  steps: Steps,
+  keyboard: NonNullable<RulesPage["keyboard"]>,
+  id: number,
+): Promise<string | null> {
+  for (const key of ["Tab", "Alt+Tab"])
+    if ((await tabInto(steps, keyboard, key, id)) === id) return key;
+  return null;
+}
+// The change focus makes, weighed by WCAG contrast between the pixels
+// it repaints and what they showed before, since a change shows only
+// by that contrast: an outline or a ring against
+// what lies under it, a border against the old border, a background
+// against the old one. The browser's own `auto` ring always shows.
+function focusChange(
+  rest: RuleLook,
+  on: RuleLook,
+): { readonly ratio: number; readonly what: string } | null {
+  const ratio = (fg: string, bg: string): number =>
+    contrastRatio(fg, bg) ?? contrastRatio(fg, rest.fill) ?? 1;
+  const color = (value: string): string => cssColor(value);
+  const changes: { ratio: number; what: string }[] = [];
+  const o = on.outline;
+  const r = rest.outline;
+  const drawn = (line: RuleLook["outline"]): boolean =>
+    line.style !== "none" &&
+    line.width > 0 &&
+    !/^rgba\(.*, 0\)$/.test(line.color);
+  if (
+    drawn(o) &&
+    (!drawn(r) ||
+      o.color !== r.color ||
+      o.width !== r.width ||
+      o.offset !== r.offset)
+  ) {
+    const under =
+      drawn(r) && r.offset === o.offset
+        ? r.color
+        : o.offset < 0
+          ? rest.fill
+          : rest.backdrop;
+    changes.push(
+      o.style === "auto"
+        ? { ratio: Infinity, what: "the browser's focus ring" }
+        : {
+            ratio: ratio(o.color, under),
+            what: `an outline ${px(o.width)} ${color(o.color)} over ${color(under)}`,
+          },
+    );
+  }
+  if (on.shadow && on.shadow.color !== rest.shadow?.color) {
+    const under = on.shadow.inset ? rest.fill : rest.backdrop;
+    changes.push({
+      ratio: ratio(on.shadow.color, under),
+      what: `a box-shadow ${color(on.shadow.color)} over ${color(under)}`,
+    });
+  }
+  for (const [at, side] of on.borders.entries()) {
+    const was = rest.borders[at];
+    if (!was || side.width === 0) continue;
+    if (side.color === was.color && side.width === was.width) continue;
+    const under = was.width > 0 ? was.color : rest.fill;
+    changes.push({
+      ratio: ratio(side.color, under),
+      what: `a border ${color(side.color)} where it was ${color(under)}`,
+    });
+  }
+  if (on.fill !== rest.fill)
+    changes.push({
+      ratio: ratio(on.fill, rest.fill),
+      what: `a background ${color(on.fill)} where it was ${color(rest.fill)}`,
+    });
+  return changes.reduce<{ ratio: number; what: string } | null>(
+    (best, change) => (!best || change.ratio > best.ratio ? change : best),
+    null,
+  );
+}
+
+// invariant: WCAG 1.4.11's ratio for the parts of a focus indicator.
+const FOCUS_RATIO = 3;
+
+async function showFocus(steps: Steps): Promise<RuleResult> {
+  const problems: RuleProblem[] = [];
+  let reached = 0;
+  await tabThrough(steps, (active, mark) => {
+    reached++;
+    const change = mark.look ? focusChange(mark.look, active.look) : null;
+    if (!change)
+      problems.push({
+        kind: "no focus change",
+        path: active.path,
+        message: `${active.path}: focus changes no outline, box-shadow, border or background`,
+      });
+    else if (change.ratio < FOCUS_RATIO)
+      problems.push({
+        kind: "faint focus",
+        path: active.path,
+        message: `${active.path}: focus shows ${change.what}, ${change.ratio.toFixed(2)}:1, under ${FOCUS_RATIO}:1`,
+      });
+    if (active.coveredBy)
+      problems.push({
+        kind: "focus covered",
+        path: active.path,
+        message: `${active.path}: focused, and ${active.coveredBy} covers all of it`,
+      });
+  });
+  return { checked: reached, problems, summary: "focus stops", hover: [] };
+}
+
+// Tab order against where each stop sits: top to bottom, then along
+// the row in its direction. Two stops share a row when their boxes
+// overlap by more than half a line, or half the shorter box, so a tall
+// field and a short button on one line are one row whatever
+// their alignment.
+async function readingOrder(steps: Steps): Promise<RuleResult> {
+  const tolerance = steps.request.tolerance;
+  const order: RuleMark[] = [];
+  await tabThrough(steps, (_active, mark) => {
+    order.push(mark);
+  });
+  const problems: RuleProblem[] = [];
+  for (const [at, next] of order.entries()) {
+    const last = order[at - 1];
+    if (!last) continue;
+    const rise = last.box.top - next.box.top;
+    const overlap =
+      Math.min(last.box.bottom, next.box.bottom) -
+      Math.max(last.box.top, next.box.top);
+    const shorter = Math.min(
+      last.box.bottom - last.box.top,
+      next.box.bottom - next.box.top,
+    );
+    const sameRow =
+      overlap > Math.min(Math.max(last.row, next.row), shorter / 2);
+    const back = last.rtl
+      ? next.box.right - last.box.right
+      : last.box.left - next.box.left;
+    const where = !sameRow
+      ? rise > 0
+        ? `sits ${px(rise)} above it`
+        : ""
+      : back > tolerance
+        ? `sits ${px(back)} before it on its row`
+        : "";
+    if (where)
+      problems.push({
+        kind: "out of order",
+        path: next.path,
+        message: `${next.path}: Tab reaches it after ${last.path}, but it ${where}`,
+      });
+  }
+  return {
+    checked: order.length,
+    problems,
+    summary: "focus stops",
+    hover: [],
+  };
+}
+
+// Reads every box once the page settled, waits, and reads them again,
+// since anything that moved in between moved under the reader.
+async function holdStill(steps: Steps): Promise<RuleResult> {
+  const ms = steps.options.ms ?? 300;
+  await settlePage(steps.page);
+  const { boxes: before = [] } = await stepOf(steps, "boxes");
+  await new Promise((resolve) => setTimeout(resolve, ms));
+  const { boxes: after = [] } = await stepOf(steps, "boxes");
+  const now = new Map(after.map((box) => [box.key, box]));
+  const problems: RuleProblem[] = [];
+  for (const box of before) {
+    const later = now.get(box.key);
+    const change = later
+      ? boxChange(box.box, later.box, steps.request.tolerance)
+      : [];
+    if (change.length > 0)
+      problems.push({
+        kind: "moves",
+        path: box.path,
+        message: `${box.path}: ${change.join(", ")} in ${ms}ms`,
+      });
+  }
+  return { checked: before.length, problems, summary: "elements", hover: [] };
+}
+
+function runSteps(rule: SteppedRule, steps: Steps): Promise<RuleResult> {
+  switch (rule) {
+    case "states":
+      return holdStates(steps);
+    case "focus":
+      return showFocus(steps);
+    case "order":
+      return readingOrder(steps);
+    case "still":
+      return holdStill(steps);
+  }
+}
+
 // One evaluate measures the rule; truncated text then gets its hovers.
 // A finding repeated word for word is one finding, since `or` locators
 // can reach one element twice.
@@ -610,7 +1082,14 @@ async function collect(
   const settings = resolve(suite.defaults, options);
   const locator = toLocator(scope);
   const req = request(rule, options, settings);
-  const result: RuleResult = await locator.evaluateAll(measureRules, req);
+  const result: RuleResult = isStepped(rule)
+    ? await runSteps(rule, {
+        page: pageOf(scope, locator),
+        locator,
+        request: req,
+        options,
+      })
+    : await locator.evaluateAll(measureRules, req);
   const problems: RuleProblem[] = [...result.problems];
   if (result.hover.length > 0) {
     const page = pageOf(scope, locator);
@@ -695,6 +1174,8 @@ function verdict(
     }
     case "occluded":
       return `${count(n)} of ${plural(checked, "control")} covered`;
+    case "states":
+      return `${count(paths(findings))} of ${plural(checked, "element")} move on ${(options.states ?? ["hover", "focus", "active"]).join(", ")}`;
     case "tokens":
       return `${plural(n, "value")} off the tokens`;
     case "spacing":
@@ -724,8 +1205,17 @@ function verdict(
         .map(({ kind, n: some }) => `${count(some)} ${kind}`);
       return `${kinds.join(", ")} of ${plural(checked, "image")}`;
     }
+    case "focus":
+      return `${count(paths(findings))} of ${plural(checked, "focus stop")} hard to see`;
+    case "still":
+      return `${count(n)} of ${plural(checked, "element")} moved in ${options.ms ?? 300}ms`;
+    case "order":
+      return `${count(n)} of ${plural(checked, "focus stop")} out of reading order`;
   }
 }
+
+const paths = (findings: readonly RuleFinding[]): number =>
+  new Set(findings.map((finding) => finding.path)).size;
 
 // A page broken in many places would fill the screen, so the body
 // stops at this many lines and counts the rest.
@@ -750,6 +1240,7 @@ const LEAST: Readonly<Record<RuleName, number>> = {
   overflow: 1,
   ring: 1,
   occluded: 1,
+  states: 1,
   tokens: 1,
   spacing: 1,
   proximity: 2,
@@ -757,6 +1248,9 @@ const LEAST: Readonly<Record<RuleName, number>> = {
   readable: 1,
   scroll: 1,
   images: 1,
+  focus: 1,
+  still: 1,
+  order: 2,
 };
 
 function ruleFailure(
@@ -902,6 +1396,14 @@ function toBeClickable(
   return matchRule(this, received, "occluded", options);
 }
 
+function toHoldBoxAcrossStates(
+  this: ExpectMatcherState,
+  received: unknown,
+  options: StatesOptions = {},
+): MatcherReturnType | Promise<MatcherReturnType> {
+  return matchRule(this, received, "states", options);
+}
+
 function toUseTokens(
   this: ExpectMatcherState,
   received: unknown,
@@ -958,6 +1460,30 @@ function toHaveSharpImages(
   return matchRule(this, received, "images", options);
 }
 
+function toShowFocus(
+  this: ExpectMatcherState,
+  received: unknown,
+  options: TabOptions = {},
+): MatcherReturnType | Promise<MatcherReturnType> {
+  return matchRule(this, received, "focus", options);
+}
+
+function toHoldStill(
+  this: ExpectMatcherState,
+  received: unknown,
+  options: HoldStillOptions = {},
+): MatcherReturnType | Promise<MatcherReturnType> {
+  return matchRule(this, received, "still", options);
+}
+
+function toFollowReadingOrder(
+  this: ExpectMatcherState,
+  received: unknown,
+  options: TabOptions = {},
+): MatcherReturnType | Promise<MatcherReturnType> {
+  return matchRule(this, received, "order", options);
+}
+
 /**
  * The design rule matchers for `expect.extend`. Each holds a page, a
  * locator, or locators to one rule, and a failure names the principle,
@@ -975,6 +1501,8 @@ function toHaveSharpImages(
  * - `toHaveSingleRing({ skip })`: each group holds at most one focus
  *   or selection ring.
  * - `toBeClickable()`: nothing covers a control where a pointer lands.
+ * - `toHoldBoxAcrossStates({ states })`: hover, focus and press move
+ *   no box (Chromium).
  * - `toUseTokens({ colors, fontSizes, lineHeights, fontWeights,
  *   fromRoot })`: every color and type value is a token.
  * - `toFollowSpacingScale({ scale })`: padding, margin and gap are on
@@ -987,6 +1515,10 @@ function toHaveSharpImages(
  *   long lines.
  * - `toHaveNoStrayScroll({ maxPx })`: no scroller scrolls a few pixels.
  * - `toHaveSharpImages()`: no image upscaled, stretched or oversized.
+ * - `toShowFocus({ max })`: each Tab stop shows focus at 3:1, uncovered.
+ * - `toHoldStill({ ms })`: nothing moves once the page settled.
+ * - `toFollowReadingOrder({ max })`: Tab goes top to bottom, then
+ *   along each row.
  */
 export const ruleMatchers: {
   readonly toBeAligned: typeof toBeAligned;
@@ -996,6 +1528,7 @@ export const ruleMatchers: {
   readonly toHaveNoPageOverflow: typeof toHaveNoPageOverflow;
   readonly toHaveSingleRing: typeof toHaveSingleRing;
   readonly toBeClickable: typeof toBeClickable;
+  readonly toHoldBoxAcrossStates: typeof toHoldBoxAcrossStates;
   readonly toUseTokens: typeof toUseTokens;
   readonly toFollowSpacingScale: typeof toFollowSpacingScale;
   readonly toGroupByProximity: typeof toGroupByProximity;
@@ -1003,6 +1536,9 @@ export const ruleMatchers: {
   readonly toHaveReadableText: typeof toHaveReadableText;
   readonly toHaveNoStrayScroll: typeof toHaveNoStrayScroll;
   readonly toHaveSharpImages: typeof toHaveSharpImages;
+  readonly toShowFocus: typeof toShowFocus;
+  readonly toHoldStill: typeof toHoldStill;
+  readonly toFollowReadingOrder: typeof toFollowReadingOrder;
 } = {
   toBeAligned,
   toKeepPitch,
@@ -1011,6 +1547,7 @@ export const ruleMatchers: {
   toHaveNoPageOverflow,
   toHaveSingleRing,
   toBeClickable,
+  toHoldBoxAcrossStates,
   toUseTokens,
   toFollowSpacingScale,
   toGroupByProximity,
@@ -1018,4 +1555,7 @@ export const ruleMatchers: {
   toHaveReadableText,
   toHaveNoStrayScroll,
   toHaveSharpImages,
+  toShowFocus,
+  toHoldStill,
+  toFollowReadingOrder,
 };

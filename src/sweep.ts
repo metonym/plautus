@@ -345,6 +345,7 @@ const RULE_NAMES = new Set<string>([
   "overflow",
   "ring",
   "occluded",
+  "states",
   "tokens",
   "spacing",
   "proximity",
@@ -352,6 +353,9 @@ const RULE_NAMES = new Set<string>([
   "readable",
   "scroll",
   "images",
+  "focus",
+  "still",
+  "order",
 ]);
 
 function isRuleName(value: unknown): value is RuleName {
