@@ -2,13 +2,18 @@
 
 A layout check holds a page to its last accepted layout,
 so it catches drift, but not a rule broken from the start.
-The design rules hold a page to principles instead: edges that line up,
-rows at one pitch, text that fits, one box per group,
-no sideways scroll, and one focus ring.
-Each rule measures in one evaluate, and a failure names each element by
-a short CSS path with the numbers it measured.
+The design rules hold a page to principles instead:
+values from the design tokens, edges that line up, groups set apart,
+rows at one pitch, text that fits and reads,
+content that survives longer text and larger type,
+controls nothing covers, focus a keyboard user can see,
+boxes that hold still, and sharp images.
+Each rule measures geometry and computed styles in the page,
+and a failure names each element by a short CSS path with the numbers
+it measured.
 The last line of every message names the principle the rule enforces.
-The rules started as the layout checks of carbon-components-svelte.
+The first rules started as the layout checks
+of carbon-components-svelte.
 
 ```ts
 import { ruleMatchers } from "plautus";
@@ -36,7 +41,65 @@ and returns its findings instead of failing:
 across runs and machines.
 `RULE_PRINCIPLES` holds each rule's principle, source and reason.
 
-## Alignment
+| Principle | Matcher | Rule | Page-wide |
+| --- | --- | --- | --- |
+| Consistency | `toUseTokens` | `tokens` | yes, with tokens |
+| Gestalt: alignment | `toBeAligned` | `aligned` | no |
+| Gestalt: proximity | `toGroupByProximity` | `proximity` | no |
+| Gestalt: rhythm | `toKeepPitch` | `pitch` | no |
+| Gestalt: rhythm | `toFollowSpacingScale` | `spacing` | yes |
+| Gestalt: common region | `toHaveNoNestedBorders` | `borders` | yes |
+| Legibility | `toFitText` | `fits` | yes |
+| Legibility | `toHaveReadableText` | `readable` | yes |
+| Robustness | `toHaveNoPageOverflow` | `overflow` | yes |
+| Robustness | `toHaveNoStrayScroll` | `scroll` | yes |
+| Operability | `toBeClickable` | `occluded` | yes |
+| Operability | `toHaveTargetSize` | `target` | yes |
+| Operability | `toHaveSingleRing` | `ring` | yes |
+| Operability | `toShowFocus` | `focus` | yes |
+| Operability | `toFollowReadingOrder` | `order` | opt-in |
+| Stability | `toHoldBoxAcrossStates` | `states` | yes, Chromium |
+| Stability | `toHoldStill` | `still` | yes |
+| Fidelity | `toHaveSharpImages` | `images` | yes |
+
+## Consistency
+
+Nielsen's fourth heuristic, consistency and standards:
+a value off the design tokens is a one-off that drifts from every
+other screen.
+Source:
+[Consistency and standards](https://www.nngroup.com/articles/consistency-and-standards/)
+(Nielsen, 1994).
+
+`toUseTokens({ colors, fontSizes, lineHeights, fontWeights, fromRoot })`
+holds every element's text color (when it has text),
+background color and drawn border colors, and the font size,
+line height and weight of its text, to the sets given.
+A kind left out isn't checked; passing none fails.
+A font size number is px; a line height number is a ratio of the font
+size, as CSS reads one, and a length is a length.
+`fromRoot: true` reads the root's custom properties as tokens too:
+each `--*` that computes to a color is a color,
+a length is a size or a line height,
+and a number is a weight or a line height ratio.
+Transparent paint, a border in `currentColor`, `line-height: normal`,
+and system colors under forced colors are left alone.
+Each off value is named once, at the first element that uses it,
+with how many use it and the nearest token (`off-token color`).
+
+```ts
+await rulesExpect(page).toUseTokens({
+  colors: ["#161616", "#525252", "#ffffff", "#0f62fe"],
+  fontSizes: [12, 14, 16, 20],
+  lineHeights: [1.5, "20px"],
+  fontWeights: [400, 600],
+});
+await rulesExpect(page).toUseTokens({ fromRoot: true });
+```
+
+## Gestalt
+
+### Alignment
 
 Gestalt continuity: edges that line up read as one group,
 and an edge a pixel off reads as a mistake.
@@ -66,9 +129,33 @@ await rulesExpect(page.locator("form label")).toBeAligned({
 await rulesExpect([field, label]).toBeAligned({ edge: "baseline" });
 ```
 
-## Rhythm
+### Proximity
 
-Gestalt similarity: rows at one pitch read as one list.
+Gestalt proximity: what sits close reads as one group,
+so groups need more space between them than inside them.
+Source: the Gestalt law of proximity (Wertheimer, 1923).
+
+`toGroupByProximity({ items })` takes the groups,
+one per element its scope matches, and holds each group at least twice
+as far from its nearest group as the widest gap inside
+either (`groups too close`).
+`items` selects the items in a group; by default its children.
+Gaps are measured between what a reader sees:
+the text by its line rects, icons by their svg boxes, and pictures,
+not padded boxes.
+The gap inside a group is each item's gap to its nearest neighbor,
+so a long list doesn't count its two ends as a gap.
+
+```ts
+await rulesExpect(page.locator("form fieldset")).toGroupByProximity({
+  items: ".field",
+});
+```
+
+### Rhythm
+
+Gestalt similarity: rows at one pitch read as one list,
+and space on one scale repeats.
 Source: the Gestalt law of similarity (Wertheimer, 1923).
 
 `toKeepPitch({ grid, skip, tolerance })` holds consecutive rows to one
@@ -84,7 +171,43 @@ await rulesExpect(grid.locator("[role=row]")).toKeepPitch({
 });
 ```
 
+`toFollowSpacingScale({ scale })` holds every padding, margin,
+row gap and column gap to the scale
+(default 0, 2, 4, 8, 12, 16, 24, 32, 40, 48, 64, 80, 96 px),
+or a pixel off a step, as a 1 px border is often taken back from the
+padding beside it (`off scale`).
+It reads computed values, so an `auto` margin,
+a `normal` gap and a percentage are left alone.
+Browser defaults count: a heading's `0.83em` margin is off a 4 px scale.
+
+```ts
+await rulesExpect(page.locator("main")).toFollowSpacingScale({
+  scale: [0, 4, 8, 16, 24, 32, 48],
+});
+```
+
+### Common region
+
+Gestalt common region: a box groups what it holds,
+and a box inside a box on the same layer groups nothing new.
+Source: the Gestalt law of common region (Palmer, 1992).
+
+`toHaveNoNestedBorders()` fails when a box with an edge sits inside
+another on the same background (`nested edge`).
+An edge is a border on all four sides (form controls aside), an outline,
+or a box-shadow ring with no offset or blur.
+A focus ring doesn't count, nor does an inner edge that paints on the
+outer one's line, or one that hangs outside the box,
+as an open menu does.
+Run it under forced colors too, which repaint a transparent outline.
+
+```ts
+await rulesExpect(page.locator(".card")).toHaveNoNestedBorders();
+```
+
 ## Legibility
+
+### Text that fits
 
 WCAG 1.4.4 Resize text and 1.3.1 Info and relationships:
 text cut off or spilling past its box can't be read,
@@ -108,26 +231,37 @@ The pointer ends in the bottom-right corner.
 await rulesExpect(page.getByRole("table")).toFitText();
 ```
 
-## Common region
+### Readable text
 
-Gestalt common region: a box groups what it holds,
-and a box inside a box on the same layer groups nothing new.
-Source: the Gestalt law of common region (Palmer, 1992).
+WCAG 1.4.8 Visual presentation: small text strains the eye,
+and a line longer than 80 characters loses the reader at each return.
+Source:
+[Visual presentation](https://www.w3.org/WAI/WCAG22/Understanding/visual-presentation).
 
-`toHaveNoNestedBorders()` fails when a box with an edge sits inside
-another on the same background (`nested edge`).
-An edge is a border on all four sides (form controls aside), an outline,
-or a box-shadow ring with no offset or blur.
-A focus ring doesn't count, nor does an inner edge that paints on the
-outer one's line, or one that hangs outside the box,
-as an open menu does.
-Run it under forced colors too, which repaint a transparent outline.
+`toHaveReadableText({ minPx, maxLineChars })` fails on rendered text
+under `minPx` (default 12 px, `small text`),
+and on prose whose widest line holds more than `maxLineChars`
+(default 80) average characters (`long lines`).
+Prose is a `p`, `li` or `dd`, or a block whose own text runs to three
+lines or more.
+An average character is the width of a sentence of letters,
+spaces and digits in the block's own font,
+measured with canvas `measureText`, divided by its length.
+`maxLineChars: 0` turns the line length off.
 
 ```ts
-await rulesExpect(page.locator(".card")).toHaveNoNestedBorders();
+await rulesExpect(page.locator("article")).toHaveReadableText();
 ```
 
-## Reflow
+## Robustness
+
+Real content is longer, larger and narrower than a mock:
+a translation runs longer, a reader zooms text to 200%,
+and a pane is dragged narrow.
+The [sweep axes](#sweeps) put a page through each, and these rules,
+with the legibility ones, find what breaks.
+
+### Reflow
 
 WCAG 1.4.10 Reflow: content reflows to the window,
 down to 320 CSS px wide, without a sideways scroll.
@@ -144,12 +278,96 @@ await page.setViewportSize({ width: 320, height: 720 });
 await rulesExpect(page).toHaveNoPageOverflow();
 ```
 
-## Focus visible
+### Clarity
 
-WCAG 2.4.7 Focus visible: one ring says where focus or the selection is,
-and two say nothing.
+No accidental affordances: a scrollbar that scrolls a few pixels
+promises content that isn't there.
+Source: signifiers (Norman, The Design of Everyday Things, 2013).
+
+`toHaveNoStrayScroll({ maxPx })` fails on an element with `overflow`
+`auto` or `scroll`, or the page, that scrolls at least 0.5
+and at most `maxPx` (default 4) CSS px on an axis
+(`stray scroll y`, `stray scroll x`):
+a box a rounded line height or a fractional border made a pixel
+too tall.
+
+```ts
+await rulesExpect(page).toHaveNoStrayScroll();
+```
+
+## Operability
+
+### Nothing covers a control
+
+Operability, with WCAG 2.5.8 and Fitts's law:
+a click lands on what covers a control, not on the control it shows.
+Sources:
+[Target size (minimum)](https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum),
+Fitts's law (Fitts, 1954).
+
+`toBeClickable()` hit-tests each control with `elementFromPoint` at its
+center and halfway from the center to each edge,
+so a rounded corner is never taken for a cover.
+Each point must hit the control, something inside it,
+or a label that activates it; otherwise it fails naming the cover,
+the points it covers and the overlap (`covered`).
+A control is a link, a button, a form field, a `[role=button]`,
+anything with a `tabindex`, and an element the scope names itself
+when it holds no control.
+Controls with no area, `inert`, disabled,
+or `pointer-events: none` are skipped.
+A control out of the window is scrolled to the middle of it for the
+test, and every scroller goes back where it was.
+
+```ts
+await rulesExpect(page).toBeClickable();
+```
+
+### Target size
+
+WCAG 2.5.8 Target size (minimum), with Fitts's law:
+a small target beside another is slow to hit,
+and a miss lands on its neighbor.
 Source:
-[Focus visible](https://www.w3.org/WAI/WCAG22/Understanding/focus-visible).
+[Target size (minimum)](https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum).
+
+`toHaveTargetSize({ min })` fails on a target under `min` (default 24)
+CSS px wide or tall whose `min`-wide circle, centered on it,
+meets another target or the circle of another small one
+(`small target`), as WCAG 2.5.8's spacing exception allows.
+An inline link in a sentence is exempt.
+
+```ts
+await rulesExpect(page.getByRole("toolbar")).toHaveTargetSize();
+```
+
+### Focus visible
+
+WCAG 2.4.7 Focus visible, 1.4.11 Non-text contrast
+and 2.4.11 Focus not obscured: a keyboard user finds focus only by its
+change, only where nothing covers it, and one ring at a time.
+Sources:
+[Focus visible](https://www.w3.org/WAI/WCAG22/Understanding/focus-visible),
+[Non-text contrast](https://www.w3.org/WAI/WCAG22/Understanding/non-text-contrast),
+[Focus not obscured](https://www.w3.org/WAI/WCAG22/Understanding/focus-not-obscured-minimum).
+
+`toShowFocus({ max })` tabs through the scope's focusable elements,
+up to `max` (default 50), as a keyboard user does: the first is focused,
+then Shift+Tab and Tab bring focus back to it from the keyboard.
+WebKit, as Safari does, tabs only to fields,
+so where Tab doesn't reach a button it uses Alt+Tab.
+Each stop's outline, box-shadow, borders and background focused are
+compared with the same element at rest:
+the change must reach 3:1 WCAG contrast between the new color
+and what those pixels showed before (`faint focus`),
+or there is none (`no focus change`).
+The browser's own `auto` ring always shows.
+A stop whose every point is covered fails too (`focus covered`).
+Focus is blurred when it's done.
+
+```ts
+await rulesExpect(page.getByRole("navigation")).toShowFocus();
+```
 
 `toHaveSingleRing({ skip })` holds each element in scope to at most one
 ring (`rings`, then a `ring` per element).
@@ -165,6 +383,78 @@ It is meant for forced colors, where rings paint in system colors.
 ```ts
 await page.emulateMedia({ forcedColors: "active" });
 await rulesExpect(page.getByRole("tablist")).toHaveSingleRing();
+```
+
+### Meaningful sequence
+
+WCAG 2.4.3 Focus order and 1.3.2 Meaningful sequence:
+Tab that jumps around the screen loses a keyboard user.
+Sources:
+[Focus order](https://www.w3.org/WAI/WCAG22/Understanding/focus-order),
+[Meaningful sequence](https://www.w3.org/WAI/WCAG22/Understanding/meaningful-sequence).
+
+`toFollowReadingOrder({ max })` tabs through the scope as `toShowFocus`
+does and holds each stop to come after the last in reading order:
+below it, or on its row and further along in its
+direction (`out of order`).
+Two stops share a row when their boxes overlap by more than half a line,
+or half the shorter box.
+A layout of columns reads down one before the next,
+so this rule is opt-in, and no sweep runs it unless asked.
+
+```ts
+await rulesExpect(page.locator("form")).toFollowReadingOrder();
+```
+
+## Stability
+
+Nothing moves under the user: a box that moves on hover,
+focus or press moves what the pointer aims at,
+and content that moves once shown loses the reader's place.
+Source: [Cumulative Layout Shift](https://web.dev/articles/cls).
+
+`toHoldBoxAcrossStates({ states })` forces each state
+(default `hover`, `focus` and `active`; also `focus-visible` and
+`focus-within`) on each control in scope through DevTools'
+`CSS.forcePseudoState`, ends any transition it starts,
+and compares the control's box and its siblings' with their boxes at
+rest (`moves on hover`).
+Forcing a state needs Chromium; elsewhere the matcher says so.
+
+```ts
+await rulesExpect(page.getByRole("button")).toHoldBoxAcrossStates();
+```
+
+`toHoldStill({ ms })` waits for the page to settle,
+reads every `[data-parity]` node's box in scope,
+or every element's when there is none, waits `ms` (default 300),
+and reads them again: anything that moved more than the tolerance
+fails (`moves`).
+An infinite animation counts, since it moves.
+
+```ts
+await rulesExpect(page.locator("main")).toHoldStill();
+```
+
+## Fidelity
+
+An image at its own pixels: an upscaled image blurs,
+a stretched one distorts, and an oversized one costs bytes nobody sees.
+Source:
+[Serve responsive images](https://web.dev/articles/serve-responsive-images).
+
+`toHaveSharpImages()` reads each loaded bitmap `img`,
+a `picture`'s included, and its `object-fit`.
+It fails one drawn larger than its pixels over the device pixel ratio
+(`upscaled`), one whose box differs from its own aspect by more than 1%
+under `object-fit: fill` (`stretched`),
+and one with more than twice the pixels its drawn size
+needs (`oversized`).
+A `srcset` density is read from the source's own pixels;
+an SVG is sharp at any size.
+
+```ts
+await rulesExpect(page).toHaveSharpImages();
 ```
 
 ## Hidden on purpose
@@ -210,7 +500,13 @@ so a fixed problem can't come back unseen.
 keeping the rest as they were.
 
 ```ts
-import { sweepForcedColors, sweepRules, sweepWidth } from "plautus";
+import {
+  sweepForcedColors,
+  sweepPseudoLocale,
+  sweepRules,
+  sweepTextZoom,
+  sweepWidth,
+} from "plautus";
 
 await sweepRules(page, {
   name: "checkout",
@@ -218,26 +514,45 @@ await sweepRules(page, {
     sweepWidth(1280),
     sweepWidth(320),
     { axes: [sweepWidth(1280), sweepForcedColors()] },
+    { axes: [sweepWidth(1280), sweepPseudoLocale()] },
+    { axes: [sweepWidth(1280), sweepTextZoom(2)] },
   ],
   open: (page) => page.goto("/checkout"),
 });
 ```
 
-A variant is a set of axes: `sweepWidth(px)`, `sweepForcedColors()`,
-`sweepColorScheme("dark")`, `sweepDir("rtl")`,
-or your own `{ axis, name, rules, apply, reset }`.
+A variant is a set of axes, or your
+own `{ axis, name, rules, apply, reset }`:
+
+| Axis | Sets |
+| --- | --- |
+| `sweepWidth(px)` | the window's width |
+| `sweepForcedColors()` | forced colors, as Windows high contrast paints |
+| `sweepColorScheme("dark")` | the color scheme |
+| `sweepDir("rtl")` | the root's direction |
+| `sweepPseudoLocale({ expand, seed })` | each text node, placeholder and button label accented, padded by `expand` (default 0.4) of its length and bracketed, as a translation runs longer; the same `seed` pads the same way |
+| `sweepTextSpacing()` | WCAG 1.4.12's line height 1.5, paragraph spacing 2em, letter spacing 0.12em and word spacing 0.16em |
+| `sweepTextZoom(factor)` | WCAG 1.4.4's root font size times `factor` (default 2) |
+| `sweepContainer(selector, px)` | the width of what `selector` names, as a container query or a dragged pane sees it |
+
 Each axis lists the rules it can change,
 and a variant reruns a rule only when it sets one of those axes
 differently from every variant that ran the rule before:
-above, `1280-forced` reruns nested edges and rings,
+above, `1280-forced` reruns nested edges, rings and tokens,
 not overflow or text fit.
 A variant's `rules` lists them outright.
+Every axis's reset puts the page back as it found it: text, attributes,
+styles and scroll.
 `open` loads the page again after the axes are set,
 so a component that measures itself on mount sees the variant.
 
-The rules default to `overflow`, `borders`, `fits` and `ring`;
+The rules default to `overflow`, `borders`, `fits`, `ring`, `occluded`,
+`target`, `readable`, `scroll` and `images`;
 `ring` counts each composite widget (a listbox, grid, tablist or menu)
 on its own.
+`tokens`, `spacing`, `focus`, `states`,
+`still` and `order` run when listed,
+`tokens` with its tokens in the rule's `options`.
 `ignore` leaves out findings that come and go, each with a reason.
 An entry is `{ variant, rule, kind, path, message }`,
 named by all but the message, which is kept for the reader.
