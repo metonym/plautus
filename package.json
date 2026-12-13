@@ -1,7 +1,7 @@
 {
   "name": "plautus",
   "version": "0.2.0",
-  "description": "Visual regression checks for statius: pixels, layout, a11y, speed.",
+  "description": "UI quality checks for statius: design rules, visual diffs, a11y, speed.",
   "license": "MIT",
   "author": "Eric Liu (https://github.com/metonym)",
   "repository": {
@@ -16,6 +16,9 @@
     "browser",
     "statius",
     "visual-regression",
+    "design-system",
+    "accessibility",
+    "layout",
     "screenshot",
     "image",
     "bun",
