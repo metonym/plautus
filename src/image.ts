@@ -998,3 +998,166 @@ export const imageParityMatchers: {
   readonly toMatchImage: typeof toMatchImage;
   readonly toMatchScreenshot: typeof toMatchScreenshot;
 } = { toMatchImage, toMatchScreenshot };
+
+// Pixel reads on a decoded screenshot, in the test process, so a test
+// needn't send a PNG back into the page and draw it on a canvas. Colors
+// go in and come out as CSS strings, `rgb(r, g, b)` as getComputedStyle
+// writes them, so a pixel compares with a style it read. They live here
+// rather than in a module of their own, since every module the entry
+// loads is paid at startup.
+
+/** Options for `countPixels`. */
+export interface CountPixelsOptions {
+  /**
+   * The most each of red, green, and blue may differ from a color
+   * and still count as it. Default 0, exact.
+   */
+  readonly tolerance?: number;
+  /**
+   * Count only the pixels this many from the image's edge, such as
+   * a 4 px focus ring. Default all of them.
+   */
+  readonly band?: number;
+}
+
+/** One color and how much of the counted pixels it covers. */
+export interface PixelShare {
+  /** `rgb(r, g, b)`, or `rgba(r, g, b, a)` when not opaque. */
+  readonly color: string;
+  readonly count: number;
+  /** `count` over the pixels counted, 0 to 1. */
+  readonly share: number;
+}
+
+/** What `countPixels` found. */
+export interface CountPixelsResult {
+  /** Pixels that match any of the colors. */
+  readonly count: number;
+  /** `count` over `total`, 0 to 1. */
+  readonly share: number;
+  /** Pixels counted: the whole image, or the band. */
+  readonly total: number;
+  /** Every color counted, commonest first. */
+  readonly histogram: readonly PixelShare[];
+  /** The commonest color, or undefined for an empty image. */
+  readonly commonest: PixelShare | undefined;
+}
+
+/** The slice of a locator or page `screenshotPixels` needs. */
+export interface PixelsTarget {
+  screenshot(): Promise<Uint8Array>;
+}
+
+function cssOf(r: number, g: number, b: number, a: number): string {
+  return a === 255
+    ? `rgb(${r}, ${g}, ${b})`
+    : `rgba(${r}, ${g}, ${b}, ${Number((a / 255).toFixed(3))})`;
+}
+
+/**
+ * The color of the pixel at (`x`, `y`), as `rgb(r, g, b)`, or
+ * `rgba(r, g, b, a)` when it isn't opaque. Throws outside the image.
+ */
+export function pixelAt(image: DecodedImage, x: number, y: number): string {
+  if (
+    !Number.isInteger(x) ||
+    !Number.isInteger(y) ||
+    x < 0 ||
+    y < 0 ||
+    x >= image.width ||
+    y >= image.height
+  ) {
+    throw new RangeError(
+      `plautus: pixel (${x}, ${y}) is outside the ${image.width}x${image.height} image`,
+    );
+  }
+  const at = (y * image.width + x) * 4;
+  const { rgba } = image;
+  return cssOf(
+    rgba[at] ?? 0,
+    rgba[at + 1] ?? 0,
+    rgba[at + 2] ?? 0,
+    rgba[at + 3] ?? 0,
+  );
+}
+
+/**
+ * Counts the pixels that match any of `colors` (CSS color strings),
+ * within `tolerance` on each of red, green, and blue, and returns the
+ * count, its share, and a histogram of every color, commonest first.
+ * `band` counts only the pixels that many from the edge. Throws on a
+ * color that doesn't parse.
+ */
+export function countPixels(
+  image: DecodedImage,
+  colors: string | readonly string[],
+  options: CountPixelsOptions = {},
+): CountPixelsResult {
+  const tolerance = options.tolerance ?? 0;
+  const band = options.band ?? Number.POSITIVE_INFINITY;
+  const targets = [colors].flat().map((color) => {
+    const parsed = Bun.color(color, "[rgba]");
+    if (!parsed) {
+      throw new TypeError(`plautus: ${JSON.stringify(color)} isn't a color`);
+    }
+    return parsed;
+  });
+  const { width, height, rgba } = image;
+  // Keyed by the four bytes as one number, since a string per pixel
+  // costs a 1280 by 720 shot about 900,000 allocations.
+  const counts = new Map<number, number>();
+  let count = 0;
+  let total = 0;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      if (Math.min(x, y, width - 1 - x, height - 1 - y) >= band) continue;
+      const at = (y * width + x) * 4;
+      const r = rgba[at] ?? 0;
+      const g = rgba[at + 1] ?? 0;
+      const b = rgba[at + 2] ?? 0;
+      const a = rgba[at + 3] ?? 0;
+      total++;
+      const key = ((r << 24) | (g << 16) | (b << 8) | a) >>> 0;
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+      if (
+        targets.some(
+          (target) =>
+            Math.abs(r - target[0]) <= tolerance &&
+            Math.abs(g - target[1]) <= tolerance &&
+            Math.abs(b - target[2]) <= tolerance,
+        )
+      ) {
+        count++;
+      }
+    }
+  }
+  const histogram = [...counts]
+    .sort((left, right) => right[1] - left[1] || left[0] - right[0])
+    .map(([key, n]): PixelShare => ({
+      color: cssOf(
+        key >>> 24,
+        (key >>> 16) & 255,
+        (key >>> 8) & 255,
+        key & 255,
+      ),
+      count: n,
+      share: n / total,
+    }));
+  return {
+    count,
+    share: total === 0 ? 0 : count / total,
+    total,
+    histogram,
+    commonest: histogram[0],
+  };
+}
+
+/**
+ * Screenshots a locator (or a page) and decodes it, so its pixels can
+ * be read with `pixelAt` and `countPixels`.
+ */
+export async function screenshotPixels(
+  target: PixelsTarget,
+): Promise<DecodedImage> {
+  return decodePng(await target.screenshot());
+}

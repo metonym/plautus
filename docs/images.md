@@ -103,6 +103,30 @@ on a screenshot-like page, rows filtered adaptively as libpng does
 | `decodePng` | 767 µs | 15.4 ms |
 | `decodePngJs` | 4.22 ms | 66.0 ms |
 
+## Read pixels
+
+`screenshotPixels(locator)` screenshots a locator, or a page,
+and decodes it.
+`pixelAt(image, x, y)` gives one pixel's color as `getComputedStyle`
+writes one, `rgb(r, g, b)`, or `rgba(r, g, b, a)` when it isn't opaque,
+so a pixel compares with a style the test read.
+
+`countPixels(image, colors, { tolerance, band })` counts the pixels that
+match any of the CSS colors, within `tolerance` (default 0) on each of
+red, green and blue.
+`band` counts only the pixels that many from the edge, such as a ring.
+It returns the `count`, its `share` of the pixels counted, the `total`,
+and a `histogram` of every color, commonest first, as `commonest`:
+
+```ts
+import { countPixels, pixelAt, screenshotPixels } from "plautus";
+
+const image = await screenshotPixels(page.locator(".search"));
+pixelAt(image, 0, 0); // "rgb(255, 255, 255)"
+countPixels(image, focusColor, { tolerance: 2 }).count; // 0: no ring inside
+countPixels(image, [], { band: 4 }).commonest?.share; // how flat the edge is
+```
+
 ## Related
 
 - [Baselines on disk](baselines.md)

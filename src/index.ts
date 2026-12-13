@@ -99,22 +99,29 @@ export {
   readLens,
 } from "./freeze.ts";
 export type {
+  CountPixelsOptions,
+  CountPixelsResult,
   DecodedImage,
   ImageDiffReport,
   ImageMatchOptions,
   ParityMaskRect,
+  PixelShare,
+  PixelsTarget,
   PngSize,
 } from "./image.ts";
 export {
   BASELINE_MAX_DIFFS_PERCENT,
   compareImages,
+  countPixels,
   decodePng,
   decodePngJs,
   encodePng,
   PARITY_DIFF_GAP,
   PARITY_MAX_DIFFS_PERCENT,
   PARITY_TOLERANCE,
+  pixelAt,
   pngSize,
+  screenshotPixels,
 } from "./image.ts";
 export { imageParityMatchers } from "./image.ts";
 export type {
