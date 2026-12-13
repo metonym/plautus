@@ -52,8 +52,8 @@ export interface BaselineOptions {
    * What the baseline's file name is kept apart by, as
    * `home.chromium-darwin.png`. Default: the browser
    * (`STATIUS_BROWSER`, else `chromium`) and `process.platform` for an
-   * image or a layout, none for an aria template. `""` shares one
-   * baseline everywhere.
+   * image or a layout, the browser alone for a sweep, none for an aria
+   * template. `""` shares one baseline everywhere.
    */
   readonly variant?: string;
 }
@@ -68,10 +68,15 @@ const BASELINE_KINDS: {
     readonly baseline: ".aria.yml";
     readonly artifact: ".received.aria.yml";
   };
+  readonly sweep: {
+    readonly baseline: ".sweep.json";
+    readonly artifact: ".received.sweep.json";
+  };
 } = {
   image: { baseline: ".png", artifact: ".diff.png" },
   layout: { baseline: ".layout.json", artifact: ".received.layout.json" },
   aria: { baseline: ".aria.yml", artifact: ".received.aria.yml" },
+  sweep: { baseline: ".sweep.json", artifact: ".received.sweep.json" },
 };
 
 export type BaselineKind = keyof typeof BASELINE_KINDS;
@@ -139,7 +144,8 @@ export function baselineMode(
 /**
  * The variant a baseline of this kind takes when the options name none:
  * the browser and the platform for pixels and rects, which differ on
- * each, and none for an aria template, which doesn't.
+ * each, the browser alone for a sweep's findings, and none for an
+ * aria template.
  */
 export function defaultVariant(
   kind: BaselineKind,
@@ -148,6 +154,9 @@ export function defaultVariant(
 ): string {
   if (kind === "aria") return "";
   const browser = env["STATIUS_BROWSER"] === "webkit" ? "webkit" : "chromium";
+  // A sweep holds findings by element and kind, not pixels, so one
+  // baseline serves every platform a browser runs on.
+  if (kind === "sweep") return browser;
   return `${browser}-${platform}`;
 }
 

@@ -263,6 +263,27 @@ export {
   summarizeLongFrames,
 } from "./perf.ts";
 export type {
+  AlignedOptions,
+  PageOverflowOptions,
+  PitchOptions,
+  RuleDefaults,
+  RuleEdge,
+  RuleFinding,
+  RuleName,
+  RuleOptions,
+  RulePrinciple,
+  RuleScope,
+  RulesLocator,
+  RulesPage,
+  SingleRingOptions,
+} from "./rules.ts";
+export {
+  findRuleProblems,
+  RULE_PRINCIPLES,
+  ruleMatchers,
+  setRuleDefaults,
+} from "./rules.ts";
+export type {
   SettleLocator,
   SettleOptions,
   SettlePage,
@@ -277,23 +298,44 @@ export {
 } from "./settle.ts";
 export type { ShootOptions, ShootPage } from "./shoot.ts";
 export { shootPage, shootRows } from "./shoot.ts";
+export type {
+  SweepAxis,
+  SweepEntry,
+  SweepIgnore,
+  SweepOptions,
+  SweepPage,
+  SweepReport,
+  SweepRule,
+  SweepStart,
+  SweepVariant,
+} from "./sweep.ts";
+export {
+  sweepColorScheme,
+  sweepDir,
+  sweepForcedColors,
+  sweepRules,
+  sweepWidth,
+} from "./sweep.ts";
 import { a11yMatchers as a11y } from "./a11y.ts";
 import { imageParityMatchers as imageMatchers } from "./image.ts";
 import { layoutMatchers as layout } from "./layout.ts";
 import { nativeWebMatchers as nativeWeb } from "./native-web.ts";
 import { requestOrderMatchers as order } from "./order.ts";
 import { perfMatchers as perf } from "./perf.ts";
+import { ruleMatchers as rules } from "./rules.ts";
 /** Every matcher together: pass them all to `expect.extend`. */
 export const parityMatchers: typeof imageMatchers &
   typeof perf &
   typeof layout &
   typeof a11y &
   typeof order &
-  typeof nativeWeb = {
+  typeof nativeWeb &
+  typeof rules = {
   ...imageMatchers,
   ...perf,
   ...layout,
   ...a11y,
   ...order,
   ...nativeWeb,
+  ...rules,
 };

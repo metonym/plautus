@@ -1,0 +1,1080 @@
+// The page side of the design rules: one function that runs inside the
+// page and holds every rule, so each check is one evaluate and the
+// shared pieces (element paths, ink boxes, baselines, clipping) are
+// written once. It reads nothing from this module at run time, since
+// only its source reaches the page; the types are for the node side.
+
+/** An edge `toBeAligned` holds elements to. */
+export type RuleEdge =
+  | "inline-start"
+  | "inline-end"
+  | "top"
+  | "bottom"
+  | "center-x"
+  | "center-y"
+  | "baseline"
+  | "cap-center";
+
+/** The design rules, by the short name a finding carries. */
+export type RuleName =
+  "aligned" | "pitch" | "fits" | "borders" | "overflow" | "ring";
+
+// What the node side asks for: plain data, since it crosses into the
+// page. The pattern options travel as RegExp sources.
+export interface RuleRequest {
+  readonly rule: RuleName;
+  readonly tolerance: number;
+  readonly edge?: RuleEdge;
+  readonly ink?: boolean;
+  readonly grid?: number;
+  readonly vertical?: boolean;
+  readonly skip?: string;
+  readonly hidden: string;
+  readonly unstableIds: string;
+  readonly unstableClasses: string;
+  readonly tooltipTriggers: string;
+}
+
+/** What one finding names: `kind` and `path` stay put across runs. */
+export interface RuleProblem {
+  readonly kind: string;
+  readonly path: string;
+  readonly message: string;
+}
+
+// Truncated text with no full value at rest, marked with
+// `data-plautus-hover="<id>"`: a title set on hover or a tooltip in a
+// portal only shows once the pointer is there, which needs the node side.
+interface RuleHover {
+  readonly id: string;
+  readonly full: string;
+  readonly problem: RuleProblem;
+}
+
+export interface RuleResult {
+  readonly checked: number;
+  readonly problems: RuleProblem[];
+  readonly summary: string;
+  readonly hover: RuleHover[];
+}
+
+interface Box {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}
+
+interface Band {
+  readonly out: Box;
+  readonly in: Box;
+}
+
+interface Edge {
+  readonly kind: string;
+  readonly band: Band;
+}
+
+export async function measureRules(
+  roots: Element[],
+  request: RuleRequest,
+): Promise<RuleResult> {
+  await document.fonts.ready;
+  const { tolerance } = request;
+  // A line box may seem to cross its box's top or bottom edge by this
+  // much, since the browser snaps text rects to whole pixels.
+  const LINE_SLACK = 1;
+  const SIDES = ["top", "right", "bottom", "left"] as const;
+  const px = (n: number): string => `${Math.round(n * 100) / 100}px`;
+  const unstableId =
+    request.unstableIds === "" ? null : new RegExp(request.unstableIds);
+  const unstableClass =
+    request.unstableClasses === "" ? null : new RegExp(request.unstableClasses);
+
+  // A short CSS path: up to four steps, ending early at an id or a test
+  // id. Ids a framework generates change on every mount, so the path
+  // steps past them, as it drops hashed classes.
+  const path = (el: Element): string => {
+    const steps: string[] = [];
+    let node: Element | null = el;
+    while (node && node !== document.documentElement && steps.length < 4) {
+      const tag = node.tagName.toLowerCase();
+      const testId = node.getAttribute("data-testid");
+      if (node.id && !unstableId?.test(node.id)) {
+        steps.unshift(`${tag}#${CSS.escape(node.id)}`);
+        break;
+      }
+      if (testId) {
+        steps.unshift(`${tag}[data-testid="${testId}"]`);
+        break;
+      }
+      const classes = [...node.classList]
+        .filter((c) => !unstableClass?.test(c))
+        .slice(0, 2);
+      let step = tag + classes.map((c) => `.${CSS.escape(c)}`).join("");
+      const parent: Element | null = node.parentElement;
+      if (parent) {
+        const tagName = node.tagName;
+        const same = [...parent.children].filter(
+          (child) => child.tagName === tagName,
+        );
+        if (same.length > 1) step += `:nth-of-type(${same.indexOf(node) + 1})`;
+      }
+      steps.unshift(step);
+      node = parent;
+    }
+    return steps.join(" > ");
+  };
+
+  const style = (el: Element, pseudo?: string): CSSStyleDeclaration =>
+    getComputedStyle(el, pseudo);
+  const num = (value: string): number => Number.parseFloat(value);
+  const side = (s: CSSStyleDeclaration, part: string): string =>
+    s.getPropertyValue(part);
+  const visible = (el: Element): boolean =>
+    el.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+  const alpha = (color: string): number => {
+    if (color === "transparent") return 0;
+    const match = /rgba?\(([^)]+)\)/.exec(color);
+    if (!match) return 1;
+    const parts = (match[1] ?? "").split(/[\s,/]+/).filter(Boolean);
+    return parts.length > 3 ? num(parts[3] ?? "1") : 1;
+  };
+  const all = (root: Element): Element[] => [
+    root,
+    ...root.querySelectorAll("*"),
+  ];
+  const rtl = (el: Element): boolean => style(el).direction === "rtl";
+  const hiddenClass = (el: Element): boolean =>
+    request.hidden !== "" && el.closest(request.hidden) !== null;
+
+  // The font's ascent and descent, as the layout uses them: a text
+  // rect alone doesn't say where the baseline sits in it.
+  const metrics = (
+    el: Element,
+  ): { ascent: number; descent: number; cap: number; ellipsis: number } => {
+    const s = style(el);
+    const ctx = document.createElement("canvas").getContext("2d");
+    if (!ctx) throw new Error("plautus: no 2d context to measure a font");
+    ctx.font = `${s.fontStyle} ${s.fontWeight} ${s.fontSize} ${s.fontFamily}`;
+    const m = ctx.measureText("Hg");
+    return {
+      ascent: m.fontBoundingBoxAscent,
+      descent: m.fontBoundingBoxDescent,
+      cap: ctx.measureText("H").actualBoundingBoxAscent,
+      ellipsis: ctx.measureText("…").width,
+    };
+  };
+
+  const firstText = (el: Element): Text | null => {
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, {
+      acceptNode: (node) =>
+        node.textContent?.trim() &&
+        node.parentElement &&
+        visible(node.parentElement)
+          ? NodeFilter.FILTER_ACCEPT
+          : NodeFilter.FILTER_SKIP,
+    });
+    const node = walker.nextNode();
+    return node instanceof Text ? node : null;
+  };
+
+  // The baseline of the first line of text. A form control centers its
+  // one line in its content box, since its value has no text node to
+  // measure; other text sits `ascent` below its first line box's top.
+  const baseline = (el: Element): number | null => {
+    if (el instanceof HTMLInputElement || el instanceof HTMLSelectElement) {
+      const s = style(el);
+      const box = el.getBoundingClientRect();
+      const top = box.top + num(s.borderTopWidth) + num(s.paddingTop);
+      const bottom =
+        box.bottom - num(s.borderBottomWidth) - num(s.paddingBottom);
+      const { ascent, descent } = metrics(el);
+      return (top + bottom) / 2 + (ascent - descent) / 2;
+    }
+    const text = firstText(el);
+    if (!text?.parentElement) return null;
+    const range = document.createRange();
+    range.selectNodeContents(text);
+    const line = range.getClientRects()[0];
+    if (!line) return null;
+    return line.top + metrics(text.parentElement).ascent;
+  };
+
+  const clipped = (value: string): boolean =>
+    value === "hidden" || value === "clip";
+
+  // Visually hidden text (`clip`, `clip-path`) is meant to be cut, so
+  // no rule counts it.
+  const hiddenOnPurpose = (el: Element): boolean => {
+    for (let node: Element | null = el; node; node = node.parentElement) {
+      const s = style(node);
+      if (s.clip !== "auto" || s.clipPath !== "none") return true;
+    }
+    return false;
+  };
+
+  // The padding box, where content may paint without overflowing.
+  const paddingBox = (el: Element): Box => {
+    const box = el.getBoundingClientRect();
+    const s = style(el);
+    return {
+      left: box.left + num(s.borderLeftWidth),
+      right: box.right - num(s.borderRightWidth),
+      top: box.top + num(s.borderTopWidth),
+      bottom: box.bottom - num(s.borderBottomWidth),
+    };
+  };
+
+  // How much of `rect` the boxes that clip it leave in view, from
+  // `from` up to the first fixed element, since a fixed box escapes
+  // its ancestors' clipping.
+  const inView = (
+    rect: Box,
+    from: Element | null,
+  ): { width: number; height: number } => {
+    let { left, right, top, bottom } = rect;
+    for (
+      let node = from;
+      node && node !== document.documentElement;
+      node = node.parentElement
+    ) {
+      const ns = style(node);
+      const clipX = clipped(ns.overflowX);
+      const clipY = clipped(ns.overflowY);
+      const box = clipX || clipY ? paddingBox(node) : rect;
+      if (clipX) {
+        left = Math.max(left, box.left);
+        right = Math.min(right, box.right);
+      }
+      if (clipY) {
+        top = Math.max(top, box.top);
+        bottom = Math.min(bottom, box.bottom);
+      }
+      if (ns.position === "fixed") break;
+    }
+    return { width: right - left, height: bottom - top };
+  };
+  // More than a pixel each way, since a 1px box is the screen
+  // reader pattern.
+  const hasArea = ({ width, height }: { width: number; height: number }) =>
+    width > 1 && height > 1;
+
+  // Shown to the eye: visible, not hidden on purpose, and with some of
+  // its box in view, so a closed tooltip draws no ring.
+  const shown = (el: Element): boolean =>
+    visible(el) &&
+    !hiddenClass(el) &&
+    !hiddenOnPurpose(el) &&
+    hasArea(inView(el.getBoundingClientRect(), el.parentElement));
+
+  // Text that is the element's own: in a text node inside it, or inside
+  // its inline children. A heading or a button has it; a table, a
+  // toolbar or a card only holds its text in blocks.
+  const hasOwnText = (el: Element): boolean =>
+    [...el.childNodes].some((node) =>
+      node instanceof Text
+        ? !!node.textContent.trim()
+        : node instanceof Element &&
+          style(node).display === "inline" &&
+          hasOwnText(node),
+    );
+
+  const union = (rects: readonly Box[]): Box | null =>
+    rects.length === 0
+      ? null
+      : {
+          left: Math.min(...rects.map((r) => r.left)),
+          right: Math.max(...rects.map((r) => r.right)),
+          top: Math.min(...rects.map((r) => r.top)),
+          bottom: Math.max(...rects.map((r) => r.bottom)),
+        };
+
+  // The rects of a text node's text, its edge whitespace left out, so
+  // an indented source line doesn't widen its ink.
+  const trimmedRects = (node: Node): DOMRect[] => {
+    const text = node.textContent ?? "";
+    const range = document.createRange();
+    range.setStart(node, text.length - text.trimStart().length);
+    range.setEnd(node, text.trimEnd().length);
+    return [...range.getClientRects()];
+  };
+
+  // The ink box: the union of the element's visible text, by its Range
+  // rects, and its icons, by their svg boxes, since padding would hide
+  // text that lines up. Null when it has neither.
+  const ink = (el: Element): Box | null => {
+    const rects: Box[] = [];
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const parent = node.parentElement;
+      if (
+        !node.textContent?.trim() ||
+        !parent ||
+        !visible(parent) ||
+        hiddenOnPurpose(parent)
+      )
+        continue;
+      for (const rect of trimmedRects(node))
+        if (rect.width && rect.height) rects.push(rect);
+    }
+    const icons = [
+      ...(el instanceof SVGSVGElement ? [el] : []),
+      ...el.querySelectorAll("svg"),
+    ].filter(
+      (svg) =>
+        !svg.parentElement?.closest("svg") &&
+        visible(svg) &&
+        !hiddenOnPurpose(svg),
+    );
+    for (const svg of icons) {
+      const rect = svg.getBoundingClientRect();
+      if (rect.width && rect.height) rects.push(rect);
+    }
+    return union(rects);
+  };
+
+  // The middle of the first line's cap height, where an icon beside the
+  // text centers, since the eye centers it on capitals, not the box. An
+  // element with no text measures its icons' ink.
+  const capCenter = (el: Element): number | null => {
+    const text = firstText(el);
+    if (!text?.parentElement) {
+      const box = ink(el);
+      return box ? (box.top + box.bottom) / 2 : null;
+    }
+    const line = baseline(el);
+    if (line === null) return null;
+    return line - metrics(text.parentElement).cap / 2;
+  };
+
+  // Inline edges measure the ink of an element with its own text, so
+  // two headings whose text lines up align whatever their padding.
+  const usesInk = (el: Element, edge: RuleEdge): boolean =>
+    request.ink ??
+    ((edge === "inline-start" || edge === "inline-end") && hasOwnText(el));
+
+  const edgeOf = (el: Element, edge: RuleEdge): number | null => {
+    if (edge === "baseline") return baseline(el);
+    if (edge === "cap-center") return capCenter(el);
+    const box = usesInk(el, edge) ? ink(el) : el.getBoundingClientRect();
+    if (!box) return null;
+    switch (edge) {
+      case "inline-start":
+        return rtl(el) ? box.right : box.left;
+      case "inline-end":
+        return rtl(el) ? box.left : box.right;
+      case "top":
+        return box.top;
+      case "bottom":
+        return box.bottom;
+      case "center-x":
+        return (box.left + box.right) / 2;
+      case "center-y":
+        return (box.top + box.bottom) / 2;
+    }
+  };
+
+  // Each line of an element's own text, as line boxes: a line-height
+  // smaller than the font's content area is not overflow. The line box
+  // is centered on the text's rect, which the browser snaps to whole
+  // pixels, so its block edges are good to about 1px.
+  const ownLines = (el: Element): Box[] => {
+    const lineHeight = num(style(el).lineHeight);
+    const lines: Box[] = [];
+    for (const node of el.childNodes) {
+      if (!(node instanceof Text) || !node.textContent.trim()) continue;
+      for (const rect of trimmedRects(node)) {
+        if (!rect.width) continue;
+        const half =
+          lineHeight && lineHeight < rect.height
+            ? lineHeight / 2
+            : rect.height / 2;
+        const middle = rect.top + rect.height / 2;
+        lines.push({
+          left: rect.left,
+          right: rect.right,
+          top: middle - half,
+          bottom: middle + half,
+        });
+      }
+    }
+    return lines;
+  };
+
+  // The text a truncated element shows, and the text it hides, so a
+  // cut inside a number, which would misread it, is named.
+  const splitAtCut = (el: Element): { shown: string; hidden: string } => {
+    const s = style(el);
+    const padding = paddingBox(el);
+    const left = padding.left + num(s.paddingLeft);
+    const right = padding.right - num(s.paddingRight);
+    const fromRight = rtl(el);
+    const room = metrics(el).ellipsis;
+    const fits = (rect: DOMRect): boolean =>
+      fromRight
+        ? rect.left >= left + room - tolerance
+        : rect.right <= right - room + tolerance;
+    // The ellipsis hides an atomic inline (an inline-block) whole, so
+    // its text shows only when all of it fits.
+    const atomFits = (node: Node): boolean => {
+      let atom: Element | null = null;
+      for (let p = node.parentElement; p && p !== el; p = p.parentElement) {
+        if (style(p).display.startsWith("inline-")) atom = p;
+      }
+      return atom ? fits(atom.getBoundingClientRect()) : true;
+    };
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    const range = document.createRange();
+    let before = "";
+    let after = "";
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const text = node.textContent ?? "";
+      const whole = atomFits(node);
+      for (let i = 0; i < text.length; i++) {
+        if (after) {
+          after += text[i];
+          continue;
+        }
+        range.setStart(node, i);
+        range.setEnd(node, i + 1);
+        const rect = range.getBoundingClientRect();
+        if (whole && (fits(rect) || !rect.width)) before += text[i];
+        else after += text[i];
+      }
+    }
+    return { shown: before, hidden: after };
+  };
+
+  // The full text is in a title, an aria-label, or text the element or
+  // an ancestor points to (a tooltip through aria-describedby). A
+  // tooltip trigger opens its tooltip on hover or focus, so its text
+  // needs no hover here.
+  const fullTextAvailable = (el: Element, full: string): boolean => {
+    if (request.tooltipTriggers !== "" && el.closest(request.tooltipTriggers))
+      return true;
+    const holds = (node: Element, name: string): boolean =>
+      name.startsWith("aria-") && name.endsWith("by")
+        ? (node.getAttribute(name)?.split(/\s+/) ?? []).some(
+            (id) =>
+              !!id &&
+              !!document.getElementById(id)?.textContent?.includes(full),
+          )
+        : !!node.getAttribute(name)?.includes(full);
+    const names = [
+      "title",
+      "aria-label",
+      "aria-describedby",
+      "aria-labelledby",
+    ];
+    for (let node: Element | null = el; node; node = node.parentElement) {
+      const at = node;
+      if (names.some((name) => holds(at, name))) return true;
+    }
+    return false;
+  };
+
+  const problem = (at: string, kind: string, message: string): RuleProblem => ({
+    kind,
+    path: at,
+    message,
+  });
+
+  const checkAligned = (): RuleResult => {
+    const edge = request.edge ?? "inline-start";
+    const problems: RuleProblem[] = [];
+    const measured: { el: Element; value: number }[] = [];
+    for (const el of roots) {
+      const value = edgeOf(el, edge);
+      if (value !== null) {
+        measured.push({ el, value });
+        continue;
+      }
+      const what =
+        edge === "baseline"
+          ? "no text for a baseline"
+          : "no text or icon to measure";
+      problems.push(problem(path(el), "no text", `${path(el)}: ${what}`));
+    }
+    // The reference is the value most others share, so the outlier is
+    // named, not the group it breaks from.
+    const near = (a: number, b: number): boolean =>
+      Math.abs(a - b) <= tolerance;
+    const reference = measured
+      .map((v) => ({
+        ...v,
+        shared: measured.filter((w) => near(v.value, w.value)).length,
+      }))
+      .sort((a, b) => b.shared - a.shared)[0];
+    for (const { el, value } of reference ? measured : []) {
+      if (!reference || near(value, reference.value)) continue;
+      problems.push(
+        problem(
+          path(el),
+          `off ${edge}`,
+          `${path(el)}: ${edge} at ${px(value)}, ${px(value - reference.value)} from ${path(reference.el)} at ${px(reference.value)}`,
+        ),
+      );
+    }
+    return {
+      checked: measured.length,
+      problems,
+      summary: `elements with a ${edge} edge`,
+      hover: [],
+    };
+  };
+
+  const checkPitch = (): RuleResult => {
+    const grid = request.grid ?? 4;
+    const skip = request.skip ?? "";
+    // Only rows in the flow of the list: frozen rows stick in place,
+    // and a spacer row, a virtual list's padding or a selection overlay
+    // shows no content of its own.
+    const content = "svg, img, canvas, input, select, textarea, button";
+    const rows = roots.filter(
+      (el) =>
+        !(skip && el.matches(skip)) &&
+        !/sticky|fixed/.test(style(el).position) &&
+        !el.closest("[aria-hidden=true]") &&
+        visible(el) &&
+        (!!el.textContent?.trim() || !!el.querySelector(content)),
+    );
+    const tops = rows.map((el) => ({
+      el,
+      top: el.getBoundingClientRect().top,
+    }));
+    // Each pitch is named by its upper row, since that row's height or
+    // margin is what sets it.
+    const pitches = tops.slice(1).map((row, i) => ({
+      el: tops[i]?.el ?? row.el,
+      pitch: row.top - (tops[i]?.top ?? row.top),
+    }));
+    const first = pitches[0]?.pitch ?? 0;
+    const problems: RuleProblem[] = [];
+    for (const { el, pitch } of pitches) {
+      if (Math.abs(pitch - first) > tolerance)
+        problems.push(
+          problem(
+            path(el),
+            "uneven pitch",
+            `${path(el)}: next row ${px(pitch)} below, the first pitch is ${px(first)}`,
+          ),
+        );
+    }
+    const offGrid = Math.abs(first - Math.round(first / grid) * grid);
+    const top = rows[0];
+    if (top && pitches.length && offGrid > tolerance)
+      problems.unshift(
+        problem(
+          path(top),
+          "off grid",
+          `${path(top)}: pitch ${px(first)} is not a multiple of ${grid}px`,
+        ),
+      );
+    return {
+      checked: pitches.length,
+      problems,
+      summary: `pitches in ${rows.length} rows (${roots.length - rows.length} skipped)`,
+      hover: [],
+    };
+  };
+
+  // The element that truncates `el`'s text with an ellipsis on purpose:
+  // the element itself or the block that holds it. An inline-block sits
+  // on that block's line, so the ellipsis hides it too.
+  const truncatorOf = (el: Element): Element | null => {
+    for (let node: Element | null = el; node; node = node.parentElement) {
+      const ns = style(node);
+      if (ns.textOverflow === "ellipsis" && ns.overflowX !== "visible")
+        return node;
+      if (!ns.display.startsWith("inline")) return null;
+    }
+    return null;
+  };
+
+  const checkFits = (): RuleResult => {
+    const problems: RuleProblem[] = [];
+    const hover: RuleHover[] = [];
+    let checked = 0;
+
+    const truncated = (truncator: Element): void => {
+      const full = (truncator.textContent ?? "").replace(/\s+/g, " ").trim();
+      if (
+        !fullTextAvailable(truncator, full) &&
+        !truncator.hasAttribute("data-plautus-hover")
+      ) {
+        const id = String(hover.length);
+        truncator.setAttribute("data-plautus-hover", id);
+        hover.push({
+          id,
+          full,
+          problem: problem(
+            path(truncator),
+            "no full text",
+            `${path(truncator)}: truncated "${full}" (${truncator.scrollWidth}px in ${truncator.clientWidth}px) with no title, aria-label or tooltip holding it, at rest or on hover`,
+          ),
+        });
+      }
+      const cut = splitAtCut(truncator);
+      if (/\d[:./,-]?$/.test(cut.shown) && /^[:./,-]?\d/.test(cut.hidden))
+        problems.push(
+          problem(
+            path(truncator),
+            "cuts a number",
+            `${path(truncator)}: cuts a number: shows "${cut.shown}", hides "${cut.hidden}"`,
+          ),
+        );
+    };
+
+    const spill = (text: Box, box: Box, x = true, y = true): number =>
+      Math.max(
+        x ? box.left - text.left : 0,
+        x ? text.right - box.right : 0,
+        y ? box.top - text.top - LINE_SLACK : 0,
+        y ? text.bottom - box.bottom - LINE_SLACK : 0,
+      );
+
+    // Its own box, or for inline text the box that holds it, unless that
+    // box scrolls on the axis. Preformatted lines (code) that a
+    // scrolling ancestor holds are meant to scroll. Inline text raised
+    // or lowered off the baseline (a footnote `sup`) may leave the
+    // holder's box on the block axis; a clipping ancestor still counts.
+    const overflowsHolder = (el: Element, text: Box): boolean => {
+      let holder: Element | null = el;
+      let shifted = false;
+      while (holder && /^(inline|contents)$/.test(style(holder).display)) {
+        if (style(holder).verticalAlign !== "baseline") shifted = true;
+        holder = holder.parentElement;
+      }
+      if (!holder) return false;
+      const hs = style(holder);
+      const code =
+        hs.whiteSpace.startsWith("pre") &&
+        !!holder.parentElement &&
+        /auto|scroll/.test(style(holder.parentElement).overflowX);
+      const over = spill(
+        text,
+        paddingBox(holder),
+        !code && !/auto|scroll/.test(hs.overflowX),
+        !shifted && !/auto|scroll/.test(hs.overflowY),
+      );
+      if (over <= tolerance) return false;
+      problems.push(
+        problem(
+          path(el),
+          "overflows box",
+          `${path(el)}: text overflows ${holder === el ? "its box" : path(holder)} by ${px(over)} (text ${px(text.right - text.left)} x ${px(text.bottom - text.top)})`,
+        ),
+      );
+      return true;
+    };
+
+    // The nearest ancestor that clips it, on each axis. Text inside a
+    // scroll container is reachable, so the walk stops there.
+    const cutByAncestor = (el: Element, text: Box): void => {
+      let x = true;
+      let y = true;
+      for (
+        let node = el.parentElement;
+        node && node !== document.documentElement && (x || y);
+        node = node.parentElement
+      ) {
+        const ns = style(node);
+        if (ns.position === "fixed") return;
+        const clipX = x && clipped(ns.overflowX);
+        const clipY = y && clipped(ns.overflowY);
+        const over =
+          clipX || clipY ? spill(text, paddingBox(node), clipX, clipY) : 0;
+        if (over > tolerance) {
+          problems.push(
+            problem(
+              path(el),
+              "cut by ancestor",
+              `${path(el)}: text is cut by ${path(node)} by ${px(over)}`,
+            ),
+          );
+          return;
+        }
+        if (ns.overflowX !== "visible") x = false;
+        if (ns.overflowY !== "visible") y = false;
+      }
+    };
+
+    for (const el of roots.flatMap((root) => all(root))) {
+      if (
+        el.closest("script, style, template, noscript, option, svg") ||
+        !visible(el) ||
+        hiddenClass(el) ||
+        hiddenOnPurpose(el)
+      )
+        continue;
+      const text = union(ownLines(el));
+      if (!text) continue;
+      // Text that shows nothing, in a 1px box or placed wholly outside a
+      // box that clips it, is hidden on purpose. Its box and its text
+      // both count, so text that spills from an empty box still shows.
+      const box = el.getBoundingClientRect();
+      const extent = union([box, text]) ?? text;
+      if (!hasArea(inView(extent, el))) continue;
+      checked++;
+      const truncator = truncatorOf(el);
+      if (truncator) {
+        // A box with no width shows no text at all, which is hiding it,
+        // so only a cut that shows some text counts.
+        const overflowing =
+          truncator.scrollWidth - truncator.clientWidth > tolerance &&
+          truncator.clientWidth >= 1;
+        if (overflowing) truncated(truncator);
+        continue;
+      }
+      if (!overflowsHolder(el, text)) cutByAncestor(el, text);
+    }
+    return { checked, problems, summary: "text elements", hover };
+  };
+
+  const checkBorders = (): RuleResult => {
+    const controls = "input, select, textarea, button";
+    // The focused element's outline is its focus ring, which may sit
+    // inside a structural edge. So is the outline of the option a
+    // focused element names in `aria-activedescendant`, and of an
+    // `aria-selected` option in a focused composite: focus stays on the
+    // composite or its input, and the ring marks the current option.
+    const focused = document.activeElement;
+    const activeId = focused?.getAttribute("aria-activedescendant");
+    const composite =
+      "[role=listbox], [role=grid], [role=treegrid], [role=tree], [role=tablist], [role=menu], [role=menubar], [role=radiogroup]";
+    const focusRing = (el: Element): boolean =>
+      el.matches(":focus") ||
+      (!!activeId && el.id === activeId) ||
+      (el.getAttribute("aria-selected") === "true" &&
+        !!focused &&
+        el.parentElement?.closest(composite) === focused);
+    // The band an edge paints: `from` pixels outside the border box to
+    // `to` pixels outside it, since two edges show as one line only
+    // where one band covers the other.
+    const grow = (box: DOMRect, by: number): Box => ({
+      left: box.left - by,
+      right: box.right + by,
+      top: box.top - by,
+      bottom: box.bottom + by,
+    });
+    const band = (el: Element, from: number, to: number): Band => {
+      const box = el.getBoundingClientRect();
+      return { out: grow(box, from), in: grow(box, to) };
+    };
+    const shadowRing = (el: Element, s: CSSStyleDeclaration): Edge | null => {
+      for (const shadow of s.boxShadow.split(/,(?![^(]*\))/)) {
+        const color = /rgba?\([^)]*\)/.exec(shadow)?.[0] ?? "transparent";
+        const [x, y, blur, spread = 0] = [
+          ...shadow.replace(color, "").matchAll(/-?[\d.]+px/g),
+        ].map((match) => num(match[0]));
+        const inset = /\binset\b/.test(shadow);
+        if (x === 0 && y === 0 && blur === 0 && spread > 0 && alpha(color))
+          return {
+            kind: `${px(spread)} ${inset ? "inset " : ""}box-shadow ring`,
+            band: inset ? band(el, 0, -spread) : band(el, spread, 0),
+          };
+      }
+      return null;
+    };
+    // What draws a box around the element: a border on all four sides
+    // (form controls are skipped), an outline, or a box-shadow with no
+    // offset or blur and a spread. Forced colors repaint a transparent
+    // outline, so a resting `outline: 2px solid transparent` counts
+    // under them.
+    const edge = (el: Element): Edge | null => {
+      const s = style(el);
+      // A frame around a picture (a flag, a swatch) is part of the
+      // picture, not a box of UI around content: images, and anything
+      // drawn in its own colors under forced colors, aren't edges here.
+      if (
+        el.matches("img, svg, picture, canvas, video") ||
+        s.forcedColorAdjust === "none"
+      )
+        return null;
+      if (
+        !el.matches(controls) &&
+        SIDES.every(
+          (at) =>
+            num(side(s, `border-${at}-width`)) > 0 &&
+            !/none|hidden/.test(side(s, `border-${at}-style`)) &&
+            alpha(side(s, `border-${at}-color`)) > 0,
+        )
+      ) {
+        // The band takes the thinnest side's width, so an inner edge is
+        // painted over only where every side covers it.
+        const width = Math.min(
+          ...SIDES.map((at) => num(side(s, `border-${at}-width`))),
+        );
+        return { kind: "bordered box", band: band(el, 0, -width) };
+      }
+      const outline = num(s.outlineWidth);
+      if (
+        !focusRing(el) &&
+        s.outlineStyle !== "none" &&
+        outline > 0 &&
+        alpha(s.outlineColor) > 0
+      ) {
+        const offset = num(s.outlineOffset) || 0;
+        return {
+          kind: `${s.outlineWidth} outline`,
+          band: band(el, offset + outline, offset),
+        };
+      }
+      return s.boxShadow === "none" ? null : shadowRing(el, s);
+    };
+    // An inner edge whose band lies in the outer edge's band on every
+    // side paints over it, so the two show as one line.
+    const within = (inner: Band, outer: Band): boolean =>
+      inner.out.left >= outer.out.left - tolerance &&
+      inner.in.left <= outer.in.left + tolerance &&
+      inner.out.top >= outer.out.top - tolerance &&
+      inner.in.top <= outer.in.top + tolerance &&
+      inner.out.right <= outer.out.right + tolerance &&
+      inner.in.right >= outer.in.right - tolerance &&
+      inner.out.bottom <= outer.out.bottom + tolerance &&
+      inner.in.bottom >= outer.in.bottom - tolerance;
+    // A menu below its field, or an open tooltip beside its trigger,
+    // sits in the box's markup and paints outside it, so it draws no
+    // second box. Content that a scroll area between them hides is
+    // inside once scrolled to.
+    const outside = (
+      el: Element,
+      inner: Box,
+      outerEl: Element,
+      outer: Box,
+    ): boolean => {
+      for (
+        let node = el.parentElement;
+        node && node !== outerEl;
+        node = node.parentElement
+      ) {
+        const ns = style(node);
+        if (ns.overflowX !== "visible" || ns.overflowY !== "visible")
+          return false;
+      }
+      return (
+        Math.min(inner.right, outer.right) - Math.max(inner.left, outer.left) <=
+          tolerance ||
+        Math.min(inner.bottom, outer.bottom) - Math.max(inner.top, outer.top) <=
+          tolerance
+      );
+    };
+    // The color behind the element: its own background, or that of a
+    // `::before` or `::after` that fills its box (a selected segment's
+    // layer), or else its nearest ancestor's.
+    const fill = (el: Element): string | null => {
+      const color = style(el).backgroundColor;
+      if (alpha(color) > 0) return color;
+      const box = el.getBoundingClientRect();
+      for (const pseudo of ["::before", "::after"]) {
+        const s = style(el, pseudo);
+        if (
+          s.content !== "none" &&
+          /absolute|fixed/.test(s.position) &&
+          alpha(s.backgroundColor) > 0 &&
+          num(s.width) >= box.width - 4 &&
+          num(s.height) >= box.height - 4
+        )
+          return s.backgroundColor;
+      }
+      return null;
+    };
+    const background = (el: Element): string => {
+      for (let node: Element | null = el; node; node = node.parentElement) {
+        const color = fill(node);
+        if (color) return color;
+      }
+      return "transparent";
+    };
+    const inScope = (el: Element): boolean =>
+      roots.some((root) => root.contains(el));
+    const problems: RuleProblem[] = [];
+    let checked = 0;
+    for (const el of roots.flatMap((root) => all(root))) {
+      if (!visible(el) || hiddenClass(el) || hiddenOnPurpose(el)) continue;
+      const own = edge(el);
+      if (!own) continue;
+      checked++;
+      let outer = el.parentElement;
+      while (outer && inScope(outer) && !edge(outer))
+        outer = outer.parentElement;
+      if (!outer || !inScope(outer)) continue;
+      const around = edge(outer);
+      if (
+        !around ||
+        within(own.band, around.band) ||
+        outside(el, own.band.out, outer, around.band.in)
+      )
+        continue;
+      const inner = background(el);
+      if (inner === background(outer))
+        problems.push(
+          problem(
+            path(el),
+            "nested edge",
+            `${path(el)}: ${own.kind} inside ${around.kind} ${path(outer)}, both on ${inner}`,
+          ),
+        );
+    }
+    return { checked, problems, summary: "boxes with an edge", hover: [] };
+  };
+
+  const checkOverflow = (): RuleResult => {
+    const doc = document.documentElement;
+    const wide = doc.scrollWidth - doc.clientWidth;
+    const tall = doc.scrollHeight - doc.clientHeight;
+    const rtlPage = rtl(doc);
+    const sticksOut = (el: Element): boolean => {
+      const box = el.getBoundingClientRect();
+      return rtlPage
+        ? box.left < -tolerance
+        : box.right > doc.clientWidth + tolerance;
+    };
+    const inClip = (el: Element): boolean => {
+      for (let node = el.parentElement; node; node = node.parentElement) {
+        if (node === doc || node === document.body) return false;
+        if (!style(node).overflowX.includes("visible")) return true;
+      }
+      return false;
+    };
+    // A box with no width or no height adds nothing to the scroll
+    // width, such as a closed calendar at `max-height: 0`, so it's
+    // never named. A wrapper with `display: contents` has no box at all.
+    const boxed = (el: Element): boolean => {
+      const box = el.getBoundingClientRect();
+      return box.width > 0 && box.height > 0;
+    };
+    const boxedParent = (el: Element): Element | null => {
+      let node = el.parentElement;
+      while (node && node !== document.body && !boxed(node))
+        node = node.parentElement;
+      return node;
+    };
+    const problems: RuleProblem[] = [];
+    if (wide > tolerance) {
+      // Name where the overflow starts: elements past the edge whose
+      // nearest parent with a box is not, so a wide box is named once,
+      // not with every child it carries past the edge.
+      const culprits = [...document.body.querySelectorAll("*")].filter((el) => {
+        if (!sticksOut(el) || !boxed(el) || inClip(el)) return false;
+        const parent = boxedParent(el);
+        return !(parent && sticksOut(parent));
+      });
+      problems.push(
+        problem(
+          "page",
+          "scrolls sideways",
+          `page scrolls sideways: scrollWidth ${doc.scrollWidth}px, clientWidth ${doc.clientWidth}px`,
+        ),
+        ...culprits.slice(0, 5).map((el) => {
+          const box = el.getBoundingClientRect();
+          return problem(
+            path(el),
+            "widens page",
+            `${path(el)}: spans ${px(box.left)} to ${px(box.right)}`,
+          );
+        }),
+      );
+    }
+    if (request.vertical && tall > tolerance)
+      problems.push(
+        problem(
+          "page",
+          "scrolls down",
+          `page scrolls down: scrollHeight ${doc.scrollHeight}px, clientHeight ${doc.clientHeight}px`,
+        ),
+      );
+    return {
+      checked: document.body.querySelectorAll("*").length,
+      problems,
+      summary: "elements on the page",
+      hover: [],
+    };
+  };
+
+  const checkRing = (): RuleResult => {
+    const probe = document.createElement("div");
+    probe.style.color = "Highlight";
+    document.body.append(probe);
+    const highlight = style(probe).color;
+    probe.remove();
+    // A field keeps a 2px resting box, since forced colors repaint its
+    // transparent outline; its focus ring is wider. Other resting
+    // edges, a card's border or a button's box, are 1px.
+    const fields =
+      "input, textarea, select, [contenteditable=true], [role=combobox], [role=textbox], [role=searchbox], [role=spinbutton]";
+    // An element and its pseudo-elements draw one ring together, so a
+    // ring drawn twice over one box is never counted twice.
+    const ringParts = (el: Element): string[] => {
+      const resting = el.matches(fields) && !el.matches(":focus") ? 2 : 1;
+      const parts: string[] = [];
+      for (const pseudo of [undefined, "::before", "::after"]) {
+        const s = style(el, pseudo);
+        if (pseudo && s.content === "none") continue;
+        const on = pseudo ? `${pseudo} ` : "";
+        const width = num(s.outlineWidth);
+        if (
+          s.outlineStyle !== "none" &&
+          alpha(s.outlineColor) > 0 &&
+          (width > resting || (width > 0 && s.outlineColor === highlight))
+        )
+          parts.push(`${on}outline ${s.outlineWidth} ${s.outlineColor}`);
+        else if (
+          SIDES.some(
+            (at) =>
+              num(side(s, `border-${at}-width`)) > 0 &&
+              !/none|hidden/.test(side(s, `border-${at}-style`)) &&
+              side(s, `border-${at}-color`) === highlight,
+          )
+        )
+          parts.push(`${on}border ${highlight}`);
+      }
+      return parts;
+    };
+    const skip = request.skip ?? "";
+    const problems: RuleProblem[] = [];
+    let checked = 0;
+    // Each element in scope is one group, such as one pane of a split
+    // view, with at most one ring of its own.
+    for (const root of roots) {
+      const rings: RuleProblem[] = [];
+      for (const el of all(root)) {
+        const owner = skip ? el.closest(skip) : null;
+        if ((owner && owner !== root && root.contains(owner)) || !shown(el))
+          continue;
+        checked++;
+        const parts = ringParts(el);
+        if (parts.length)
+          rings.push(
+            problem(path(el), "ring", `${path(el)}: ${parts.join(", ")}`),
+          );
+      }
+      if (rings.length > 1)
+        problems.push(
+          problem(
+            root === document.documentElement ? "page" : path(root),
+            "rings",
+            `${rings.length} rings${roots.length > 1 ? ` in ${path(root)}` : ""}, at most 1 allowed`,
+          ),
+          ...rings,
+        );
+    }
+    return { checked, problems, summary: "elements", hover: [] };
+  };
+
+  switch (request.rule) {
+    case "aligned":
+      return checkAligned();
+    case "pitch":
+      return checkPitch();
+    case "fits":
+      return checkFits();
+    case "borders":
+      return checkBorders();
+    case "overflow":
+      return checkOverflow();
+    case "ring":
+      return checkRing();
+  }
+}
