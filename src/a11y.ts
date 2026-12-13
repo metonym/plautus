@@ -468,6 +468,12 @@ export interface AxeSweepOptions {
   readonly tags?: readonly string[];
   /** Run only these rule ids. */
   readonly runOnly?: readonly string[];
+  /** Sweep only under these selectors, as `AxeBuilder.include`. */
+  readonly include?: string | readonly string[];
+  /** Leave out what is under these selectors, as `AxeBuilder.exclude`. */
+  readonly exclude?: string | readonly string[];
+  /** Skip these rule ids, as `AxeBuilder.disableRules`. */
+  readonly disableRules?: readonly string[];
   /**
    * Pass, marked `missing`, when the project has no axe-core.
    * Off by default, so a sweep that can't run fails.
@@ -486,8 +492,10 @@ function isAxeMissing(error: unknown): boolean {
 /**
  * Runs axe-core on the page through statius's `AxeBuilder`, which
  * loads axe-core from the project, and reports the violations with
- * the measured time. Without axe-core installed it throws, unless
- * `allowMissing` is set, so a gate that can't run never passes.
+ * the measured time. `include`, `exclude`, and `disableRules` scope
+ * it as `AxeBuilder`'s methods of those names do. Without axe-core
+ * installed it throws, unless `allowMissing` is set, so a gate that
+ * can't run never passes.
  */
 export async function runAxeSweep(
   page: A11yPage,
@@ -501,6 +509,12 @@ export async function runAxeSweep(
     builder.withTags(options.tags);
   if (options.runOnly !== undefined && options.runOnly.length > 0)
     builder.withRules(options.runOnly);
+  for (const selector of [options.include ?? []].flat())
+    builder.include(selector);
+  for (const selector of [options.exclude ?? []].flat())
+    builder.exclude(selector);
+  if (options.disableRules !== undefined && options.disableRules.length > 0)
+    builder.disableRules(options.disableRules);
   let results: Awaited<ReturnType<typeof builder.analyze>>;
   try {
     results = await builder.analyze();
@@ -748,8 +762,38 @@ function isContrastInput(
   );
 }
 
-function isAxeReport(value: unknown): value is AxeReport {
+// The matcher reads one shape, since `runAxeSweep`'s report and the
+// results `AxeBuilder.analyze()` returns differ: those carry no `pass`
+// and no timing.
+interface AxeSwept {
+  readonly violations: readonly AxeViolation[];
+  readonly passes: readonly AxeViolation[];
+  readonly measuredMs: number | undefined;
+  readonly pass: boolean;
+  readonly missing: boolean;
+}
+
+function isAxeResults(
+  value: unknown,
+): value is { readonly violations: readonly AxeViolation[] } {
   return isRecord(value) && Array.isArray(value["violations"]);
+}
+
+// Raw results pass on no violations, since they have no `pass`; a
+// report's own `pass: false` still fails.
+function toAxeSwept(results: {
+  readonly violations: readonly AxeViolation[];
+}): AxeSwept {
+  const passes: unknown = Reflect.get(results, "passes");
+  const measured: unknown = Reflect.get(results, "measuredMs");
+  return {
+    violations: results.violations,
+    passes: Array.isArray(passes) ? passes : [],
+    measuredMs: typeof measured === "number" ? measured : undefined,
+    pass:
+      results.violations.length === 0 && Reflect.get(results, "pass") !== false,
+    missing: Reflect.get(results, "missing") === true,
+  };
 }
 
 function isA11yPageLike(value: unknown): value is A11yPage {
@@ -807,6 +851,10 @@ function reasonOf(error: unknown): string {
 }
 
 const ratioText = (ratio: number): string => `${sig(ratio)}:1`;
+
+// The last dim footer line of every result message, so a reader learns
+// which principle failed and where it is written down.
+const AXE_PRINCIPLE = "Accessible to everyone (WCAG 2, through axe-core)";
 
 const textNodes = (n: number): string =>
   `${count(n)} text ${n === 1 ? "node" : "nodes"}`;
@@ -1145,8 +1193,11 @@ function rulesFooter(violations: readonly AxeViolation[]): string[] {
   return links.slice(0, PAGE_FAILURES_SHOWN).map((link) => `see ${link.url}`);
 }
 
-function axeFailure(paint: Paint, report: AxeReport): Failure {
-  const measured = `measured in ${sig(report.measuredMs)} ms`;
+function axeFailure(paint: Paint, report: AxeSwept): Failure {
+  const measured =
+    report.measuredMs === undefined
+      ? undefined
+      : `measured in ${sig(report.measuredMs)} ms`;
   if (report.missing) {
     return {
       mark: "pass",
@@ -1154,14 +1205,21 @@ function axeFailure(paint: Paint, report: AxeReport): Failure {
       qualifier: "axe-core isn't installed, and allowMissing passed it",
     };
   }
-  const passed = `${plural(report.passes.length, "rule")} passed · ${measured}`;
+  const rules = `${plural(report.passes.length, "rule")} passed`;
+  const passed = measured === undefined ? rules : `${rules} · ${measured}`;
   const { violations } = report;
   if (violations.length === 0) {
     return report.pass
-      ? { mark: "pass", verdict: "No axe rules failed", qualifier: passed }
+      ? {
+          mark: "pass",
+          verdict: "No axe rules failed",
+          qualifier: passed,
+          footer: AXE_PRINCIPLE,
+        }
       : {
           verdict: "The axe report failed with no violations",
-          qualifier: measured,
+          ...(measured === undefined ? {} : { qualifier: measured }),
+          footer: AXE_PRINCIPLE,
         };
   }
   const nodes = violations.reduce((sum, v) => sum + v.nodes.length, 0);
@@ -1185,7 +1243,7 @@ function axeFailure(paint: Paint, report: AxeReport): Failure {
     verdict: `${plural(violations.length, "axe rule")} failed on ${plural(nodes, "node")}`,
     qualifier: passed,
     body,
-    footer: rulesFooter(violations),
+    footer: [...rulesFooter(violations), AXE_PRINCIPLE],
   };
 }
 
@@ -1201,18 +1259,19 @@ function toHaveNoAxeViolations(
     { isNot: this.isNot },
   );
 
-  const describe = (report: AxeReport) => (): string => {
+  const describe = (report: AxeSwept) => (): string => {
     const paint = messagePaint();
     return failureMessage(hint, axeFailure(paint, report), paint);
   };
 
-  if (isAxeReport(received)) {
+  if (isAxeResults(received)) {
+    const report = toAxeSwept(received);
     return {
-      pass: received.pass && received.violations.length === 0,
+      pass: report.pass,
       name: "toHaveNoAxeViolations",
       expected: 0,
-      actual: received.violations.length,
-      message: describe(received),
+      actual: report.violations.length,
+      message: describe(report),
     };
   }
 
@@ -1223,7 +1282,7 @@ function toHaveNoAxeViolations(
         name: "toHaveNoAxeViolations",
         expected: 0,
         actual: report.violations.length,
-        message: describe(report),
+        message: describe(toAxeSwept(report)),
       }),
       (error: unknown): MatcherReturnType => ({
         pass: false,
@@ -1255,7 +1314,8 @@ function toHaveNoAxeViolations(
     message: () =>
       failureMessage(hint, {
         verdict: `Can't sweep ${kindOf(received)} for axe violations`,
-        footer: "pass a page, or the report runAxeSweep returns",
+        footer:
+          "pass a page, the report runAxeSweep returns, or AxeBuilder's results",
       }),
   };
 }
