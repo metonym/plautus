@@ -1,6 +1,6 @@
 {
   "name": "plautus",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Visual regression checks for statius: pixels, layout, a11y, speed.",
   "license": "MIT",
   "author": "Eric Liu (https://github.com/metonym)",
