@@ -871,6 +871,18 @@ function matchNamedImage(
   };
 }
 
+interface ShootablePage {
+  screenshot(): Promise<Uint8Array>;
+}
+
+function isShootable(value: unknown): value is ShootablePage {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    typeof Reflect.get(value, "screenshot") === "function"
+  );
+}
+
 function toMatchImage(
   this: ExpectMatcherState,
   received: unknown,
@@ -880,7 +892,45 @@ function toMatchImage(
   const hint = this.utils.matcherHint("toMatchImage", "received", "expected", {
     isNot: this.isNot,
   });
-  const actualBytes = asBytes(received);
+  return matchImage(hint, received, asBytes(received), expected, options);
+}
+
+// toMatchImage stays synchronous, so a call on bytes needs no await; a
+// page takes its own matcher, whose failure, being async, frames at the
+// test's line rather than the matcher's.
+function toMatchScreenshot(
+  this: ExpectMatcherState,
+  received: unknown,
+  expected: Uint8Array | string | NamedBaseline,
+  options: ImageMatchOptions & BaselineOptions = {},
+): Promise<MatcherReturnType> {
+  const hint = this.utils.matcherHint("toMatchScreenshot", "page", "expected", {
+    isNot: this.isNot,
+  });
+  if (!isShootable(received)) {
+    return Promise.resolve(
+      imageFailure(
+        hint,
+        received,
+        expected,
+        "toMatchScreenshot takes a page or a locator; use toMatchImage for PNG bytes",
+      ),
+    );
+  }
+  return received
+    .screenshot()
+    .then((png) =>
+      matchImage(hint, received, new Uint8Array(png), expected, options),
+    );
+}
+
+function matchImage(
+  hint: string,
+  received: unknown,
+  actualBytes: Uint8Array | undefined,
+  expected: Uint8Array | string | NamedBaseline,
+  options: ImageMatchOptions & BaselineOptions,
+): MatcherReturnType {
   const name =
     typeof expected === "string"
       ? expected
@@ -940,8 +990,11 @@ function pixelsChanged(
 /**
  * The image matchers for `expect.extend`. Extend `statius`'s
  * `expect` with them to get `toMatchImage`: PNG bytes against PNG
- * bytes, or against a named baseline on disk, compared with options.
+ * bytes, or against a named baseline on disk, compared with options;
+ * and `toMatchScreenshot`, the same on a page or locator it
+ * shoots, awaited.
  */
 export const imageParityMatchers: {
   readonly toMatchImage: typeof toMatchImage;
-} = { toMatchImage };
+  readonly toMatchScreenshot: typeof toMatchScreenshot;
+} = { toMatchImage, toMatchScreenshot };

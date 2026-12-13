@@ -14,6 +14,13 @@ const parityExpect = expect.extend(parityMatchers);
 parityExpect(actualPng).toMatchImage(expectedPng);
 ```
 
+`toMatchScreenshot` does the same on a page or locator:
+it takes the screenshot, and is awaited.
+
+```ts
+await parityExpect(page).toMatchScreenshot("home");
+```
+
 `toMatchImage` compares PNG bytes pixel by pixel against PNG bytes
 or against a named baseline on disk ([baselines](baselines.md)).
 Given anything else, it fails saying what it takes.

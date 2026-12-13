@@ -7,8 +7,9 @@ A name instead of an expected value reads a stored baseline beside the
 test file:
 
 ```ts
+await parityExpect(page).toMatchScreenshot("home");
 parityExpect(png).toMatchImage("home");
-parityExpect(page).toMatchLayoutHash({ name: "home" });
+await parityExpect(page).toMatchLayoutHash({ name: "home" });
 await parityExpect(page).toMatchAriaTemplate({ name: "home" });
 ```
 
