@@ -1,13 +1,29 @@
 # plautus
 
-Visual regression checks for statius: pixels, layout, a11y, speed.
+UI quality checks for statius: design rules, visual diffs, a11y, speed.
 
-plautus adds matchers to statius's `expect` that hold a page to what it
-looked like when you last accepted it:
-its pixels, the box and styles of each node you mark,
-its contrast and aria tree, and how fast it answers.
-The first run writes the baselines beside your tests;
-after that, a design-token change fails naming the node and what it did.
+plautus adds matchers to statius's `expect` for the two halves of
+building a UI.
+Design rules hold from the first run, before anything is accepted:
+edges and baselines line up, text fits, nothing covers a control,
+targets are big enough, spacing and colors come from your tokens.
+Each rule names the principle it comes from,
+so a failure says why it matters:
+
+```text
+expect(received).toBeAligned(options)
+✗ 1 of 2 elements off the baseline edge
+
+  body > div.row:nth-of-type(1) > button:nth-of-type(2): baseline at 47px, 3px from body > div.row:nth-of-type(1) > button:nth-of-type(1) at 44px
+
+  edges that line up read as one group; one a pixel off reads as a mistake
+  Alignment (Gestalt continuity)
+```
+
+Baselines then hold a page to what it looked like when you last accepted
+it: its pixels, the box and styles of each node you mark, its aria tree,
+and how fast it answers.
+After that, a design-token change fails naming the node and what it did:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/metonym/plautus/master/.github/assets/drift-dark.svg">
@@ -55,6 +71,13 @@ test("aria tree", async ({ page }) => {
 test("contrast", async ({ page }) => {
   await parity(page).toHaveContrast();
 });
+
+test("design rules", async ({ page }) => {
+  await parity(page).toFitText();
+  await parity(page).toBeClickable();
+  await parity(page).toHaveTargetSize();
+  await parity(page.locator("nav a")).toBeAligned({ edge: "baseline" });
+});
 ```
 
 ```json
@@ -94,6 +117,10 @@ Diff sheets and received files go to `.plautus/`; ignore it.
 
 The pages ship in the package, under `node_modules/plautus/docs/`.
 
+- [Design rules](https://github.com/metonym/plautus/blob/master/docs/rules.md):
+  alignment, proximity, rhythm, legibility, reflow, operability,
+  stability and fidelity, by principle, and sweeps across widths,
+  themes, text spacing and long text
 - [Image comparison](https://github.com/metonym/plautus/blob/master/docs/images.md):
   `toMatchScreenshot`, `toMatchImage`, tolerance, masks, diff sheets
 - [Baselines on disk](https://github.com/metonym/plautus/blob/master/docs/baselines.md):
