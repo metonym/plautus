@@ -21,6 +21,8 @@ interface FlagSpec {
   readonly commands: readonly Command[];
 }
 
+const BASELINE_NAME = /^[\w-][\w.-]*$/;
+
 const FLAGS = new Map<string, FlagSpec>([
   ["help", { type: "boolean", commands: ALL }],
   ["version", { type: "boolean", commands: ALL }],
@@ -34,6 +36,8 @@ const FLAGS = new Map<string, FlagSpec>([
   ["sweep", { type: "multi", commands: CHECK }],
   ["axe", { type: "boolean", commands: CHECK }],
   ["no-daemon", { type: "boolean", commands: CHECK }],
+  ["baseline", { type: "string", commands: CHECK }],
+  ["update", { type: "boolean", commands: CHECK }],
 ]);
 
 const SHORT = new Map([
@@ -59,6 +63,8 @@ export interface Args {
   sweeps: string[];
   axe: boolean;
   daemon: boolean;
+  baseline: string | undefined;
+  updateBaseline: boolean;
 }
 
 const isOneOf = <T extends string>(
@@ -207,6 +213,17 @@ export function parseArgs(argv: readonly string[]): Args {
       );
   }
 
+  let baseline = strings.get("baseline");
+  if (baseline !== undefined && !BASELINE_NAME.test(baseline)) {
+    problems.push(
+      `--baseline takes one path segment of letters, digits, ".", "_" or "-", not ${JSON.stringify(baseline)}`,
+    );
+    baseline = undefined;
+  }
+  const updateBaseline = booleans.get("update") === true;
+  if (updateBaseline && baseline === undefined)
+    problems.push("--update needs --baseline <name>");
+
   if (booleans.get("color") === true && booleans.get("no-color") === true) {
     problems.push("--color and --no-color disagree: pass one");
   }
@@ -230,6 +247,8 @@ export function parseArgs(argv: readonly string[]): Args {
     sweeps: multis.get("sweep") ?? [],
     axe: booleans.get("axe") === true,
     daemon: booleans.get("no-daemon") !== true,
+    baseline,
+    updateBaseline,
   };
 }
 
@@ -246,6 +265,8 @@ const EMPTY: Args = {
   sweeps: [],
   axe: false,
   daemon: true,
+  baseline: undefined,
+  updateBaseline: false,
 };
 
 // The format named in `argv` even when the rest doesn't parse, so a

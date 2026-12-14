@@ -7,7 +7,15 @@ import { RULE_PRINCIPLES, type RuleName } from "./rules.ts";
 import { didYouMean } from "./suggest.ts";
 
 const NAMES = ["plautus.config.ts", "plautus.config.json"];
-const KEYS = ["url", "urls", "baseUrl", "browser", "rules", "sweeps"];
+const KEYS = [
+  "url",
+  "urls",
+  "baseUrl",
+  "browser",
+  "baseline",
+  "rules",
+  "sweeps",
+];
 const RULE_KEYS = [
   "rule",
   "selector",
@@ -199,6 +207,20 @@ export function parseConfig(
     }
   }
 
+  let baseline: ResolvedConfig["baseline"];
+  if (config.baseline !== undefined) {
+    if (
+      typeof config.baseline === "string" &&
+      /^[\w-][\w.-]*$/.test(config.baseline)
+    ) {
+      baseline = config.baseline;
+    } else {
+      problems.push(
+        `baseline: expected one path segment of letters, digits, ".", "_" or "-", not ${JSON.stringify(config.baseline)}`,
+      );
+    }
+  }
+
   const rules: RuleConfig[] = [];
   if (config.rules !== undefined) {
     if (Array.isArray(config.rules)) {
@@ -222,6 +244,7 @@ export function parseConfig(
     ...(urls === undefined ? {} : { urls }),
     ...(baseUrl === undefined ? {} : { baseUrl }),
     ...(browser === undefined ? {} : { browser }),
+    ...(baseline === undefined ? {} : { baseline }),
     ...(config.rules === undefined ? {} : { rules }),
     ...(sweeps === undefined ? {} : { sweeps }),
   };

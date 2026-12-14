@@ -24,6 +24,18 @@ const CHECK_FLAGS = (p: Paint) =>
     ),
     flag(p, "--axe", "also run an axe-core sweep", "needs axe-core"),
     flag(p, "--no-daemon", "launch Chromium directly", "default daemon lease"),
+    flag(
+      p,
+      "--baseline <name>",
+      "hold findings to a named baseline",
+      "needs a commit",
+    ),
+    flag(
+      p,
+      "--update",
+      "accept findings into the baseline",
+      "needs --baseline",
+    ),
   ].join("\n");
 
 const example = (p: Paint, intent: string, command: string) =>

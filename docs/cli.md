@@ -66,6 +66,14 @@ Chromium leases statius's daemon browser by default,
 so repeat checks skip the launch; `--no-daemon` launches
 Chromium directly.
 
+`--baseline <name>` holds findings to a named baseline beside the config
+(or the working
+directory, `__plautus__/check/<name>.<browser>.sweep.json`).
+The first run writes it, outside CI; after that a known finding holds,
+a new one fails by name, and one that stopped occurring fails
+until `--update` accepts the current set.
+Commit the baseline, as CI never writes one.
+
 Exit 0 is clean, 1 is findings, and 2 is called wrong:
 a bad flag or config, no statius or browser, or a page that didn't open.
 Every error names what to run next.

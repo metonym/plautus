@@ -4,8 +4,17 @@
 // so importing the package, or asking for help, needs none of
 // it; without it the error names the install step.
 
+import { readFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+
 import { runAxeSweep } from "./a11y.ts";
 import type { Args } from "./args.ts";
+import {
+  baselinePaths,
+  settleBaseline,
+  shownPath,
+  writeFileAtomic,
+} from "./baseline.ts";
 import type { RuleConfig } from "./config.ts";
 import { PlautusError } from "./errors.ts";
 import { type Outcome, SCHEMA_VERSION } from "./format.ts";
@@ -270,16 +279,24 @@ function humanText(
   entries: readonly RuleConfig[],
   browserName: string,
   elapsedS: string,
+  baseline?: BaselineOutcome,
 ): string {
   const pageWord = urls.length === 1 ? "page" : "pages";
+  const detail = `${urls.length} ${pageWord}${SEPARATOR}${entries.length} rules${SEPARATOR}checked in ${elapsedS}`;
   const verdict =
-    findings.length === 0
-      ? closingLine(
-          paint,
-          "Clean",
-          `${urls.length} ${pageWord}${SEPARATOR}${entries.length} rules${SEPARATOR}checked in ${elapsedS}`,
-        )
-      : `${paint.bad("✗")} ${findings.length} findings in ${urls.length} ${pageWord}${SEPARATOR}${entries.length} rules`;
+    baseline?.status === "missing"
+      ? `${paint.bad("✗")} no baseline for ${baseline.name} in CI`
+      : baseline !== undefined && baseline.ok && findings.length > 0
+        ? closingLine(
+            paint,
+            "Held",
+            `${findings.length} known findings${SEPARATOR}${detail}`,
+          )
+        : baseline !== undefined && !baseline.ok && findings.length === 0
+          ? `${paint.bad("✗")} baseline ${baseline.name}: ${baseline.gone} gone`
+          : findings.length === 0
+            ? closingLine(paint, "Clean", detail)
+            : `${paint.bad("✗")} ${findings.length} findings in ${urls.length} ${pageWord}${SEPARATOR}${entries.length} rules`;
   const lines = [
     verdict,
     `  ${paint.dim(`checked ${urls.join(" ")} · ${browserName}`)}`,
@@ -298,11 +315,13 @@ function humanText(
       }
       lines.push(`    ${finding.path}: ${finding.message}`);
     }
-    lines.push(
-      "",
-      failLine(paint, `${findings.length} findings`, "fix and rerun"),
-    );
+    if (baseline === undefined || !baseline.ok)
+      lines.push(
+        "",
+        failLine(paint, `${findings.length} findings`, "fix and rerun"),
+      );
   }
+  if (baseline !== undefined) lines.push(`  ${paint.dim(baseline.note)}`);
   return lines.join("\n");
 }
 
@@ -437,6 +456,168 @@ async function collectAll(
   return findings;
 }
 
+/** One finding as a check baseline names it. */
+interface BaselineEntry {
+  readonly url: string;
+  readonly variant: string;
+  readonly rule: string;
+  readonly kind: string;
+  readonly path: string;
+  readonly message: string;
+}
+
+interface BaselineOutcome {
+  /** Findings to report: every finding, or only the new ones. */
+  readonly findings: CheckFinding[];
+  readonly ok: boolean;
+  readonly name: string;
+  readonly status: "held" | "written" | "updated" | "mismatch" | "missing";
+  readonly fresh: number;
+  readonly gone: number;
+  readonly path: string;
+  readonly note: string;
+}
+
+const entryOf = (finding: CheckFinding): BaselineEntry => ({
+  url: finding.url,
+  variant: finding.variant,
+  rule: finding.rule,
+  kind: finding.kind,
+  path: finding.path,
+  message: finding.message,
+});
+
+const entryKey = (entry: BaselineEntry): string =>
+  [
+    entry.url,
+    entry.variant,
+    entry.rule,
+    entry.kind,
+    entry.path,
+    entry.message,
+  ].join("\n");
+
+function baselineBytes(entries: readonly BaselineEntry[]): Uint8Array {
+  const sorted = [...entries].sort((a, b) => {
+    const ka = entryKey(a);
+    const kb = entryKey(b);
+    return ka < kb ? -1 : ka > kb ? 1 : 0;
+  });
+  return new TextEncoder().encode(`${JSON.stringify(sorted, null, 2)}\n`);
+}
+
+function isEntry(value: unknown): value is BaselineEntry {
+  if (typeof value !== "object" || value === null) return false;
+  return ["url", "variant", "rule", "kind", "path", "message"].every(
+    (name) => typeof Reflect.get(value, name) === "string",
+  );
+}
+
+function readBaseline(path: string): BaselineEntry[] {
+  let raw: string;
+  try {
+    raw = readFileSync(path, "utf8");
+  } catch {
+    return [];
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(parsed)) return [];
+  const entries: BaselineEntry[] = [];
+  const seen = new Set<string>();
+  for (const item of parsed) {
+    if (!isEntry(item)) continue;
+    const key = entryKey(item);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    entries.push(item);
+  }
+  return entries;
+}
+
+function settleCheckBaseline(
+  findings: readonly CheckFinding[],
+  name: string,
+  update: boolean,
+  browserName: string,
+  config: ResolvedConfig,
+): BaselineOutcome {
+  const anchorDir =
+    config.file === undefined ? process.cwd() : dirname(resolve(config.file));
+  const anchor = join(anchorDir, "check");
+  const paths = baselinePaths(anchor, name, "sweep", browserName);
+  const stored = readBaseline(paths.baseline);
+  const storedByKey = new Map(stored.map((entry) => [entryKey(entry), entry]));
+  const currentKeys = new Set(
+    findings.map((finding) => entryKey(entryOf(finding))),
+  );
+  const fresh = findings.filter(
+    (finding) => !storedByKey.has(entryKey(entryOf(finding))),
+  );
+  const gone = stored.filter((entry) => !currentKeys.has(entryKey(entry)));
+  const merged = [
+    ...stored.filter((entry) => currentKeys.has(entryKey(entry))),
+    ...fresh.map(entryOf),
+  ];
+  const state = settleBaseline(name, "sweep", baselineBytes(merged), {
+    testFile: anchor,
+    variant: browserName,
+    ...(update ? { update: true } : {}),
+  });
+  const shown = shownPath(state.path);
+  if (state.status === "written") {
+    const status = state.reason === "update" ? "updated" : "written";
+    return {
+      findings: [...findings],
+      ok: true,
+      name,
+      status,
+      fresh: 0,
+      gone: 0,
+      path: shown,
+      note: `baseline ${name} ${status} (${shown})`,
+    };
+  }
+  if (state.status === "missing") {
+    return {
+      findings: [],
+      ok: false,
+      name,
+      status: "missing",
+      fresh: findings.length,
+      gone: 0,
+      path: shown,
+      note: `run check --baseline ${name} --update locally, then commit the baseline`,
+    };
+  }
+  if (fresh.length === 0 && gone.length === 0)
+    return {
+      findings: [...findings],
+      ok: true,
+      name,
+      status: "held",
+      fresh: 0,
+      gone: 0,
+      path: shown,
+      note: `baseline ${name} held (${shown})`,
+    };
+  writeFileAtomic(state.artifactPath, baselineBytes(findings.map(entryOf)));
+  return {
+    findings: fresh,
+    ok: false,
+    name,
+    status: "mismatch",
+    fresh: fresh.length,
+    gone: gone.length,
+    path: shown,
+    note: `received at ${shownPath(state.artifactPath)}; run check --baseline ${name} --update to accept`,
+  };
+}
+
 export async function runCheck(
   args: Args,
   config: ResolvedConfig,
@@ -460,6 +641,19 @@ export async function runCheck(
     await browser.close();
   }
 
+  const baselineName = args.baseline ?? config.baseline;
+  const settled =
+    baselineName === undefined
+      ? undefined
+      : settleCheckBaseline(
+          findings,
+          baselineName,
+          args.updateBaseline,
+          browserName,
+          config,
+        );
+  if (settled !== undefined) findings = settled.findings;
+
   const byRule: Record<string, number> = {};
   const byKind: Record<string, number> = {};
   for (const finding of findings) {
@@ -467,7 +661,7 @@ export async function runCheck(
     byKind[finding.kind] = (byKind[finding.kind] ?? 0) + 1;
   }
   const elapsedS = `${((performance.now() - started) / 1000).toPrecision(3)} s`;
-  const ok = findings.length === 0;
+  const ok = settled === undefined ? findings.length === 0 : settled.ok;
   return {
     exitCode: ok ? 0 : 1,
     json: {
@@ -483,12 +677,31 @@ export async function runCheck(
         browser: browserName,
         byRule,
         byKind,
+        ...(settled === undefined
+          ? {}
+          : {
+              baseline: {
+                name: settled.name,
+                status: settled.status,
+                path: settled.path,
+                fresh: settled.fresh,
+                gone: settled.gone,
+              },
+            }),
       },
       findings,
     },
     text: (format, paint) =>
       format === "human"
-        ? humanText(paint, findings, urls, entries, browserName, elapsedS)
+        ? humanText(
+            paint,
+            findings,
+            urls,
+            entries,
+            browserName,
+            elapsedS,
+            settled,
+          )
         : agentText(findings),
   };
 }

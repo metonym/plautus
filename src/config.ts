@@ -22,6 +22,8 @@ export interface PlautusConfig {
   readonly baseUrl?: string;
   /** The browser to launch. Default `chromium`. */
   readonly browser?: "chromium" | "webkit";
+  /** Baseline name `check` holds findings to. Default none. */
+  readonly baseline?: string;
   /**
    * The rules to run, replacing the page-wide defaults. A rule a
    * `--rule` flag names joins them on the page when it isn't there.
