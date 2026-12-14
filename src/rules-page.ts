@@ -436,15 +436,23 @@ export async function measureRules(
   };
 
   // The padding box, where content may paint without overflowing.
+  // Memoized per measurement, next to the style memo: ancestor
+  // boxes are read once per descendant, and geometry
+  // holds mid-evaluate.
+  const boxCache = new WeakMap<Element, Box>();
   const paddingBox = (el: Element): Box => {
+    const cached = boxCache.get(el);
+    if (cached) return cached;
     const box = el.getBoundingClientRect();
     const s = style(el);
-    return {
+    const computed: Box = {
       left: box.left + num(s.borderLeftWidth),
       right: box.right - num(s.borderRightWidth),
       top: box.top + num(s.borderTopWidth),
       bottom: box.bottom - num(s.borderBottomWidth),
     };
+    boxCache.set(el, computed);
+    return computed;
   };
 
   // How much of `rect` the boxes that clip it leave in view, from
