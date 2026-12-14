@@ -23,6 +23,7 @@ const CHECK_FLAGS = (p: Paint) =>
       "repeatable",
     ),
     flag(p, "--axe", "also run an axe-core sweep", "needs axe-core"),
+    flag(p, "--no-daemon", "launch Chromium directly", "default daemon lease"),
   ].join("\n");
 
 const example = (p: Paint, intent: string, command: string) =>

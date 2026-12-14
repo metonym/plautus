@@ -62,6 +62,9 @@ after the base variant: a width in px,
 `zoom` (200% text), `spacing` (WCAG 1.4.12 text spacing),
 `forced` (forced colors), `dark` or `light`, and `rtl` or `ltr`.
 `--axe` also runs an axe-core sweep; it needs `bun add -d axe-core`.
+Chromium leases statius's daemon browser by default,
+so repeat checks skip the launch; `--no-daemon` launches
+Chromium directly.
 
 Exit 0 is clean, 1 is findings, and 2 is called wrong:
 a bad flag or config, no statius or browser, or a page that didn't open.

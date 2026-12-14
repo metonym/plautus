@@ -318,6 +318,7 @@ function agentText(findings: readonly CheckFinding[]): string {
 async function launchPage(
   browserName: "chromium" | "webkit",
   baseUrl: string | undefined,
+  daemon: boolean,
 ): Promise<{
   readonly browser: {
     close(): Promise<void>;
@@ -339,7 +340,8 @@ async function launchPage(
   }
   const browserType =
     browserName === "webkit" ? statius.webkit : statius.chromium;
-  const browser = await browserType.launch().catch((error: unknown) => {
+  const lease = browserName === "chromium" && daemon ? { daemon: true } : {};
+  const browser = await browserType.launch(lease).catch((error: unknown) => {
     const message = error instanceof Error ? error.message : String(error);
     throw new PlautusError(
       "PL_UNSUPPORTED",
@@ -398,7 +400,11 @@ export async function runCheck(
   const variants = effectiveVariants(args, config);
   const browserName = args.browser ?? config.browser ?? "chromium";
 
-  const { browser, page } = await launchPage(browserName, config.baseUrl);
+  const { browser, page } = await launchPage(
+    browserName,
+    config.baseUrl,
+    args.daemon,
+  );
 
   let findings: CheckFinding[];
   try {

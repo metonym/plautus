@@ -33,6 +33,7 @@ const FLAGS = new Map<string, FlagSpec>([
   ["rule", { type: "multi", commands: CHECK }],
   ["sweep", { type: "multi", commands: CHECK }],
   ["axe", { type: "boolean", commands: CHECK }],
+  ["no-daemon", { type: "boolean", commands: CHECK }],
 ]);
 
 const SHORT = new Map([
@@ -57,6 +58,7 @@ export interface Args {
   rules: string[];
   sweeps: string[];
   axe: boolean;
+  daemon: boolean;
 }
 
 const isOneOf = <T extends string>(
@@ -227,6 +229,7 @@ export function parseArgs(argv: readonly string[]): Args {
     rules: multis.get("rule") ?? [],
     sweeps: multis.get("sweep") ?? [],
     axe: booleans.get("axe") === true,
+    daemon: booleans.get("no-daemon") !== true,
   };
 }
 
@@ -242,6 +245,7 @@ const EMPTY: Args = {
   rules: [],
   sweeps: [],
   axe: false,
+  daemon: true,
 };
 
 // The format named in `argv` even when the rest doesn't parse, so a
