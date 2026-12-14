@@ -9,8 +9,6 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { deflateSync } from "node:zlib";
 
-import type { ExpectMatcherState, MatcherReturnType } from "statius";
-
 import {
   ACCEPT,
   baselineFailure,
@@ -27,6 +25,7 @@ import {
   diffRgba,
   unfilterNative,
 } from "./diff-native.ts";
+import type { ExpectMatcherState, MatcherReturnType } from "./matcher.ts";
 import { count, failureMessage, percent, sig } from "./message.ts";
 
 /** Per-channel difference no larger than this is invisible. */
