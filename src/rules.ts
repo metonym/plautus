@@ -210,6 +210,8 @@ export interface RuleDefaults {
   readonly tooltipTriggers?: string;
   /** How long a hover waits for the full text, in ms. Default 1,500. */
   readonly hoverTimeoutMs?: number;
+  /** Total time one batch of hover probes may spend, in ms. Default 10,000. */
+  readonly hoverBudgetMs?: number;
 }
 
 interface ResolvedDefaults {
@@ -220,6 +222,7 @@ interface ResolvedDefaults {
   readonly tooltips: string;
   readonly tooltipTriggers: string;
   readonly hoverTimeoutMs: number;
+  readonly hoverBudgetMs: number;
 }
 
 const BUILT_IN: ResolvedDefaults = {
@@ -230,6 +233,7 @@ const BUILT_IN: ResolvedDefaults = {
   tooltips: '[role="tooltip"]',
   tooltipTriggers: "",
   hoverTimeoutMs: 1500,
+  hoverBudgetMs: 10_000,
 };
 
 // The suite's defaults: one object a setup file sets once, so every
@@ -249,6 +253,7 @@ function resolve(base: ResolvedDefaults, over: RuleDefaults): ResolvedDefaults {
     tooltips: over.tooltips ?? base.tooltips,
     tooltipTriggers: over.tooltipTriggers ?? base.tooltipTriggers,
     hoverTimeoutMs: over.hoverTimeoutMs ?? base.hoverTimeoutMs,
+    hoverBudgetMs: over.hoverBudgetMs ?? base.hoverBudgetMs,
   };
 }
 
@@ -668,8 +673,8 @@ async function fullTextOnHover(
   page: RulesPage,
   hover: { readonly id: string; readonly full: string },
   settings: ResolvedDefaults,
+  timeout: number,
 ): Promise<boolean> {
-  const timeout = settings.hoverTimeoutMs;
   const tooltips = settings.tooltips;
   if (tooltips !== "")
     await page.evaluate(markStale, tooltips).catch(() => undefined);
@@ -1123,16 +1128,25 @@ async function appendHoverProblems(
   settings: ResolvedDefaults,
   problems: RuleProblem[],
 ): Promise<void> {
+  const started = performance.now();
   try {
     for (const entry of hover) {
-      if (!(await fullTextOnHover(page, entry, settings)))
+      const remaining = settings.hoverBudgetMs - (performance.now() - started);
+      if (remaining <= 0) {
+        problems.push(entry.problem);
+        continue;
+      }
+      const timeout = Math.min(settings.hoverTimeoutMs, remaining);
+      if (!(await fullTextOnHover(page, entry, settings, timeout)))
         problems.push(entry.problem);
     }
   } finally {
     const viewport = page.viewportSize();
     if (viewport)
-      await page.mouse.move(viewport.width - 1, viewport.height - 1);
-    await page.evaluate(clearMarks, undefined);
+      await page.mouse
+        .move(viewport.width - 1, viewport.height - 1)
+        .catch(() => undefined);
+    await page.evaluate(clearMarks, undefined).catch(() => undefined);
   }
 }
 

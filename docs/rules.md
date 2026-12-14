@@ -498,6 +498,7 @@ setRuleDefaults({
 | `tooltips` | `[role="tooltip"]` | where a hover may show full text |
 | `tooltipTriggers` | none | elements whose tooltip holds their text |
 | `hoverTimeoutMs` | 1,500 | how long a hover waits for full text |
+| `hoverBudgetMs` | 10,000 | total hover-probe time per batch |
 
 ## Sweeps
 
