@@ -40,6 +40,7 @@ export interface SweepPage extends RulesPage {
   emulateMedia(options: {
     readonly colorScheme?: "light" | "dark" | "no-preference" | null;
     readonly forcedColors?: "active" | "none" | null;
+    readonly reducedMotion?: "reduce" | "no-preference" | null;
   }): Promise<void>;
 }
 
@@ -163,6 +164,7 @@ const DEFAULT_RULES: readonly RuleName[] = [
   "readable",
   "scroll",
   "images",
+  "motion",
 ];
 
 // What a change in the window's or a box's width can change: anything
@@ -252,6 +254,21 @@ export function sweepColorScheme(scheme: "light" | "dark"): SweepAxis {
     rules: ["borders", "ring", "tokens", "images"],
     apply: (page) => page.emulateMedia({ colorScheme: scheme }),
     reset: (page) => page.emulateMedia({ colorScheme: null }),
+  };
+}
+
+/**
+ * Reduced motion, as a user who asked for calm sees the page.
+ * Animations a stylesheet gates on the setting stop; ones it
+ * does not gate keep running, which the motion rule names.
+ */
+export function sweepReducedMotion(): SweepAxis {
+  return {
+    axis: "reduced-motion",
+    name: "calm",
+    rules: ["motion"],
+    apply: (page) => page.emulateMedia({ reducedMotion: "reduce" }),
+    reset: (page) => page.emulateMedia({ reducedMotion: null }),
   };
 }
 
@@ -602,6 +619,7 @@ const RULE_NAMES = new Set<string>([
   "focus",
   "still",
   "order",
+  "motion",
 ]);
 
 function isRuleName(value: unknown): value is RuleName {

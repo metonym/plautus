@@ -178,6 +178,14 @@ export const RULE_PRINCIPLES: Readonly<Record<RuleName, RulePrinciple>> = {
       "https://www.w3.org/WAI/WCAG22/Understanding/focus-order, https://www.w3.org/WAI/WCAG22/Understanding/meaningful-sequence",
     why: "Tab that jumps around the screen loses a keyboard user",
   },
+  motion: {
+    matcher: "toRespectReducedMotion",
+    name: "Reduced motion",
+    principle: "WCAG 2.3.3",
+    source:
+      "https://www.w3.org/WAI/WCAG22/Understanding/animation-from-interactions",
+    why: "animation the user asked to reduce still moves what they cannot stop",
+  },
 };
 
 /** What every rule reads, settable once per suite with `setRuleDefaults`. */
@@ -1378,6 +1386,8 @@ function verdict(
       return `${count(n)} of ${plural(checked, "element")} moved in ${options.ms ?? 300}ms`;
     case "order":
       return `${count(n)} of ${plural(checked, "focus stop")} out of reading order`;
+    case "motion":
+      return `${count(n)} of ${plural(checked, "element")} animate under reduced motion`;
   }
 }
 
@@ -1418,6 +1428,7 @@ const LEAST: Readonly<Record<RuleName, number>> = {
   focus: 1,
   still: 1,
   order: 2,
+  motion: 1,
 };
 
 function ruleFailure(
@@ -1651,6 +1662,14 @@ function toFollowReadingOrder(
   return matchRule(this, received, "order", options);
 }
 
+function toRespectReducedMotion(
+  this: ExpectMatcherState,
+  received: unknown,
+  options: RuleDefaults = {},
+): MatcherReturnType | Promise<MatcherReturnType> {
+  return matchRule(this, received, "motion", options);
+}
+
 /**
  * The design rule matchers for `expect.extend`. Each holds a page, a
  * locator, or locators to one rule, and a failure names the principle,
@@ -1686,6 +1705,8 @@ function toFollowReadingOrder(
  * - `toHoldStill({ ms })`: nothing moves once the page settled.
  * - `toFollowReadingOrder({ max })`: Tab goes top to bottom, then
  *   along each row.
+ * - `toRespectReducedMotion()`: nothing animates while reduced
+ *   motion is requested.
  */
 export const ruleMatchers: {
   readonly toBeAligned: typeof toBeAligned;
@@ -1706,6 +1727,7 @@ export const ruleMatchers: {
   readonly toShowFocus: typeof toShowFocus;
   readonly toHoldStill: typeof toHoldStill;
   readonly toFollowReadingOrder: typeof toFollowReadingOrder;
+  readonly toRespectReducedMotion: typeof toRespectReducedMotion;
 } = {
   toBeAligned,
   toKeepPitch,
@@ -1725,4 +1747,5 @@ export const ruleMatchers: {
   toShowFocus,
   toHoldStill,
   toFollowReadingOrder,
+  toRespectReducedMotion,
 };

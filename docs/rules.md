@@ -436,6 +436,21 @@ An infinite animation counts, since it moves.
 await rulesExpect(page.locator("main")).toHoldStill();
 ```
 
+`toRespectReducedMotion()` names what still animates
+while reduced motion is requested: emulate the setting first
+(`page.emulateMedia({ reducedMotion: "reduce" })`, or the `calm` sweep
+token), and every visible element whose animation still runs fails
+(`animates under reduced motion`), while one your stylesheet gates on
+the setting passes.
+Without the setting requested, the rule measures nothing.
+Source:
+[WCAG 2.3.3 Animation from Interactions](https://www.w3.org/WAI/WCAG22/Understanding/animation-from-interactions).
+
+```ts
+await page.emulateMedia({ reducedMotion: "reduce" });
+await rulesExpect(page).toRespectReducedMotion();
+```
+
 ## Fidelity
 
 An image at its own pixels: an upscaled image blurs,

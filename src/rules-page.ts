@@ -34,7 +34,8 @@ export type RuleName =
   | "images"
   | "focus"
   | "still"
-  | "order";
+  | "order"
+  | "motion";
 
 // The steps of a rule the node side drives between evaluates, since
 // forcing a state, pressing Tab and waiting can't happen in one: `mark`
@@ -910,6 +911,42 @@ export async function measureRules(
       if (!ns.display.startsWith("inline")) return null;
     }
     return null;
+  };
+
+  const checkMotion = (): RuleResult => {
+    const problems: RuleProblem[] = [];
+    let checked = 0;
+    const reduced =
+      document.defaultView?.matchMedia("(prefers-reduced-motion: reduce)")
+        .matches ?? false;
+    if (!reduced) return { checked, problems, summary: "elements", hover: [] };
+    const seen = new Set<Element>();
+    const isEl = (value: unknown): value is Element =>
+      typeof value === "object" &&
+      value !== null &&
+      Reflect.get(value, "nodeType") === 1;
+    for (const animation of document.getAnimations()) {
+      const effect = animation.effect;
+      const target = effect && "target" in effect ? effect.target : null;
+      if (!isEl(target) || seen.has(target)) continue;
+      seen.add(target);
+      if (!visible(target)) continue;
+      if (!roots.some((root) => root === target || root.contains(target)))
+        continue;
+      checked++;
+      if (animation.playState !== "running") continue;
+      const rawName: unknown = Reflect.get(animation, "animationName");
+      const name =
+        typeof rawName === "string" && rawName !== "" ? rawName : "transition";
+      problems.push(
+        problem(
+          path(target),
+          "animates under reduced motion",
+          `${path(target)}: ${name} still animates with reduced motion requested`,
+        ),
+      );
+    }
+    return { checked, problems, summary: "elements", hover: [] };
   };
 
   const checkFits = (): RuleResult => {
@@ -2484,6 +2521,8 @@ export async function measureRules(
         return checkScroll();
       case "images":
         return checkImages();
+      case "motion":
+        return checkMotion();
       case "states":
       case "focus":
       case "still":

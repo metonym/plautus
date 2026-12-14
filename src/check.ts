@@ -34,6 +34,7 @@ import {
   sweepForcedColors,
   type SweepPage,
   sweepPseudoLocale,
+  sweepReducedMotion,
   sweepTextSpacing,
   sweepTextZoom,
   sweepWidth,
@@ -68,6 +69,7 @@ const DEFAULT_RULES: readonly RuleName[] = [
   "readable",
   "scroll",
   "images",
+  "motion",
 ];
 
 const AXE_PRINCIPLE: CheckPrinciple = {
@@ -96,6 +98,7 @@ const SWEEP_TOKENS = [
   "light",
   "rtl",
   "ltr",
+  "calm",
 ] as const;
 
 function isRuleName(value: string): value is RuleName {
@@ -125,6 +128,8 @@ function axisFor(token: string): SweepAxis {
       return sweepDir("rtl");
     case "ltr":
       return sweepDir("ltr");
+    case "calm":
+      return sweepReducedMotion();
     default:
       throw usage(
         `--sweep takes a width in px or one of ${SWEEP_TOKENS.join(", ")}, not ${JSON.stringify(token)}${didYouMean(token, [...SWEEP_TOKENS])}`,

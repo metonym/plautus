@@ -54,13 +54,14 @@ and `--sweep` replaces the config's sweeps.
 Each page loads and settles, then the rules run:
 by default the page-wide set
 (`overflow`, `borders`, `fits`, `ring`, `occluded`, `target`,
-`readable`, `scroll`, `images`), or the config's rules
-when it names some.
+`readable`, `scroll`, `images`, `motion`),
+or the config's rules when it names some.
 A sweep token also checks each page under that variant,
 after the base variant: a width in px,
 `pseudo` (longer accented text, as a translation runs),
 `zoom` (200% text), `spacing` (WCAG 1.4.12 text spacing),
-`forced` (forced colors), `dark` or `light`, and `rtl` or `ltr`.
+`forced` (forced colors), `dark` or `light`, `calm` (reduced motion),
+and `rtl` or `ltr`.
 `--axe` also runs an axe-core sweep; it needs `bun add -d axe-core`.
 Chromium leases statius's daemon browser by default,
 so repeat checks skip the launch; `--no-daemon` launches

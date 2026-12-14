@@ -331,6 +331,7 @@ export {
   sweepDir,
   sweepForcedColors,
   sweepPseudoLocale,
+  sweepReducedMotion,
   sweepRules,
   sweepTextSpacing,
   sweepTextZoom,
