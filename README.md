@@ -92,10 +92,15 @@ Without a test file, the CLI runs the page-wide rules on a page in a
 real browser and reports every finding at once:
 
 ```sh
-bunx plautus check http://localhost:5173
-bunx plautus check http://localhost:5173 --json --sweep 320
-bunx plautus why pitch
+./node_modules/.bin/plautus check http://localhost:5173
+./node_modules/.bin/plautus check http://localhost:5173 --json --sweep 320
+./node_modules/.bin/plautus why pitch
 ```
+
+Run `check` from the project install, not `bunx plautus`:
+it loads statius from beside plautus itself,
+and an isolated `bunx` copy can't see your project's statius
+(`why` and `--help` work anywhere, since they need no browser).
 
 Exit 0 is clean, 1 is findings, and 2 is called wrong.
 `plautus.config.ts` holds the pages, tokens, and scoped rules;
