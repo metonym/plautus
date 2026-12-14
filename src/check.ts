@@ -359,10 +359,10 @@ async function launchPage(
   return { browser, openPage };
 }
 
-async function collectUrl(
+async function collectJob(
   openPage: () => Promise<CheckPage>,
   url: string,
-  variants: readonly Variant[],
+  variant: Variant,
   entries: readonly RuleConfig[],
   axe: boolean,
 ): Promise<CheckFinding[]> {
@@ -378,16 +378,13 @@ async function collectUrl(
         { cause: error },
       );
     }
-    const found: CheckFinding[] = [];
-    for (const variant of variants)
-      found.push(...(await collectVariant(page, url, variant, entries, axe)));
-    return found;
+    return collectVariant(page, url, variant, entries, axe);
   } finally {
     await page.close().catch(() => undefined);
   }
 }
 
-const URL_LANES = 4;
+const JOB_LANES = 4;
 
 async function collectAll(
   openPage: () => Promise<CheckPage>,
@@ -396,16 +393,25 @@ async function collectAll(
   entries: readonly RuleConfig[],
   axe: boolean,
 ): Promise<CheckFinding[]> {
-  const perUrl: CheckFinding[][] = urls.map(() => []);
+  const jobs = urls.flatMap((url) =>
+    variants.map((variant) => ({ url, variant })),
+  );
+  const perJob: CheckFinding[][] = jobs.map(() => []);
   const failures: Error[] = [];
   let next = 0;
   const work = async (): Promise<void> => {
     for (;;) {
       const index = next++;
-      const url = urls[index];
-      if (url === undefined) return;
+      const job = jobs[index];
+      if (job === undefined) return;
       try {
-        perUrl[index] = await collectUrl(openPage, url, variants, entries, axe);
+        perJob[index] = await collectJob(
+          openPage,
+          job.url,
+          job.variant,
+          entries,
+          axe,
+        );
       } catch (error) {
         failures[index] =
           error instanceof Error ? error : new Error(String(error));
@@ -413,14 +419,14 @@ async function collectAll(
     }
   };
   await Promise.all(
-    Array.from({ length: Math.min(URL_LANES, urls.length) }, work),
+    Array.from({ length: Math.min(JOB_LANES, jobs.length) }, work),
   );
   for (const failure of failures) {
     if (failure !== undefined) throw failure;
   }
   const findings: CheckFinding[] = [];
   const seen = new Set<string>();
-  for (const found of perUrl) {
+  for (const found of perJob) {
     for (const finding of found) {
       const key = `${finding.url}\n${finding.variant}\n${finding.rule}\n${finding.kind}\n${finding.path}\n${finding.message}`;
       if (seen.has(key)) continue;
