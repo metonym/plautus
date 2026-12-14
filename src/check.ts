@@ -397,7 +397,7 @@ async function collectJob(
         { cause: error },
       );
     }
-    return collectVariant(page, url, variant, entries, axe);
+    return await collectVariant(page, url, variant, entries, axe);
   } finally {
     await page.close().catch(() => undefined);
   }
