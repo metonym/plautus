@@ -177,6 +177,7 @@ function effectiveVariants(
 /** A sweep page that can open the URL it checks. */
 interface CheckPage extends SweepPage {
   goto(url: string): Promise<unknown>;
+  close(): Promise<void>;
 }
 
 async function collectVariant(
@@ -323,7 +324,7 @@ async function launchPage(
   readonly browser: {
     close(): Promise<void>;
   };
-  readonly page: CheckPage;
+  readonly openPage: () => Promise<CheckPage>;
 }> {
   const statius = await import("statius").catch((error: unknown) => {
     throw new PlautusError(
@@ -349,24 +350,24 @@ async function launchPage(
       { cause: error },
     );
   });
-  const context = await browser.newContext(
-    baseUrl === undefined ? {} : { baseURL: baseUrl },
-  );
-  // eslint-disable-next-line typescript/consistent-type-assertions -- a statius Page is a CheckPage; goto is outside the sweep surface
-  const page = (await context.newPage()) as unknown as CheckPage;
-  return { browser, page };
+  const openPage = async (): Promise<CheckPage> => {
+    const context = await browser.newContext(
+      baseUrl === undefined ? {} : { baseURL: baseUrl },
+    );
+    return context.newPage();
+  };
+  return { browser, openPage };
 }
 
-async function collectAll(
-  page: CheckPage,
-  urls: readonly string[],
+async function collectUrl(
+  openPage: () => Promise<CheckPage>,
+  url: string,
   variants: readonly Variant[],
   entries: readonly RuleConfig[],
   axe: boolean,
 ): Promise<CheckFinding[]> {
-  const findings: CheckFinding[] = [];
-  const seen = new Set<string>();
-  for (const url of urls) {
+  const page = await openPage();
+  try {
     try {
       await page.goto(url);
     } catch (error) {
@@ -377,14 +378,54 @@ async function collectAll(
         { cause: error },
       );
     }
-    for (const variant of variants) {
-      const found = await collectVariant(page, url, variant, entries, axe);
-      for (const finding of found) {
-        const key = `${finding.url}\n${finding.variant}\n${finding.rule}\n${finding.kind}\n${finding.path}\n${finding.message}`;
-        if (seen.has(key)) continue;
-        seen.add(key);
-        findings.push(finding);
+    const found: CheckFinding[] = [];
+    for (const variant of variants)
+      found.push(...(await collectVariant(page, url, variant, entries, axe)));
+    return found;
+  } finally {
+    await page.close().catch(() => undefined);
+  }
+}
+
+const URL_LANES = 4;
+
+async function collectAll(
+  openPage: () => Promise<CheckPage>,
+  urls: readonly string[],
+  variants: readonly Variant[],
+  entries: readonly RuleConfig[],
+  axe: boolean,
+): Promise<CheckFinding[]> {
+  const perUrl: CheckFinding[][] = urls.map(() => []);
+  const failures: Error[] = [];
+  let next = 0;
+  const work = async (): Promise<void> => {
+    for (;;) {
+      const index = next++;
+      const url = urls[index];
+      if (url === undefined) return;
+      try {
+        perUrl[index] = await collectUrl(openPage, url, variants, entries, axe);
+      } catch (error) {
+        failures[index] =
+          error instanceof Error ? error : new Error(String(error));
       }
+    }
+  };
+  await Promise.all(
+    Array.from({ length: Math.min(URL_LANES, urls.length) }, work),
+  );
+  for (const failure of failures) {
+    if (failure !== undefined) throw failure;
+  }
+  const findings: CheckFinding[] = [];
+  const seen = new Set<string>();
+  for (const found of perUrl) {
+    for (const finding of found) {
+      const key = `${finding.url}\n${finding.variant}\n${finding.rule}\n${finding.kind}\n${finding.path}\n${finding.message}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      findings.push(finding);
     }
   }
   return findings;
@@ -400,7 +441,7 @@ export async function runCheck(
   const variants = effectiveVariants(args, config);
   const browserName = args.browser ?? config.browser ?? "chromium";
 
-  const { browser, page } = await launchPage(
+  const { browser, openPage } = await launchPage(
     browserName,
     config.baseUrl,
     args.daemon,
@@ -408,7 +449,7 @@ export async function runCheck(
 
   let findings: CheckFinding[];
   try {
-    findings = await collectAll(page, urls, variants, entries, args.axe);
+    findings = await collectAll(openPage, urls, variants, entries, args.axe);
   } finally {
     await browser.close();
   }
