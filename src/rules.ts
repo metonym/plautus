@@ -637,6 +637,28 @@ function clearMarks(): void {
   }
 }
 
+// Races one page-side wait against a node-side timer, so a page
+// with frozen timers cannot stall the probe.
+async function waited<T>(
+  work: Promise<T>,
+  ms: number,
+  fallback: T,
+): Promise<T> {
+  const { promise, resolve } = Promise.withResolvers<T>();
+  const timer = setTimeout(() => resolve(fallback), ms);
+  work.then(
+    (value) => {
+      clearTimeout(timer);
+      resolve(value);
+    },
+    () => {
+      clearTimeout(timer);
+      resolve(fallback);
+    },
+  );
+  return promise;
+}
+
 // Hovers the text the measure marked and waits for its full value. A
 // tooltip already open belongs to an earlier element and doesn't count.
 // A hover that opened a tooltip sends the pointer to the corner and
@@ -649,7 +671,8 @@ async function fullTextOnHover(
 ): Promise<boolean> {
   const timeout = settings.hoverTimeoutMs;
   const tooltips = settings.tooltips;
-  if (tooltips !== "") await page.evaluate(markStale, tooltips);
+  if (tooltips !== "")
+    await page.evaluate(markStale, tooltips).catch(() => undefined);
   // `force`, since an overlay that ignores the pointer may cover the
   // text, and the element under the pointer still passes the hover on.
   const hovered = await page
@@ -660,17 +683,27 @@ async function fullTextOnHover(
       () => false,
     );
   if (!hovered) return false;
-  const { found, tip } = await page.evaluate(waitFullTextShown, [
-    hover.id,
-    hover.full,
-    tooltips,
-    timeout,
-  ] as const);
+  const { found, tip } = await waited(
+    page.evaluate(waitFullTextShown, [
+      hover.id,
+      hover.full,
+      tooltips,
+      timeout,
+    ] as const),
+    timeout + 100,
+    { found: false, tip: false },
+  );
   if (tip) {
     const viewport = page.viewportSize();
     if (viewport)
-      await page.mouse.move(viewport.width - 1, viewport.height - 1);
-    await page.evaluate(waitTooltipsClosed, [tooltips, timeout] as const);
+      await page.mouse
+        .move(viewport.width - 1, viewport.height - 1)
+        .catch(() => undefined);
+    await waited(
+      page.evaluate(waitTooltipsClosed, [tooltips, timeout] as const),
+      timeout + 100,
+      undefined,
+    );
   }
   return found;
 }
