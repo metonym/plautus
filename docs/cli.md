@@ -7,16 +7,16 @@ and reports every finding at once, with no test file to write.
 ```sh
 bun add -d plautus statius
 bunx statius install chromium
-./node_modules/.bin/plautus check http://localhost:5173
-./node_modules/.bin/plautus why pitch
+bunx plautus check http://localhost:5173
+bunx plautus why pitch
 ```
 
-Run `check` from the project install above.
-It loads statius from beside plautus itself,
-so an isolated `bunx plautus` copy in its cache can't see your project's
-statius and exits 2 naming the install.
-`why` and `--help` need no browser and work from
-`bunx plautus` anywhere.
+Install first, as above.
+`bunx` runs the local plautus when one is installed,
+and `check` loads statius from beside plautus itself.
+Without a local install, `bunx` downloads an isolated copy whose cache
+holds no statius: `--help` and `why` work there,
+and `check` exits 2 naming the install instead of failing obscurely.
 
 ## Config
 
