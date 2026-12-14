@@ -1070,6 +1070,40 @@ function runSteps(rule: SteppedRule, steps: Steps): Promise<RuleResult> {
   }
 }
 
+async function appendHoverProblems(
+  page: RulesPage,
+  hover: RuleResult["hover"],
+  settings: ResolvedDefaults,
+  problems: RuleProblem[],
+): Promise<void> {
+  try {
+    for (const entry of hover) {
+      if (!(await fullTextOnHover(page, entry, settings)))
+        problems.push(entry.problem);
+    }
+  } finally {
+    await page.evaluate(clearMarks, undefined);
+  }
+}
+
+async function appendHoverProblemsByRule(
+  page: RulesPage,
+  hover: RuleResult["hover"],
+  fallback: RuleName,
+  settingsFor: (rule: RuleName) => ResolvedDefaults,
+  problems: RuleProblem[],
+): Promise<void> {
+  const byRule = new Map<RuleName, RuleResult["hover"]>();
+  for (const entry of hover) {
+    const rule = entry.problem.rule ?? fallback;
+    const group = byRule.get(rule) ?? [];
+    group.push(entry);
+    byRule.set(rule, group);
+  }
+  for (const [rule, entries] of byRule)
+    await appendHoverProblems(page, entries, settingsFor(rule), problems);
+}
+
 // One evaluate measures the rule; truncated text then gets its hovers.
 // A finding repeated word for word is one finding, since `or` locators
 // can reach one element twice.
@@ -1090,17 +1124,13 @@ async function collect(
       })
     : await locator.evaluateAll(measureRules, req);
   const problems: RuleProblem[] = [...result.problems];
-  if (result.hover.length > 0) {
-    const page = pageOf(scope, locator);
-    try {
-      for (const hover of result.hover) {
-        if (!(await fullTextOnHover(page, hover, settings)))
-          problems.push(hover.problem);
-      }
-    } finally {
-      await page.evaluate(clearMarks, undefined);
-    }
-  }
+  if (result.hover.length > 0)
+    await appendHoverProblems(
+      pageOf(scope, locator),
+      result.hover,
+      settings,
+      problems,
+    );
   const seen = new Set<string>();
   const findings: RuleFinding[] = [];
   for (const problem of problems) {
@@ -1123,6 +1153,76 @@ export async function findRuleProblems(
 ): Promise<RuleFinding[]> {
   const { findings } = await collect(scope, rule, options);
   return [...findings];
+}
+
+/** One rule in a batch: its name and the options it is held to. */
+export interface RuleJob {
+  readonly rule: RuleName;
+  readonly options?: RuleOptions;
+}
+
+/**
+ * Runs several rules on a scope in one page measurement where
+ * they rest, so a sweep or a CLI check pays one walk for the
+ * page-wide set. Stepped rules run as they do alone, after.
+ */
+export async function findRuleProblemsMany(
+  scope: RuleScope,
+  jobs: readonly RuleJob[],
+): Promise<RuleFinding[]> {
+  const findings: RuleFinding[] = [];
+  const resting = jobs.filter((job) => !isStepped(job.rule));
+  const first = resting[0];
+  if (first) {
+    const locator = toLocator(scope);
+    const requests = resting.map((job) => {
+      const options = job.options ?? {};
+      return request(job.rule, options, resolve(suite.defaults, options));
+    });
+    const firstOptions = first.options ?? {};
+    const result: RuleResult = await locator.evaluateAll(measureRules, {
+      ...request(
+        first.rule,
+        firstOptions,
+        resolve(suite.defaults, firstOptions),
+      ),
+      jobs: requests,
+    });
+    const problems: RuleProblem[] = [...result.problems];
+    if (result.hover.length > 0) {
+      const settingsByRule = new Map(
+        resting.map((job) => [
+          job.rule,
+          resolve(suite.defaults, job.options ?? {}),
+        ]),
+      );
+      await appendHoverProblemsByRule(
+        pageOf(scope, locator),
+        result.hover,
+        first.rule,
+        (rule) => settingsByRule.get(rule) ?? resolve(suite.defaults, {}),
+        problems,
+      );
+    }
+    const seen = new Set<string>();
+    for (const problem of problems) {
+      if (seen.has(problem.message)) continue;
+      seen.add(problem.message);
+      findings.push({
+        kind: problem.kind,
+        path: problem.path,
+        message: problem.message,
+        rule: problem.rule ?? first.rule,
+      });
+    }
+  }
+  for (const job of jobs) {
+    if (isStepped(job.rule))
+      findings.push(
+        ...(await findRuleProblems(scope, job.rule, job.options ?? {})),
+      );
+  }
+  return findings;
 }
 
 // The principle, as every plautus matcher ends its message with one:

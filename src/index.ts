@@ -275,6 +275,7 @@ export type {
   RuleDefaults,
   RuleEdge,
   RuleFinding,
+  RuleJob,
   RuleName,
   RuleOptions,
   RulePrinciple,
@@ -293,6 +294,7 @@ export type {
 } from "./rules.ts";
 export {
   findRuleProblems,
+  findRuleProblemsMany,
   RULE_PRINCIPLES,
   ruleMatchers,
   setRuleDefaults,

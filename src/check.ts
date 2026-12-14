@@ -11,7 +11,7 @@ import { PlautusError } from "./errors.ts";
 import { type Outcome, SCHEMA_VERSION } from "./format.ts";
 import type { ResolvedConfig } from "./load-config.ts";
 import {
-  findRuleProblems,
+  findRuleProblemsMany,
   RULE_PRINCIPLES,
   type RuleFinding,
   type RuleName,
@@ -195,17 +195,29 @@ async function collectVariant(
     if (before.length > 0) await page.goto(url);
     for (const axis of after) await axis.apply(page, start);
     await settlePage(page);
+    // One measurement per scope: entries sharing a selector run
+    // as a batch, so a default check walks the page once.
+    const groups = new Map<string | undefined, RuleConfig[]>();
     for (const entry of entries) {
-      const { rule, selector, ...options } = entry;
+      const group = groups.get(entry.selector) ?? [];
+      group.push(entry);
+      groups.set(entry.selector, group);
+    }
+    for (const [selector, group] of groups) {
       const scope = selector === undefined ? page : page.locator(selector);
+      const jobs = group.map((entry) => {
+        const { rule, selector: _selector, ...options } = entry;
+        return { rule, options };
+      });
       let found: RuleFinding[];
       try {
-        found = await findRuleProblems(scope, rule, options);
+        found = await findRuleProblemsMany(scope, jobs);
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
+        const rules = jobs.map((job) => job.rule).join(", ");
         throw new PlautusError(
           "PL_INPUT",
-          `plautus check: ${rule} couldn't measure ${url}: ${message}`,
+          `plautus check: ${rules} couldn't measure ${url}: ${message}`,
           { cause: error },
         );
       }

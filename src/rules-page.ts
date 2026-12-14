@@ -69,6 +69,7 @@ export interface RuleRequest {
   readonly unstableClasses: string;
   readonly tooltipTriggers: string;
   readonly step?: RuleStep;
+  readonly jobs?: readonly RuleRequest[];
   readonly id?: number;
   readonly max?: number;
   readonly tokens?: RuleTokens;
@@ -85,6 +86,8 @@ export interface RuleProblem {
   readonly kind: string;
   readonly path: string;
   readonly message: string;
+  /** Set only when several rules measured in one evaluate. */
+  readonly rule?: RuleName;
 }
 
 // Truncated text with no full value at rest, marked with
@@ -176,18 +179,19 @@ interface Edge {
 
 export async function measureRules(
   roots: Element[],
-  request: RuleRequest,
+  baseRequest: RuleRequest,
 ): Promise<RuleResult> {
   await document.fonts.ready;
-  const { tolerance } = request;
+  let request = baseRequest;
+  let { tolerance } = request;
   // A line box may seem to cross its box's top or bottom edge by this
   // much, since the browser snaps text rects to whole pixels.
   const LINE_SLACK = 1;
   const SIDES = ["top", "right", "bottom", "left"] as const;
   const px = (n: number): string => `${Math.round(n * 100) / 100}px`;
-  const unstableId =
+  let unstableId =
     request.unstableIds === "" ? null : new RegExp(request.unstableIds);
-  const unstableClass =
+  let unstableClass =
     request.unstableClasses === "" ? null : new RegExp(request.unstableClasses);
 
   // The composed tree: an open shadow root's host, and a frame's
@@ -2382,39 +2386,70 @@ export async function measureRules(
 
   if (request.step) return runStep(request.step);
 
-  switch (request.rule) {
-    case "aligned":
-      return checkAligned();
-    case "pitch":
-      return checkPitch();
-    case "fits":
-      return checkFits();
-    case "borders":
-      return checkBorders();
-    case "overflow":
-      return checkOverflow();
-    case "ring":
-      return checkRing();
-    case "occluded":
-      return checkOccluded();
-    case "tokens":
-      return checkTokens();
-    case "spacing":
-      return checkSpacing();
-    case "proximity":
-      return checkProximity();
-    case "target":
-      return checkTarget();
-    case "readable":
-      return checkReadable();
-    case "scroll":
-      return checkScroll();
-    case "images":
-      return checkImages();
-    case "states":
-    case "focus":
-    case "still":
-    case "order":
-      throw new Error(`plautus: ${request.rule} runs in steps`);
+  const runResting = async (rule: RuleName): Promise<RuleResult> => {
+    switch (rule) {
+      case "aligned":
+        return checkAligned();
+      case "pitch":
+        return checkPitch();
+      case "fits":
+        return checkFits();
+      case "borders":
+        return checkBorders();
+      case "overflow":
+        return checkOverflow();
+      case "ring":
+        return checkRing();
+      case "occluded":
+        return checkOccluded();
+      case "tokens":
+        return checkTokens();
+      case "spacing":
+        return checkSpacing();
+      case "proximity":
+        return checkProximity();
+      case "target":
+        return checkTarget();
+      case "readable":
+        return checkReadable();
+      case "scroll":
+        return checkScroll();
+      case "images":
+        return checkImages();
+      case "states":
+      case "focus":
+      case "still":
+      case "order":
+        throw new Error(`plautus: ${rule} runs in steps`);
+    }
+  };
+
+  if (!request.jobs) return runResting(request.rule);
+  const patterns = new Map<string, RegExp | null>();
+  const pattern = (source: string): RegExp | null => {
+    let compiled = patterns.get(source);
+    if (compiled === undefined) {
+      compiled = source === "" ? null : new RegExp(source);
+      patterns.set(source, compiled);
+    }
+    return compiled;
+  };
+  let checked = 0;
+  let summary = "";
+  const problems: RuleProblem[] = [];
+  const hover: RuleHover[] = [];
+  for (const job of request.jobs) {
+    request = job;
+    tolerance = job.tolerance;
+    unstableId = pattern(job.unstableIds);
+    unstableClass = pattern(job.unstableClasses);
+    const result = await runResting(job.rule);
+    checked += result.checked;
+    if (summary === "") summary = result.summary;
+    for (const entry of result.hover)
+      hover.push({ ...entry, problem: { ...entry.problem, rule: job.rule } });
+    for (const problem of result.problems)
+      problems.push({ ...problem, rule: job.rule });
   }
+  return { checked, problems, summary, hover };
 }
