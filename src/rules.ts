@@ -555,33 +555,53 @@ function request(
 // The page side of a hover: the text grew to fit, or a title, an
 // aria-label or a tooltip opened by this hover holds it. A tooltip
 // marked stale was open before the hover, so it doesn't count.
-function fullTextShown([id, text, selector]: readonly [
+// Self-contained, as every function statius evaluates must be.
+async function waitFullTextShown([id, text, selector, timeoutMs]: readonly [
   string,
   string,
   string,
-]): boolean {
-  const el = document.querySelector(`[data-plautus-hover="${id}"]`);
-  if (!el) return false;
-  // The box grew to show it all, as a collapsed side rail does.
-  if (el.clientWidth >= 1 && el.scrollWidth - el.clientWidth <= 1) return true;
-  for (let node: Element | null = el; node; node = node.parentElement) {
-    const at = node;
-    if (
-      ["title", "aria-label"].some((name) =>
-        at.getAttribute(name)?.includes(text),
-      )
-    )
-      return true;
-  }
-  return (
+  number,
+]): Promise<{ readonly found: boolean; readonly tip: boolean }> {
+  const deadline = performance.now() + timeoutMs;
+  const tipOpen = (): boolean =>
     selector !== "" &&
     [...document.querySelectorAll(selector)].some(
       (tip) =>
         !tip.hasAttribute("data-plautus-stale") &&
-        tip.checkVisibility({ visibilityProperty: true }) &&
-        !!tip.textContent?.replace(/\s+/g, " ").includes(text),
-    )
-  );
+        tip.checkVisibility({ visibilityProperty: true }),
+    );
+  for (;;) {
+    const el = document.querySelector(`[data-plautus-hover="${id}"]`);
+    if (el) {
+      // The box grew to show it all, as a collapsed side rail does.
+      if (el.clientWidth >= 1 && el.scrollWidth - el.clientWidth <= 1)
+        return { found: true, tip: tipOpen() };
+      let held = false;
+      for (
+        let node: Element | null = el;
+        node && !held;
+        node = node.parentElement
+      )
+        held = ["title", "aria-label"].some((name) =>
+          node?.getAttribute(name)?.includes(text),
+        );
+      if (held) return { found: true, tip: tipOpen() };
+      if (
+        selector !== "" &&
+        [...document.querySelectorAll(selector)].some(
+          (tip) =>
+            !tip.hasAttribute("data-plautus-stale") &&
+            tip.checkVisibility({ visibilityProperty: true }) &&
+            !!tip.textContent?.replace(/\s+/g, " ").includes(text),
+        )
+      )
+        return { found: true, tip: true };
+    }
+    if (performance.now() >= deadline) return { found: false, tip: tipOpen() };
+    await new Promise((resolve) =>
+      setTimeout(resolve, Math.min(50, deadline - performance.now())),
+    );
+  }
 }
 
 function markStale(selector: string): void {
@@ -590,20 +610,22 @@ function markStale(selector: string): void {
     tip.setAttribute("data-plautus-stale", "");
 }
 
-function tooltipsClosed(selector: string): boolean {
-  return (
-    selector === "" ||
-    [...document.querySelectorAll(selector)].every(
+async function waitTooltipsClosed([selector, timeoutMs]: readonly [
+  string,
+  number,
+]): Promise<void> {
+  const deadline = performance.now() + timeoutMs;
+  for (;;) {
+    const closed = [...document.querySelectorAll(selector)].every(
       (tip) =>
         tip.hasAttribute("data-plautus-stale") ||
         !tip.checkVisibility({ visibilityProperty: true }),
-    )
-  );
-}
-
-function clearStale(): void {
-  for (const tip of document.querySelectorAll("[data-plautus-stale]"))
-    tip.removeAttribute("data-plautus-stale");
+    );
+    if (closed || performance.now() >= deadline) return;
+    await new Promise((resolve) =>
+      setTimeout(resolve, Math.min(50, deadline - performance.now())),
+    );
+  }
 }
 
 function clearMarks(): void {
@@ -617,9 +639,9 @@ function clearMarks(): void {
 
 // Hovers the text the measure marked and waits for its full value. A
 // tooltip already open belongs to an earlier element and doesn't count.
-// The pointer goes back to the bottom-right corner, and the tooltip
-// this hover opened closes before the next hover, since one still
-// closing may cover the next text and stay open under the pointer.
+// A hover that opened a tooltip sends the pointer to the corner and
+// waits for it to close; the next hover moves straight from here.
+// Stale marks clear once for the batch, in appendHoverProblems.
 async function fullTextOnHover(
   page: RulesPage,
   hover: { readonly id: string; readonly full: string },
@@ -627,7 +649,7 @@ async function fullTextOnHover(
 ): Promise<boolean> {
   const timeout = settings.hoverTimeoutMs;
   const tooltips = settings.tooltips;
-  await page.evaluate(markStale, tooltips);
+  if (tooltips !== "") await page.evaluate(markStale, tooltips);
   // `force`, since an overlay that ignores the pointer may cover the
   // text, and the element under the pointer still passes the hover on.
   const hovered = await page
@@ -637,27 +659,19 @@ async function fullTextOnHover(
       () => true,
       () => false,
     );
-  const found =
-    hovered &&
-    (await page
-      .waitForFunction(
-        fullTextShown,
-        [hover.id, hover.full, tooltips] as const,
-        {
-          timeout,
-          polling: 50,
-        },
-      )
-      .then(
-        () => true,
-        () => false,
-      ));
-  const viewport = page.viewportSize();
-  if (viewport) await page.mouse.move(viewport.width - 1, viewport.height - 1);
-  await page
-    .waitForFunction(tooltipsClosed, tooltips, { timeout, polling: 50 })
-    .catch(() => undefined);
-  await page.evaluate(clearStale, undefined);
+  if (!hovered) return false;
+  const { found, tip } = await page.evaluate(waitFullTextShown, [
+    hover.id,
+    hover.full,
+    tooltips,
+    timeout,
+  ] as const);
+  if (tip) {
+    const viewport = page.viewportSize();
+    if (viewport)
+      await page.mouse.move(viewport.width - 1, viewport.height - 1);
+    await page.evaluate(waitTooltipsClosed, [tooltips, timeout] as const);
+  }
   return found;
 }
 
@@ -1082,6 +1096,9 @@ async function appendHoverProblems(
         problems.push(entry.problem);
     }
   } finally {
+    const viewport = page.viewportSize();
+    if (viewport)
+      await page.mouse.move(viewport.width - 1, viewport.height - 1);
     await page.evaluate(clearMarks, undefined);
   }
 }

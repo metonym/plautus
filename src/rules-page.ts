@@ -301,10 +301,10 @@ export async function measureRules(
   // Computed styles memoize for this one measurement: elements
   // are read many times per rule and do not change mid-evaluate,
   // since mutations between steps land in later evaluates.
-  // perf[fits]: 255 ms median on the rules fixture (ostia time,
-  // 7 runs), within noise of the 268 ms before this memo and the
-  // native fast paths in `all` and `textsOf`; borders and ring
-  // are near 3 ms either way.
+  // perf[fits]: this page-side measurement is ~4 ms on the
+  // rules fixture; the rule total sits in node-side hover
+  // probes for truncated text (rules.ts), ~144 ms median
+  // there after one page-side wait per probe (was 255 ms).
   const styleCache = new WeakMap<Element, Map<string, CSSStyleDeclaration>>();
   const style = (el: Element, pseudo?: string): CSSStyleDeclaration => {
     const key = pseudo ?? "";
