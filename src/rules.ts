@@ -609,10 +609,14 @@ async function waitFullTextShown([id, text, selector, timeoutMs]: readonly [
   }
 }
 
+// Marks the tooltips open right now as stale. A tooltip hidden
+// in the DOM shows on hover, so it stays unmarked and can
+// count for that hover.
 function markStale(selector: string): void {
   if (selector === "") return;
   for (const tip of document.querySelectorAll(selector))
-    tip.setAttribute("data-plautus-stale", "");
+    if (tip.checkVisibility({ visibilityProperty: true }))
+      tip.setAttribute("data-plautus-stale", "");
 }
 
 async function waitTooltipsClosed([selector, timeoutMs]: readonly [
