@@ -137,6 +137,8 @@ Diff sheets and received files go to `.plautus/`; ignore it.
 
 The pages ship in the package, under `node_modules/plautus/docs/`.
 
+- [Enforcing design](https://github.com/metonym/plautus/blob/master/docs/enforcing.md):
+  the adoption ladder, CI gates, and an agent instructions template
 - [CLI](https://github.com/metonym/plautus/blob/master/docs/cli.md):
   `plautus check` and `why`, config, formats, exit codes
 - [Design rules](https://github.com/metonym/plautus/blob/master/docs/rules.md):
