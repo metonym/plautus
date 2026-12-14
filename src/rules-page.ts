@@ -190,21 +190,83 @@ export async function measureRules(
   const unstableClass =
     request.unstableClasses === "" ? null : new RegExp(request.unstableClasses);
 
+  // The composed tree: an open shadow root's host, and a frame's
+  // element, are parents too. Closed shadow roots and cross-origin
+  // frames stay unreachable, and rules skip what they can't reach.
+  // Node kinds by number, not `instanceof`: a frame's nodes are
+  // instances of that frame's constructors, not this realm's.
+  const isTextNode = (node: Node): node is Text => node.nodeType === 3;
+  const isElementNode = (node: Node): node is Element => node.nodeType === 1;
+  const shadowHostOf = (el: Element): Element | null => {
+    const root: unknown = el.getRootNode();
+    if (root === null || typeof root !== "object" || !("host" in root))
+      return null;
+    const host: unknown = Reflect.get(root, "host");
+    if (host === null || typeof host !== "object" || !("nodeType" in host))
+      return null;
+    // eslint-disable-next-line typescript/consistent-type-assertions -- a shadow root's host, in its own realm
+    return host as Element;
+  };
+  const frameElementOf = (doc: Document): Element | null =>
+    doc.defaultView?.frameElement ?? null;
+  const frameDocumentOf = (el: Element): Document | null => {
+    if (el.tagName !== "IFRAME") return null;
+    try {
+      const doc: unknown = Reflect.get(el, "contentDocument");
+      if (doc === null || typeof doc !== "object" || !("body" in doc))
+        return null;
+      // eslint-disable-next-line typescript/consistent-type-assertions -- the frame's document, in its own realm
+      return doc as Document;
+    } catch {
+      return null;
+    }
+  };
+  const up = (el: Element): Element | null =>
+    el.parentElement ?? shadowHostOf(el) ?? frameElementOf(el.ownerDocument);
+  const closestUp = (el: Element, selector: string): Element | null => {
+    for (let node: Element | null = el; node; node = up(node)) {
+      if (node.matches(selector)) return node;
+    }
+    return null;
+  };
+  const containsUp = (root: Element, el: Element): boolean => {
+    for (let node: Element | null = el; node; node = up(node)) {
+      if (node === root) return true;
+    }
+    return false;
+  };
+  const composedChildren = (el: Element): Element[] => {
+    if (el.shadowRoot) return [...el.shadowRoot.children];
+    return [...el.children];
+  };
+
   // A short CSS path: up to four steps, ending early at an id or a test
   // id. Ids a framework generates change on every mount, so the path
-  // steps past them, as it drops hashed classes.
+  // steps past them, as it drops hashed classes. Crossing into a
+  // shadow tree marks the host step `::shadow`; crossing into a
+  // frame prefixes the frame element's own path with ` >> `.
   const path = (el: Element): string => {
     const steps: string[] = [];
+    let framePrefix = "";
+    let crossedShadow = false;
     let node: Element | null = el;
-    while (node && node !== document.documentElement && steps.length < 4) {
+    while (node && steps.length < 4) {
+      if (node === node.ownerDocument.documentElement) {
+        const frame = frameElementOf(node.ownerDocument);
+        if (!frame) break;
+        framePrefix = `${path(frame)} >> `;
+        break;
+      }
       const tag = node.tagName.toLowerCase();
       const testId = node.getAttribute("data-testid");
+      const suffix = crossedShadow ? "::shadow" : "";
+      crossedShadow = false;
       if (node.id && !unstableId?.test(node.id)) {
-        steps.unshift(`${tag}#${CSS.escape(node.id)}`);
+        steps.unshift(`${tag}#${CSS.escape(node.id)}${suffix}`);
         break;
       }
       if (testId) {
-        steps.unshift(`${tag}[data-testid="${testId}"]`);
+        steps.unshift(`${tag}[data-testid="${testId}"]${suffix}`);
         break;
       }
       const classes = [...node.classList]
@@ -219,10 +281,17 @@ export async function measureRules(
         );
         if (same.length > 1) step += `:nth-of-type(${same.indexOf(node) + 1})`;
       }
-      steps.unshift(step);
-      node = parent;
+      steps.unshift(step + suffix);
+      if (parent) {
+        node = parent;
+      } else {
+        const host = shadowHostOf(node);
+        if (!host) break;
+        crossedShadow = true;
+        node = host;
+      }
     }
-    return steps.join(" > ");
+    return framePrefix + steps.join(" > ");
   };
 
   const style = (el: Element, pseudo?: string): CSSStyleDeclaration =>
@@ -239,13 +308,27 @@ export async function measureRules(
     const parts = (match[1] ?? "").split(/[\s,/]+/).filter(Boolean);
     return parts.length > 3 ? num(parts[3] ?? "1") : 1;
   };
-  const all = (root: Element): Element[] => [
-    root,
-    ...root.querySelectorAll("*"),
-  ];
+  // Every element under a root in the composed tree: light
+  // children, open shadow trees, same-origin frames, never a
+  // closed root or a cross-origin frame.
+  const all = (root: Element): Element[] => {
+    const out: Element[] = [];
+    const walk = (el: Element): void => {
+      out.push(el);
+      for (const child of el.children) walk(child);
+      if (el.shadowRoot) {
+        for (const child of el.shadowRoot.children) walk(child);
+      }
+      const frameDoc = frameDocumentOf(el);
+      if (frameDoc?.body) walk(frameDoc.body);
+    };
+    walk(root);
+    return out;
+  };
+  const inside = (root: Element): Element[] => all(root).slice(1);
   const rtl = (el: Element): boolean => style(el).direction === "rtl";
   const hiddenClass = (el: Element): boolean =>
-    request.hidden !== "" && el.closest(request.hidden) !== null;
+    request.hidden !== "" && closestUp(el, request.hidden) !== null;
 
   // The font's ascent and descent, as the layout uses them: a text
   // rect alone doesn't say where the baseline sits in it.
@@ -265,24 +348,36 @@ export async function measureRules(
     };
   };
 
+  // The first visible text in composed order: a shadow tree's
+  // text renders in place of light children, so it comes first.
   const firstText = (el: Element): Text | null => {
-    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, {
-      acceptNode: (node) =>
-        node.textContent?.trim() &&
-        node.parentElement &&
-        visible(node.parentElement)
-          ? NodeFilter.FILTER_ACCEPT
-          : NodeFilter.FILTER_SKIP,
-    });
-    const node = walker.nextNode();
-    return node instanceof Text ? node : null;
+    const search = (node: Element): Text | null => {
+      const level: Node[] = node.shadowRoot
+        ? [...node.shadowRoot.childNodes]
+        : [...node.childNodes];
+      for (const child of level) {
+        if (isTextNode(child)) {
+          if (
+            child.textContent?.trim() &&
+            child.parentElement &&
+            visible(child.parentElement)
+          )
+            return child;
+        } else if (isElementNode(child)) {
+          const found = search(child);
+          if (found) return found;
+        }
+      }
+      return null;
+    };
+    return search(el);
   };
 
   // The baseline of the first line of text. A form control centers its
   // one line in its content box, since its value has no text node to
   // measure; other text sits `ascent` below its first line box's top.
   const baseline = (el: Element): number | null => {
-    if (el instanceof HTMLInputElement || el instanceof HTMLSelectElement) {
+    if (el.tagName === "INPUT" || el.tagName === "SELECT") {
       const s = style(el);
       const box = el.getBoundingClientRect();
       const top = box.top + num(s.borderTopWidth) + num(s.paddingTop);
@@ -293,7 +388,7 @@ export async function measureRules(
     }
     const text = firstText(el);
     if (!text?.parentElement) return null;
-    const range = document.createRange();
+    const range = text.ownerDocument.createRange();
     range.selectNodeContents(text);
     const line = range.getClientRects()[0];
     if (!line) return null;
@@ -306,7 +401,7 @@ export async function measureRules(
   // Visually hidden text (`clip`, `clip-path`) is meant to be cut, so
   // no rule counts it.
   const hiddenOnPurpose = (el: Element): boolean => {
-    for (let node: Element | null = el; node; node = node.parentElement) {
+    for (let node: Element | null = el; node; node = up(node)) {
       const s = style(node);
       if (s.clip !== "auto" || s.clipPath !== "none") return true;
     }
@@ -336,7 +431,7 @@ export async function measureRules(
     for (
       let node = from;
       node && node !== document.documentElement;
-      node = node.parentElement
+      node = up(node)
     ) {
       const ns = style(node);
       const clipX = clipped(ns.overflowX);
@@ -365,16 +460,16 @@ export async function measureRules(
     visible(el) &&
     !hiddenClass(el) &&
     !hiddenOnPurpose(el) &&
-    hasArea(inView(el.getBoundingClientRect(), el.parentElement));
+    hasArea(inView(el.getBoundingClientRect(), up(el)));
 
   // Text that is the element's own: in a text node inside it, or inside
   // its inline children. A heading or a button has it; a table, a
   // toolbar or a card only holds its text in blocks.
   const hasOwnText = (el: Element): boolean =>
     [...el.childNodes].some((node) =>
-      node instanceof Text
+      isTextNode(node)
         ? !!node.textContent.trim()
-        : node instanceof Element &&
+        : isElementNode(node) &&
           style(node).display === "inline" &&
           hasOwnText(node),
     );
@@ -393,10 +488,28 @@ export async function measureRules(
   // an indented source line doesn't widen its ink.
   const trimmedRects = (node: Node): DOMRect[] => {
     const text = node.textContent ?? "";
-    const range = document.createRange();
+    const range = (node.ownerDocument ?? document).createRange();
     range.setStart(node, text.length - text.trimStart().length);
     range.setEnd(node, text.trimEnd().length);
     return [...range.getClientRects()];
+  };
+
+  // Every text node under an element in composed order, shadow
+  // text first so slotted words count where they render.
+  const textsOf = (el: Element): Text[] => {
+    const out: Text[] = [];
+    const visit = (node: Element): void => {
+      const visitLevel = (level: readonly Node[]): void => {
+        for (const child of level) {
+          if (isTextNode(child)) out.push(child);
+          else if (isElementNode(child)) visit(child);
+        }
+      };
+      if (node.shadowRoot) visitLevel([...node.shadowRoot.childNodes]);
+      visitLevel([...node.childNodes]);
+    };
+    visit(el);
+    return out;
   };
 
   // The ink box: the union of the element's visible text, by its Range
@@ -404,8 +517,7 @@ export async function measureRules(
   // text that lines up. Null when it has neither.
   const ink = (el: Element): Box | null => {
     const rects: Box[] = [];
-    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    for (const node of textsOf(el)) {
       const parent = node.parentElement;
       if (
         !node.textContent?.trim() ||
@@ -417,15 +529,10 @@ export async function measureRules(
       for (const rect of trimmedRects(node))
         if (rect.width && rect.height) rects.push(rect);
     }
-    const icons = [
-      ...(el instanceof SVGSVGElement ? [el] : []),
-      ...el.querySelectorAll("svg"),
-    ].filter(
-      (svg) =>
-        !svg.parentElement?.closest("svg") &&
-        visible(svg) &&
-        !hiddenOnPurpose(svg),
-    );
+    const icons = all(el)
+      .filter((node) => node.tagName.toLowerCase() === "svg")
+      .filter((svg) => !closestUp(up(svg) ?? svg, "svg") || svg === el)
+      .filter((svg) => visible(svg) && !hiddenOnPurpose(svg));
     for (const svg of icons) {
       const rect = svg.getBoundingClientRect();
       if (rect.width && rect.height) rects.push(rect);
@@ -482,7 +589,7 @@ export async function measureRules(
     const lineHeight = num(style(el).lineHeight);
     const lines: Box[] = [];
     for (const node of el.childNodes) {
-      if (!(node instanceof Text) || !node.textContent.trim()) continue;
+      if (!isTextNode(node) || !node.textContent.trim()) continue;
       for (const rect of trimmedRects(node)) {
         if (!rect.width) continue;
         const half =
@@ -518,16 +625,19 @@ export async function measureRules(
     // its text shows only when all of it fits.
     const atomFits = (node: Node): boolean => {
       let atom: Element | null = null;
-      for (let p = node.parentElement; p && p !== el; p = p.parentElement) {
+      for (
+        let p: Element | null = node.parentElement;
+        p && p !== el;
+        p = up(p)
+      ) {
         if (style(p).display.startsWith("inline-")) atom = p;
       }
       return atom ? fits(atom.getBoundingClientRect()) : true;
     };
-    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-    const range = document.createRange();
+    const range = el.ownerDocument.createRange();
     let before = "";
     let after = "";
-    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    for (const node of textsOf(el)) {
       const text = node.textContent ?? "";
       const whole = atomFits(node);
       for (let i = 0; i < text.length; i++) {
@@ -550,7 +660,10 @@ export async function measureRules(
   // tooltip trigger opens its tooltip on hover or focus, so its text
   // needs no hover here.
   const fullTextAvailable = (el: Element, full: string): boolean => {
-    if (request.tooltipTriggers !== "" && el.closest(request.tooltipTriggers))
+    if (
+      request.tooltipTriggers !== "" &&
+      closestUp(el, request.tooltipTriggers)
+    )
       return true;
     const holds = (node: Element, name: string): boolean =>
       name.startsWith("aria-") && name.endsWith("by")
@@ -566,7 +679,7 @@ export async function measureRules(
       "aria-describedby",
       "aria-labelledby",
     ];
-    for (let node: Element | null = el; node; node = node.parentElement) {
+    for (let node: Element | null = el; node; node = up(node)) {
       const at = node;
       if (names.some((name) => holds(at, name))) return true;
     }
@@ -634,9 +747,10 @@ export async function measureRules(
       (el) =>
         !(skip && el.matches(skip)) &&
         !/sticky|fixed/.test(style(el).position) &&
-        !el.closest("[aria-hidden=true]") &&
+        !closestUp(el, "[aria-hidden=true]") &&
         visible(el) &&
-        (!!el.textContent?.trim() || !!el.querySelector(content)),
+        (textsOf(el).some((node) => !!node.textContent?.trim()) ||
+          inside(el).some((node) => node.matches(content))),
     );
     const tops = rows.map((el) => ({
       el,
@@ -682,7 +796,7 @@ export async function measureRules(
   // the element itself or the block that holds it. An inline-block sits
   // on that block's line, so the ellipsis hides it too.
   const truncatorOf = (el: Element): Element | null => {
-    for (let node: Element | null = el; node; node = node.parentElement) {
+    for (let node: Element | null = el; node; node = up(node)) {
       const ns = style(node);
       if (ns.textOverflow === "ellipsis" && ns.overflowX !== "visible")
         return node;
@@ -743,14 +857,15 @@ export async function measureRules(
       let shifted = false;
       while (holder && /^(inline|contents)$/.test(style(holder).display)) {
         if (style(holder).verticalAlign !== "baseline") shifted = true;
-        holder = holder.parentElement;
+        holder = up(holder);
       }
       if (!holder) return false;
       const hs = style(holder);
+      const holderParent = up(holder);
       const code =
         hs.whiteSpace.startsWith("pre") &&
-        !!holder.parentElement &&
-        /auto|scroll/.test(style(holder.parentElement).overflowX);
+        !!holderParent &&
+        /auto|scroll/.test(style(holderParent).overflowX);
       const over = spill(
         text,
         paddingBox(holder),
@@ -774,9 +889,9 @@ export async function measureRules(
       let x = true;
       let y = true;
       for (
-        let node = el.parentElement;
+        let node: Element | null = up(el);
         node && node !== document.documentElement && (x || y);
-        node = node.parentElement
+        node = up(node)
       ) {
         const ns = style(node);
         if (ns.position === "fixed") return;
@@ -842,12 +957,13 @@ export async function measureRules(
     const activeId = focused?.getAttribute("aria-activedescendant");
     const composite =
       "[role=listbox], [role=grid], [role=treegrid], [role=tree], [role=tablist], [role=menu], [role=menubar], [role=radiogroup]";
-    const focusRing = (el: Element): boolean =>
-      el.matches(":focus") ||
-      (!!activeId && el.id === activeId) ||
-      (el.getAttribute("aria-selected") === "true" &&
-        !!focused &&
-        el.parentElement?.closest(composite) === focused);
+    const focusRing = (el: Element): boolean => {
+      if (el.matches(":focus")) return true;
+      if (activeId && el.id === activeId) return true;
+      if (el.getAttribute("aria-selected") !== "true" || !focused) return false;
+      const parent = up(el);
+      return parent !== null && closestUp(parent, composite) === focused;
+    };
     // The band an edge paints: `from` pixels outside the border box to
     // `to` pixels outside it, since two edges show as one line only
     // where one band covers the other.
@@ -944,9 +1060,9 @@ export async function measureRules(
       outer: Box,
     ): boolean => {
       for (
-        let node = el.parentElement;
+        let node: Element | null = up(el);
         node && node !== outerEl;
-        node = node.parentElement
+        node = up(node)
       ) {
         const ns = style(node);
         if (ns.overflowX !== "visible" || ns.overflowY !== "visible")
@@ -980,14 +1096,14 @@ export async function measureRules(
       return null;
     };
     const background = (el: Element): string => {
-      for (let node: Element | null = el; node; node = node.parentElement) {
+      for (let node: Element | null = el; node; node = up(node)) {
         const color = fill(node);
         if (color) return color;
       }
       return "transparent";
     };
     const inScope = (el: Element): boolean =>
-      roots.some((root) => root.contains(el));
+      roots.some((root) => containsUp(root, el));
     const problems: RuleProblem[] = [];
     let checked = 0;
     for (const el of roots.flatMap((root) => all(root))) {
@@ -995,9 +1111,8 @@ export async function measureRules(
       const own = edge(el);
       if (!own) continue;
       checked++;
-      let outer = el.parentElement;
-      while (outer && inScope(outer) && !edge(outer))
-        outer = outer.parentElement;
+      let outer: Element | null = up(el);
+      while (outer && inScope(outer) && !edge(outer)) outer = up(outer);
       if (!outer || !inScope(outer)) continue;
       const around = edge(outer);
       if (
@@ -1031,7 +1146,7 @@ export async function measureRules(
         : box.right > doc.clientWidth + tolerance;
     };
     const inClip = (el: Element): boolean => {
-      for (let node = el.parentElement; node; node = node.parentElement) {
+      for (let node: Element | null = up(el); node; node = up(node)) {
         if (node === doc || node === document.body) return false;
         if (!style(node).overflowX.includes("visible")) return true;
       }
@@ -1045,9 +1160,8 @@ export async function measureRules(
       return box.width > 0 && box.height > 0;
     };
     const boxedParent = (el: Element): Element | null => {
-      let node = el.parentElement;
-      while (node && node !== document.body && !boxed(node))
-        node = node.parentElement;
+      let node: Element | null = up(el);
+      while (node && node !== document.body && !boxed(node)) node = up(node);
       return node;
     };
     const problems: RuleProblem[] = [];
@@ -1055,11 +1169,13 @@ export async function measureRules(
       // Name where the overflow starts: elements past the edge whose
       // nearest parent with a box is not, so a wide box is named once,
       // not with every child it carries past the edge.
-      const culprits = [...document.body.querySelectorAll("*")].filter((el) => {
-        if (!sticksOut(el) || !boxed(el) || inClip(el)) return false;
-        const parent = boxedParent(el);
-        return !(parent && sticksOut(parent));
-      });
+      const culprits = all(document.body)
+        .filter((el) => el.ownerDocument === document)
+        .filter((el) => {
+          if (!sticksOut(el) || !boxed(el) || inClip(el)) return false;
+          const parent = boxedParent(el);
+          return !(parent && sticksOut(parent));
+        });
       problems.push(
         problem(
           "page",
@@ -1085,7 +1201,8 @@ export async function measureRules(
         ),
       );
     return {
-      checked: document.body.querySelectorAll("*").length,
+      checked: all(document.body).filter((el) => el.ownerDocument === document)
+        .length,
       problems,
       summary: "elements on the page",
       hover: [],
@@ -1139,8 +1256,8 @@ export async function measureRules(
     for (const root of roots) {
       const rings: RuleProblem[] = [];
       for (const el of all(root)) {
-        const owner = skip ? el.closest(skip) : null;
-        if ((owner && owner !== root && root.contains(owner)) || !shown(el))
+        const owner = skip ? closestUp(el, skip) : null;
+        if ((owner && owner !== root && containsUp(root, owner)) || !shown(el))
           continue;
         checked++;
         const parts = ringParts(el);
@@ -1169,25 +1286,25 @@ export async function measureRules(
   const CONTROLS =
     "a[href], area[href], button, input:not([type=hidden]), select, textarea, summary, [role=button], [tabindex]";
   const skipped = (el: Element): boolean =>
-    !!el.closest("script, style, template, noscript, head") ||
+    !!closestUp(el, "script, style, template, noscript, head") ||
     !visible(el) ||
     hiddenClass(el) ||
     hiddenOnPurpose(el);
   const usable = (el: Element): boolean =>
-    !el.matches(":disabled") && !el.closest("[inert]") && shown(el);
+    !el.matches(":disabled") && !closestUp(el, "[inert]") && shown(el);
   const inOrder = (els: Iterable<Element>): Element[] =>
     [...new Set(els)].sort((a, b) =>
       a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1,
     );
   const isPage = (el: Element): boolean =>
-    el === document.documentElement || el === document.body;
+    el === el.ownerDocument.documentElement || el === el.ownerDocument.body;
   const controls = (): Element[] =>
     inOrder(
       roots.flatMap((root) => {
-        const inside = [...root.querySelectorAll(CONTROLS)];
+        const found = inside(root).filter((node) => node.matches(CONTROLS));
         const own =
-          !isPage(root) && (root.matches(CONTROLS) || inside.length === 0);
-        return own ? [root, ...inside] : inside;
+          !isPage(root) && (root.matches(CONTROLS) || found.length === 0);
+        return own ? [root, ...found] : found;
       }),
     ).filter(usable);
   const sizeOf = (box: Box): string =>
@@ -1209,6 +1326,46 @@ export async function measureRules(
   // The points a pointer may land on: the center, and halfway from it
   // to each edge, so a rounded corner is never taken for a cover. Only
   // points in the window are tested, since nothing hits outside it.
+  // The innermost element at a point in `el`'s document, through
+  // shadow roots and same-origin frames, so a host never reads as
+  // covering its own shadow content and a frame's content hits
+  // above its element. Coordinates translate by each frame's box.
+  const hitAt = (el: Element, x: number, y: number): Element | null => {
+    let px = x;
+    let py = y;
+    for (let doc: Document = el.ownerDocument; doc !== document;) {
+      const frame = frameElementOf(doc);
+      if (!frame) break;
+      const rect = frame.getBoundingClientRect();
+      px += rect.left;
+      py += rect.top;
+      doc = frame.ownerDocument;
+    }
+    let hit: Element | null = document.elementFromPoint(px, py);
+    for (let depth = 0; hit && depth < 16; depth++) {
+      if (hit.shadowRoot) {
+        const inner = hit.shadowRoot.elementFromPoint(px, py);
+        if (inner && inner !== hit) {
+          hit = inner;
+          continue;
+        }
+      }
+      const frameDoc = frameDocumentOf(hit);
+      if (frameDoc) {
+        const rect = hit.getBoundingClientRect();
+        const inner = frameDoc.elementFromPoint(px - rect.left, py - rect.top);
+        if (inner && inner !== hit) {
+          px -= rect.left;
+          py -= rect.top;
+          hit = inner;
+          continue;
+        }
+      }
+      break;
+    }
+    return hit;
+  };
+
   const covers = (
     el: Element,
   ): { names: string[]; tested: number; cover: Element | null } => {
@@ -1224,11 +1381,7 @@ export async function measureRules(
       { name: "bottom", x, y: y + dy },
       { name: "left", x: x - dx, y },
     ];
-    const doc = document.documentElement;
-    // A control in a shadow root is hit through its own root, so its
-    // host doesn't cover it.
-    const root = el.getRootNode();
-    const from = root instanceof ShadowRoot ? root : document;
+    const doc = el.ownerDocument.documentElement;
     const names: string[] = [];
     let tested = 0;
     let cover: Element | null = null;
@@ -1241,9 +1394,9 @@ export async function measureRules(
       )
         continue;
       tested++;
-      const hit = from.elementFromPoint(point.x, point.y);
+      const hit = hitAt(el, point.x, point.y);
       // A label that activates the control reaches it too.
-      if (hit && (el.contains(hit) || hit.closest("label")?.control === el))
+      if (hit && (containsUp(el, hit) || hit.closest("label")?.control === el))
         continue;
       names.push(point.name);
       cover ??= hit;
@@ -1266,7 +1419,7 @@ export async function measureRules(
       box.bottom <= doc.clientHeight
     )
       return;
-    for (let node = el.parentElement; node; node = node.parentElement)
+    for (let node: Element | null = up(el); node; node = up(node))
       if (!scrolls.has(node))
         scrolls.set(node, [node.scrollLeft, node.scrollTop]);
     el.scrollIntoView({
@@ -1323,9 +1476,9 @@ export async function measureRules(
   // 2.5.8 exempts it from the target size.
   const inSentence = (el: Element): boolean => {
     if (style(el).display !== "inline") return false;
-    let block = el.parentElement;
+    let block: Element | null = up(el);
     while (block && /^(inline|contents)$/.test(style(block).display))
-      block = block.parentElement;
+      block = up(block);
     const words = (node: Node | null): string =>
       (node?.textContent ?? "").replace(/\s+/g, " ").trim();
     return words(block).length > words(el).length;
@@ -1334,7 +1487,10 @@ export async function measureRules(
   const checkTarget = (): RuleResult => {
     const min = request.min ?? 24;
     const radius = min / 2;
-    const others = [...document.querySelectorAll(CONTROLS)].filter(usable);
+    const otherDocs = [...new Set(roots.map((root) => root.ownerDocument))];
+    const others = otherDocs
+      .flatMap((doc) => (doc.body ? all(doc.body) : []))
+      .filter((node) => node.matches(CONTROLS) && usable(node));
     const small = (box: Box): boolean =>
       box.right - box.left < min - tolerance ||
       box.bottom - box.top < min - tolerance;
@@ -1355,7 +1511,8 @@ export async function measureRules(
       // the circle of another undersized one.
       let met: { el: Element; gap: number } | null = null;
       for (const other of others) {
-        if (other === el || other.contains(el) || el.contains(other)) continue;
+        if (other === el || containsUp(other, el) || containsUp(el, other))
+          continue;
         const near = boxOf(other);
         const to = center(near);
         const gap = Math.hypot(
@@ -1384,16 +1541,15 @@ export async function measureRules(
   // and its inline children's, since a child block lays out its own.
   const blockLines = (el: Element): Box[] => {
     const rects: DOMRect[] = [];
-    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    for (const node of textsOf(el)) {
       if (!node.textContent?.trim()) continue;
-      let holder = node.parentElement;
+      let holder: Element | null = node.parentElement;
       while (
         holder &&
         holder !== el &&
         /^(inline|contents)$/.test(style(holder).display)
       )
-        holder = holder.parentElement;
+        holder = up(holder);
       if (holder !== el) continue;
       for (const rect of trimmedRects(node))
         if (rect.width && rect.height) rects.push(rect);
@@ -1523,8 +1679,10 @@ export async function measureRules(
     const problems: RuleProblem[] = [];
     let checked = 0;
     const round = (n: number): number => Math.round(n * 100) / 100;
-    for (const img of roots.flatMap((root) => all(root))) {
-      if (!(img instanceof HTMLImageElement) || skipped(img)) continue;
+    for (const node of roots.flatMap((root) => all(root))) {
+      if (node.tagName !== "IMG" || skipped(node)) continue;
+      // eslint-disable-next-line typescript/consistent-type-assertions -- an IMG element in its own realm (a frame)
+      const img = node as HTMLImageElement;
       // Only a decoded bitmap: a vector source is sharp at any size.
       if (!img.complete || img.naturalWidth === 0) continue;
       if (/\.svg(?:[?#]|$)|^data:image\/svg/i.test(img.currentSrc)) continue;
@@ -1619,10 +1777,8 @@ export async function measureRules(
     // What a reader sees of an item: its text and icons, its pictures,
     // or else its box.
     const drawnOf = (el: Element): Box => {
-      const pictures = [
-        ...(el.matches("img, video, canvas") ? [el] : []),
-        ...el.querySelectorAll("img, video, canvas"),
-      ]
+      const pictures = all(el)
+        .filter((node) => node.matches("img, video, canvas"))
         .filter((pic) => visible(pic))
         .map(boxOf);
       const own = ink(el);
@@ -1636,8 +1792,8 @@ export async function measureRules(
     const groups = roots.map((group) => {
       const items = (
         request.items
-          ? [...group.querySelectorAll(request.items)]
-          : [...group.children]
+          ? inside(group).filter((node) => node.matches(request.items ?? ""))
+          : composedChildren(group)
       )
         .filter((item) => !skipped(item))
         .map((item) => ({ el: item, ink: drawnOf(item) }));
@@ -1996,7 +2152,7 @@ export async function measureRules(
 
   // The first opaque color behind an element, else the canvas.
   const backdropOf = (el: Element): string => {
-    for (let node = el.parentElement; node; node = node.parentElement) {
+    for (let node: Element | null = up(el); node; node = up(node)) {
       const color = style(node).backgroundColor;
       if (alpha(color) >= 1) return color;
     }
@@ -2047,11 +2203,17 @@ export async function measureRules(
   };
 
   const marked = (id: number): Element | null =>
-    document.querySelector(`[data-plautus-mark="${id}"]`);
+    all(document.body).find(
+      (node) => node.getAttribute("data-plautus-mark") === String(id),
+    ) ?? null;
   // Keyed by place among all the parent's children, so a sibling a
   // state shows or hides doesn't shift the others' keys.
-  const siblingsOf = (el: Element): RuleBox[] =>
-    [...(el.parentElement?.children ?? [])]
+  const siblingsOf = (el: Element): RuleBox[] => {
+    const root = el.getRootNode();
+    const kids =
+      el.parentElement?.children ??
+      (root instanceof ShadowRoot ? root.children : []);
+    return [...kids]
       .map((other, at) => ({ other, at }))
       .filter(({ other }) => other !== el && !skipped(other))
       .map(({ other, at }) => ({
@@ -2059,6 +2221,7 @@ export async function measureRules(
         path: path(other),
         box: boxOf(other),
       }));
+  };
 
   // Numbers the elements a stepped rule holds, so later steps find them
   // again: for `states` the scope's elements and the controls in them;
@@ -2153,10 +2316,9 @@ export async function measureRules(
       }
       case "boxes": {
         // The nodes a layout snapshot holds, else every element.
-        const parity = roots.flatMap((root) => [
-          ...(root.matches("[data-parity]") ? [root] : []),
-          ...root.querySelectorAll("[data-parity]"),
-        ]);
+        const parity = roots.flatMap((root) =>
+          all(root).filter((node) => node.hasAttribute("data-parity")),
+        );
         const els = (
           parity.length > 0 ? parity : roots.flatMap((root) => all(root))
         ).filter((el) => !skipped(el));
@@ -2170,8 +2332,9 @@ export async function measureRules(
         return { ...empty, checked: boxes.length, boxes };
       }
       case "clear":
-        for (const el of document.querySelectorAll("[data-plautus-mark]"))
-          el.removeAttribute("data-plautus-mark");
+        for (const el of all(document.body))
+          if (el.hasAttribute("data-plautus-mark"))
+            el.removeAttribute("data-plautus-mark");
         if (
           (request.rule === "focus" || request.rule === "order") &&
           document.activeElement instanceof HTMLElement
