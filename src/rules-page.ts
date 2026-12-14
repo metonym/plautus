@@ -294,8 +294,28 @@ export async function measureRules(
     return framePrefix + steps.join(" > ");
   };
 
-  const style = (el: Element, pseudo?: string): CSSStyleDeclaration =>
-    getComputedStyle(el, pseudo);
+  // Computed styles memoize for this one measurement: elements
+  // are read many times per rule and do not change mid-evaluate,
+  // since mutations between steps land in later evaluates.
+  // perf[fits]: 255 ms median on the rules fixture (ostia time,
+  // 7 runs), within noise of the 268 ms before this memo and the
+  // native fast paths in `all` and `textsOf`; borders and ring
+  // are near 3 ms either way.
+  const styleCache = new WeakMap<Element, Map<string, CSSStyleDeclaration>>();
+  const style = (el: Element, pseudo?: string): CSSStyleDeclaration => {
+    const key = pseudo ?? "";
+    let byPseudo = styleCache.get(el);
+    if (!byPseudo) {
+      byPseudo = new Map();
+      styleCache.set(el, byPseudo);
+    }
+    let hit = byPseudo.get(key);
+    if (!hit) {
+      hit = getComputedStyle(el, pseudo);
+      byPseudo.set(key, hit);
+    }
+    return hit;
+  };
   const num = (value: string): number => Number.parseFloat(value);
   const side = (s: CSSStyleDeclaration, part: string): string =>
     s.getPropertyValue(part);
@@ -312,6 +332,9 @@ export async function measureRules(
   // children, open shadow trees, same-origin frames, never a
   // closed root or a cross-origin frame.
   const all = (root: Element): Element[] => {
+    const native = [root, ...root.querySelectorAll("*")];
+    if (!native.some((el) => el.shadowRoot || el.tagName === "IFRAME"))
+      return native;
     const out: Element[] = [];
     const walk = (el: Element): void => {
       out.push(el);
@@ -497,6 +520,18 @@ export async function measureRules(
   // Every text node under an element in composed order, shadow
   // text first so slotted words count where they render.
   const textsOf = (el: Element): Text[] => {
+    const native = [el, ...el.querySelectorAll("*")];
+    if (!native.some((node) => node.shadowRoot)) {
+      const walker = el.ownerDocument.createTreeWalker(
+        el,
+        NodeFilter.SHOW_TEXT,
+      );
+      const found: Text[] = [];
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        if (isTextNode(node)) found.push(node);
+      }
+      return found;
+    }
     const out: Text[] = [];
     const visit = (node: Element): void => {
       const visitLevel = (level: readonly Node[]): void => {
