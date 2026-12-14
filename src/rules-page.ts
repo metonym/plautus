@@ -681,12 +681,72 @@ export async function measureRules(
       }
       return atom ? fits(atom.getBoundingClientRect()) : true;
     };
+    const segments = textsOf(el).map((node) => ({
+      node,
+      text: node.textContent ?? "",
+      whole: atomFits(node),
+    }));
+    const total = segments.reduce(
+      (sum, segment) => sum + segment.text.length,
+      0,
+    );
+    if (total === 0) return { shown: "", hidden: "" };
+    // One line: per-character fits declines monotonically, so a
+    // binary search finds the cut in logarithmic probes. More
+    // lines keep the per-character walk below.
+    let lines = 0;
+    const first = segments[0];
+    const last = segments[segments.length - 1];
+    if (first && last) {
+      const joined = el.ownerDocument.createRange();
+      joined.setStart(first.node, 0);
+      joined.setEnd(last.node, last.text.length);
+      lines = joined.getClientRects().length;
+    }
+    if (lines === 1) {
+      let blocked = false;
+      const marked = segments.map((segment) => {
+        const entry = { ...segment, blocked: blocked || !segment.whole };
+        blocked = entry.blocked;
+        return entry;
+      });
+      const probe = el.ownerDocument.createRange();
+      const prefixShown = (index: number): boolean => {
+        let at = index;
+        for (const segment of marked) {
+          if (at < segment.text.length) {
+            if (segment.blocked) return false;
+            probe.setStart(segment.node, at);
+            probe.setEnd(segment.node, at + 1);
+            const rect = probe.getBoundingClientRect();
+            return fits(rect) || !rect.width;
+          }
+          at -= segment.text.length;
+        }
+        return true;
+      };
+      let lo = 0;
+      let hi = total;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (prefixShown(mid)) lo = mid + 1;
+        else hi = mid;
+      }
+      let shown = "";
+      let hidden = "";
+      let remaining = lo;
+      for (const segment of segments) {
+        const take = Math.max(0, Math.min(remaining, segment.text.length));
+        shown += segment.text.slice(0, take);
+        hidden += segment.text.slice(take);
+        remaining -= take;
+      }
+      return { shown, hidden };
+    }
     const range = el.ownerDocument.createRange();
     let before = "";
     let after = "";
-    for (const node of textsOf(el)) {
-      const text = node.textContent ?? "";
-      const whole = atomFits(node);
+    for (const { node, text, whole } of segments) {
       for (let i = 0; i < text.length; i++) {
         if (after) {
           after += text[i];
