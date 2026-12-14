@@ -39,6 +39,7 @@ const FLAGS = new Map<string, FlagSpec>([
   ["baseline", { type: "string", commands: CHECK }],
   ["update", { type: "boolean", commands: CHECK }],
   ["budget", { type: "string", commands: CHECK }],
+  ["preset", { type: "string", commands: CHECK }],
 ]);
 
 const SHORT = new Map([
@@ -67,6 +68,7 @@ export interface Args {
   baseline: string | undefined;
   updateBaseline: boolean;
   budget: number | undefined;
+  preset: string | undefined;
 }
 
 const isOneOf = <T extends string>(
@@ -261,6 +263,7 @@ export function parseArgs(argv: readonly string[]): Args {
     baseline,
     updateBaseline,
     budget,
+    preset: strings.get("preset"),
   };
 }
 
@@ -280,6 +283,7 @@ const EMPTY: Args = {
   baseline: undefined,
   updateBaseline: false,
   budget: undefined,
+  preset: undefined,
 };
 
 // The format named in `argv` even when the rest doesn't parse, so a

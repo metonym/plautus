@@ -64,7 +64,7 @@ export type {
 export { baselinePaths, defaultVariant } from "./baseline.ts";
 export type { WarmReport } from "./budget.ts";
 export { formatWarmReport, measureWarmRows } from "./budget.ts";
-export type { PlautusConfig, RuleConfig } from "./config.ts";
+export type { PlautusConfig, PresetConfig, RuleConfig } from "./config.ts";
 export type { DiffRgbaOptions, RgbaDiff } from "./diff-native.ts";
 export {
   compositeOver,

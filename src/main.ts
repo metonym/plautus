@@ -192,7 +192,7 @@ export async function main(
         import("./load-config.ts"),
         import("./check.ts"),
       ]);
-      const config = await loadConfig(args.config, cwd);
+      const config = await loadConfig(args.config, cwd, args.preset);
       outcome = await runCheck(args, config);
     }
   } catch (error) {

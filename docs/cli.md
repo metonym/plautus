@@ -79,6 +79,10 @@ Commit the baseline, as CI never writes one.
 counted after any baseline settles; `summary.budget` reports the limit,
 the count, and how far over it ran.
 
+`--preset <name>` applies a named set from the config's `presets`:
+its fields replace the base config's for that run,
+so one repo keeps several stances in one file.
+
 Exit 0 is clean, 1 is findings, and 2 is called wrong:
 a bad flag or config, no statius or browser, or a page that didn't open.
 Every error names what to run next.

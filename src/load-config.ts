@@ -14,6 +14,7 @@ const KEYS = [
   "browser",
   "baseline",
   "budget",
+  "presets",
   "rules",
   "sweeps",
 ];
@@ -46,6 +47,7 @@ const RULE_KEYS = [
   "tooltips",
   "tooltipTriggers",
   "hoverTimeoutMs",
+  "hoverBudgetMs",
 ];
 const BROWSERS = ["chromium", "webkit"] as const;
 
@@ -150,10 +152,11 @@ function parseRule(
   entry: unknown,
   i: number,
   problems: string[],
+  prefix = "",
 ): RuleConfig | undefined {
-  const where = `rules[${i}].`;
+  const where = `${prefix}rules[${i}].`;
   if (!isRecord(entry)) {
-    problems.push(`rules[${i}]: expected { rule, ...options }`);
+    problems.push(`${prefix}rules[${i}]: expected { rule, ...options }`);
     return undefined;
   }
   unknownKeys(where, entry, RULE_KEYS, problems);
@@ -186,16 +189,43 @@ function parseRule(
 export function parseConfig(
   raw: unknown,
   file: string | undefined,
+  preset?: string,
 ): ResolvedConfig {
   const problems: string[] = [];
-  const config = isRecord(raw) ? raw : {};
+  const parsed = isRecord(raw) ? raw : {};
   if (!isRecord(raw)) problems.push("expected an object as the default export");
-  unknownKeys("", config, KEYS, problems);
+  unknownKeys("", parsed, KEYS, problems);
 
-  const url = optionalString(config, "url", "", problems);
-  const baseUrl = optionalString(config, "baseUrl", "", problems);
-  const urls = stringList(config, "urls", "", problems);
-  const sweeps = stringList(config, "sweeps", "", problems);
+  let config: Record<string, unknown> = parsed;
+  let where = "";
+  if (preset !== undefined) {
+    where = `preset "${preset}".`;
+    const presets = parsed.presets;
+    const chosen =
+      isRecord(presets) && Object.hasOwn(presets, preset)
+        ? presets[preset]
+        : undefined;
+    if (!isRecord(chosen)) {
+      const available = isRecord(presets) ? Object.keys(presets).sort() : [];
+      problems.push(
+        `preset "${preset}" not found${available.length > 0 ? ` (available: ${available.join(", ")})` : ""}`,
+      );
+    } else {
+      unknownKeys(
+        where,
+        chosen,
+        KEYS.filter((key) => key !== "presets"),
+        problems,
+      );
+      const { presets: _ignored, ...base } = parsed;
+      config = { ...base, ...chosen };
+    }
+  }
+
+  const url = optionalString(config, "url", where, problems);
+  const baseUrl = optionalString(config, "baseUrl", where, problems);
+  const urls = stringList(config, "urls", where, problems);
+  const sweeps = stringList(config, "sweeps", where, problems);
 
   let browser: ResolvedConfig["browser"];
   if (config.browser !== undefined) {
@@ -203,7 +233,7 @@ export function parseConfig(
       browser = config.browser;
     } else {
       problems.push(
-        `browser: expected ${BROWSERS.join(" or ")}, not ${JSON.stringify(config.browser)}`,
+        `${where}browser: expected ${BROWSERS.join(" or ")}, not ${JSON.stringify(config.browser)}`,
       );
     }
   }
@@ -217,7 +247,7 @@ export function parseConfig(
       baseline = config.baseline;
     } else {
       problems.push(
-        `baseline: expected one path segment of letters, digits, ".", "_" or "-", not ${JSON.stringify(config.baseline)}`,
+        `${where}baseline: expected one path segment of letters, digits, ".", "_" or "-", not ${JSON.stringify(config.baseline)}`,
       );
     }
   }
@@ -232,7 +262,7 @@ export function parseConfig(
       budget = config.budget;
     } else {
       problems.push(
-        `budget: expected a non-negative integer, not ${JSON.stringify(config.budget)}`,
+        `${where}budget: expected a non-negative integer, not ${JSON.stringify(config.budget)}`,
       );
     }
   }
@@ -241,10 +271,11 @@ export function parseConfig(
   if (config.rules !== undefined) {
     if (Array.isArray(config.rules)) {
       for (const [i, entry] of config.rules.entries()) {
-        const parsed = parseRule(entry, i, problems);
+        const parsed = parseRule(entry, i, problems, where);
         if (parsed !== undefined) rules.push(parsed);
       }
-    } else problems.push("rules: expected a list of { rule, ...options }");
+    } else
+      problems.push(`${where}rules: expected a list of { rule, ...options }`);
   }
 
   if (problems.length > 0) {
@@ -271,10 +302,11 @@ export function parseConfig(
 export async function loadConfig(
   explicit: string | undefined,
   cwd: string,
+  preset?: string,
 ): Promise<ResolvedConfig> {
   const path =
     explicit === undefined ? findConfig(cwd) : resolve(cwd, explicit);
-  if (path === undefined) return parseConfig({}, undefined);
+  if (path === undefined) return parseConfig({}, undefined, preset);
   const shown = relative(cwd, path) || path;
   if (!existsSync(path)) {
     throw new PlautusError(
@@ -297,5 +329,5 @@ export async function loadConfig(
       { cause: error },
     );
   }
-  return parseConfig(raw, shown);
+  return parseConfig(raw, shown, preset);
 }

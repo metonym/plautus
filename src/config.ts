@@ -12,6 +12,26 @@ export interface RuleConfig extends RuleOptions {
   readonly selector?: string;
 }
 
+/** One named set of config fields a preset applies over the base. */
+export interface PresetConfig {
+  /** One page, when `urls` is more than one needs. */
+  readonly url?: string;
+  /** The pages to check, each resolved against `baseUrl`. */
+  readonly urls?: readonly string[];
+  /** Where relative URLs resolve, as `http://localhost:5173`. */
+  readonly baseUrl?: string;
+  /** The browser to launch. Default `chromium`. */
+  readonly browser?: "chromium" | "webkit";
+  /** Baseline name `check` holds findings to. Default none. */
+  readonly baseline?: string;
+  /** Findings `check` tolerates before it fails. Default 0. */
+  readonly budget?: number;
+  /** The rules to run, replacing the page-wide defaults. */
+  readonly rules?: readonly RuleConfig[];
+  /** Sweep tokens to also check each page under. */
+  readonly sweeps?: readonly string[];
+}
+
 /** The config file's shape, as a user writes it. */
 export interface PlautusConfig {
   /** One page, when `urls` is more than one needs. */
@@ -34,7 +54,9 @@ export interface PlautusConfig {
   /**
    * Sweep tokens to also check each page under, one variant per
    * token: a width in px, `pseudo`, `zoom`, `spacing`, `forced`,
-   * `dark`, `light`, `rtl` or `ltr`.
+   * `dark`, `light`, `rtl`, `ltr` or `calm`.
    */
   readonly sweeps?: readonly string[];
+  /** Named field sets `--preset` applies over the fields above. */
+  readonly presets?: Readonly<Record<string, PresetConfig>>;
 }
