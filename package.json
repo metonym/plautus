@@ -32,6 +32,9 @@
     },
     "./package.json": "./package.json"
   },
+  "bin": {
+    "plautus": "src/cli.ts"
+  },
   "peerDependencies": {
     "statius": "^0.8.0 || ^0.9.0"
   },

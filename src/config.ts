@@ -1,0 +1,36 @@
+import type { RuleName, RuleOptions } from "./rules.ts";
+
+// What `plautus check` reads from `plautus.config.ts`: the pages to
+// check, the browser, and the rules beyond the page-wide defaults.
+// A flag overrides the matching field; a bad key fails before work.
+
+/** One rule a config entry runs, on the page or on a selector. */
+export interface RuleConfig extends RuleOptions {
+  /** The rule's short name, as `why` takes: `aligned`, `tokens`. */
+  readonly rule: RuleName;
+  /** What to check, one group per match. Default the page. */
+  readonly selector?: string;
+}
+
+/** The config file's shape, as a user writes it. */
+export interface PlautusConfig {
+  /** One page, when `urls` is more than one needs. */
+  readonly url?: string;
+  /** The pages to check, each resolved against `baseUrl`. */
+  readonly urls?: readonly string[];
+  /** Where relative URLs resolve, as `http://localhost:5173`. */
+  readonly baseUrl?: string;
+  /** The browser to launch. Default `chromium`. */
+  readonly browser?: "chromium" | "webkit";
+  /**
+   * The rules to run, replacing the page-wide defaults. A rule a
+   * `--rule` flag names joins them on the page when it isn't there.
+   */
+  readonly rules?: readonly RuleConfig[];
+  /**
+   * Sweep tokens to also check each page under, one variant per
+   * token: a width in px, `pseudo`, `zoom`, `spacing`, `forced`,
+   * `dark`, `light`, `rtl` or `ltr`.
+   */
+  readonly sweeps?: readonly string[];
+}
