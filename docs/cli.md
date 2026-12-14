@@ -75,6 +75,10 @@ a new one fails by name, and one that stopped occurring fails
 until `--update` accepts the current set.
 Commit the baseline, as CI never writes one.
 
+`--budget <n>` tolerates up to n findings before failing,
+counted after any baseline settles; `summary.budget` reports the limit,
+the count, and how far over it ran.
+
 Exit 0 is clean, 1 is findings, and 2 is called wrong:
 a bad flag or config, no statius or browser, or a page that didn't open.
 Every error names what to run next.

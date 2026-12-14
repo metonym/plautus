@@ -13,6 +13,7 @@ const KEYS = [
   "baseUrl",
   "browser",
   "baseline",
+  "budget",
   "rules",
   "sweeps",
 ];
@@ -221,6 +222,21 @@ export function parseConfig(
     }
   }
 
+  let budget: ResolvedConfig["budget"];
+  if (config.budget !== undefined) {
+    if (
+      typeof config.budget === "number" &&
+      Number.isInteger(config.budget) &&
+      config.budget >= 0
+    ) {
+      budget = config.budget;
+    } else {
+      problems.push(
+        `budget: expected a non-negative integer, not ${JSON.stringify(config.budget)}`,
+      );
+    }
+  }
+
   const rules: RuleConfig[] = [];
   if (config.rules !== undefined) {
     if (Array.isArray(config.rules)) {
@@ -245,6 +261,7 @@ export function parseConfig(
     ...(baseUrl === undefined ? {} : { baseUrl }),
     ...(browser === undefined ? {} : { browser }),
     ...(baseline === undefined ? {} : { baseline }),
+    ...(budget === undefined ? {} : { budget }),
     ...(config.rules === undefined ? {} : { rules }),
     ...(sweeps === undefined ? {} : { sweeps }),
   };

@@ -285,13 +285,18 @@ function humanText(
   browserName: string,
   elapsedS: string,
   baseline?: BaselineOutcome,
+  budget?: BudgetOutcome,
 ): string {
   const pageWord = urls.length === 1 ? "page" : "pages";
+  const held =
+    baseline !== undefined &&
+    baseline.ok &&
+    (budget === undefined || budget.over === 0);
   const detail = `${urls.length} ${pageWord}${SEPARATOR}${entries.length} rules${SEPARATOR}checked in ${elapsedS}`;
   const verdict =
     baseline?.status === "missing"
       ? `${paint.bad("✗")} no baseline for ${baseline.name} in CI`
-      : baseline !== undefined && baseline.ok && findings.length > 0
+      : held && findings.length > 0
         ? closingLine(
             paint,
             "Held",
@@ -320,13 +325,19 @@ function humanText(
       }
       lines.push(`    ${finding.path}: ${finding.message}`);
     }
-    if (baseline === undefined || !baseline.ok)
+    if (!held)
       lines.push(
         "",
         failLine(paint, `${findings.length} findings`, "fix and rerun"),
       );
   }
   if (baseline !== undefined) lines.push(`  ${paint.dim(baseline.note)}`);
+  if (budget !== undefined)
+    lines.push(
+      `  ${paint.dim(
+        `budget: ${budget.findings} of ${budget.limit} findings${budget.over > 0 ? `, over by ${budget.over}` : ""}`,
+      )}`,
+    );
   return lines.join("\n");
 }
 
@@ -469,6 +480,12 @@ interface BaselineEntry {
   readonly kind: string;
   readonly path: string;
   readonly message: string;
+}
+
+interface BudgetOutcome {
+  readonly limit: number;
+  readonly findings: number;
+  readonly over: number;
 }
 
 interface BaselineOutcome {
@@ -659,6 +676,16 @@ export async function runCheck(
         );
   if (settled !== undefined) findings = settled.findings;
 
+  const budgetLimit = args.budget ?? config.budget;
+  const budget: BudgetOutcome | undefined =
+    budgetLimit === undefined
+      ? undefined
+      : {
+          limit: budgetLimit,
+          findings: findings.length,
+          over: Math.max(0, findings.length - budgetLimit),
+        };
+
   const byRule: Record<string, number> = {};
   const byKind: Record<string, number> = {};
   for (const finding of findings) {
@@ -666,7 +693,11 @@ export async function runCheck(
     byKind[finding.kind] = (byKind[finding.kind] ?? 0) + 1;
   }
   const elapsedS = `${((performance.now() - started) / 1000).toPrecision(3)} s`;
-  const ok = settled === undefined ? findings.length === 0 : settled.ok;
+  const ok =
+    (settled === undefined || settled.ok) &&
+    (budget === undefined
+      ? settled !== undefined || findings.length === 0
+      : budget.over === 0);
   return {
     exitCode: ok ? 0 : 1,
     json: {
@@ -693,6 +724,7 @@ export async function runCheck(
                 gone: settled.gone,
               },
             }),
+        ...(budget === undefined ? {} : { budget }),
       },
       findings,
     },
@@ -706,6 +738,7 @@ export async function runCheck(
             browserName,
             elapsedS,
             settled,
+            budget,
           )
         : agentText(findings),
   };

@@ -36,6 +36,7 @@ const CHECK_FLAGS = (p: Paint) =>
       "accept findings into the baseline",
       "needs --baseline",
     ),
+    flag(p, "--budget <n>", "fail only past n findings", "default 0"),
   ].join("\n");
 
 const example = (p: Paint, intent: string, command: string) =>

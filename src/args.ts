@@ -38,6 +38,7 @@ const FLAGS = new Map<string, FlagSpec>([
   ["no-daemon", { type: "boolean", commands: CHECK }],
   ["baseline", { type: "string", commands: CHECK }],
   ["update", { type: "boolean", commands: CHECK }],
+  ["budget", { type: "string", commands: CHECK }],
 ]);
 
 const SHORT = new Map([
@@ -65,6 +66,7 @@ export interface Args {
   daemon: boolean;
   baseline: string | undefined;
   updateBaseline: boolean;
+  budget: number | undefined;
 }
 
 const isOneOf = <T extends string>(
@@ -220,6 +222,15 @@ export function parseArgs(argv: readonly string[]): Args {
     );
     baseline = undefined;
   }
+  let budget: number | undefined;
+  const budgetText = strings.get("budget");
+  if (budgetText !== undefined) {
+    if (/^\d+$/.test(budgetText)) budget = Number(budgetText);
+    else
+      problems.push(
+        `--budget takes a non-negative integer, not ${JSON.stringify(budgetText)}`,
+      );
+  }
   const updateBaseline = booleans.get("update") === true;
   if (updateBaseline && baseline === undefined)
     problems.push("--update needs --baseline <name>");
@@ -249,6 +260,7 @@ export function parseArgs(argv: readonly string[]): Args {
     daemon: booleans.get("no-daemon") !== true,
     baseline,
     updateBaseline,
+    budget,
   };
 }
 
@@ -267,6 +279,7 @@ const EMPTY: Args = {
   daemon: true,
   baseline: undefined,
   updateBaseline: false,
+  budget: undefined,
 };
 
 // The format named in `argv` even when the rest doesn't parse, so a
