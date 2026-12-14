@@ -88,6 +88,26 @@ test("design rules", async ({ page }) => {
 }
 ```
 
+Without a test file, the CLI runs the page-wide rules on a page in a
+real browser and reports every finding at once:
+
+```sh
+bunx plautus check http://localhost:5173
+bunx plautus check http://localhost:5173 --json --sweep 320
+bunx plautus why pitch
+```
+
+Install plautus and statius first, as above:
+`bunx` runs the local plautus when one is installed,
+and `check` loads statius from beside it.
+Without a local install, `bunx` downloads an isolated copy instead;
+`--help` and `why` work there, and `check` exits 2 naming the install.
+
+Exit 0 is clean, 1 is findings, and 2 is called wrong.
+`plautus.config.ts` holds the pages, tokens, and scoped rules;
+see
+[the CLI docs](https://github.com/metonym/plautus/blob/master/docs/cli.md).
+
 The first run writes each baseline under `tests/__plautus__/`,
 prints a line for each, and passes: commit them.
 The run exits 1 when a check fails.
@@ -117,6 +137,12 @@ Diff sheets and received files go to `.plautus/`; ignore it.
 
 The pages ship in the package, under `node_modules/plautus/docs/`.
 
+- [Philosophy](https://github.com/metonym/plautus/blob/master/docs/philosophy.md):
+  why rules enforce what skills only advise, and where the boundary is
+- [Enforcing design](https://github.com/metonym/plautus/blob/master/docs/enforcing.md):
+  the adoption ladder, CI gates, and an agent instructions template
+- [CLI](https://github.com/metonym/plautus/blob/master/docs/cli.md):
+  `plautus check` and `why`, config, formats, exit codes
 - [Design rules](https://github.com/metonym/plautus/blob/master/docs/rules.md):
   alignment, proximity, rhythm, legibility, reflow, operability,
   stability and fidelity, by principle, and sweeps across widths,

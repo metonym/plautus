@@ -1,0 +1,262 @@
+import { PlautusError } from "./errors.ts";
+import type { Format } from "./format.ts";
+import { didYouMean } from "./suggest.ts";
+
+// The values a flag takes live here, with the parser, so a start that
+// only parses, as --help and --version, loads no browser code.
+export const FORMATS: readonly Format[] = ["human", "agent", "json"];
+
+const COMMANDS = ["check", "why"] as const;
+
+export type Command = (typeof COMMANDS)[number];
+
+const BROWSERS = ["chromium", "webkit"] as const;
+type BrowserName = (typeof BROWSERS)[number];
+
+const ALL: readonly Command[] = COMMANDS;
+const CHECK: readonly Command[] = ["check"];
+
+interface FlagSpec {
+  readonly type: "boolean" | "string" | "multi";
+  readonly commands: readonly Command[];
+}
+
+const FLAGS = new Map<string, FlagSpec>([
+  ["help", { type: "boolean", commands: ALL }],
+  ["version", { type: "boolean", commands: ALL }],
+  ["json", { type: "boolean", commands: ALL }],
+  ["format", { type: "string", commands: ALL }],
+  ["config", { type: "string", commands: ALL }],
+  ["color", { type: "boolean", commands: ALL }],
+  ["no-color", { type: "boolean", commands: ALL }],
+  ["browser", { type: "string", commands: CHECK }],
+  ["rule", { type: "multi", commands: CHECK }],
+  ["sweep", { type: "multi", commands: CHECK }],
+  ["axe", { type: "boolean", commands: CHECK }],
+]);
+
+const SHORT = new Map([
+  ["-h", "help"],
+  ["-v", "version"],
+]);
+
+const FLAG_NAMES = [...FLAGS.keys()].map((name) => `--${name}`);
+
+export interface Args {
+  command: Command | undefined;
+  help: boolean;
+  version: boolean;
+  // Undefined when no flag names one, so the agent default can apply.
+  format: Format | undefined;
+  config: string | undefined;
+  // Undefined unless a flag forces color on or off.
+  color: boolean | undefined;
+  positionals: string[];
+  browser: BrowserName | undefined;
+  // Repeatable flags, in the order given.
+  rules: string[];
+  sweeps: string[];
+  axe: boolean;
+}
+
+const isOneOf = <T extends string>(
+  options: readonly T[],
+  value: string,
+): value is T => options.some((option) => option === value);
+
+// The command named in `argv`, if any, for an error raised before the
+// rest parses, so it can say which command it's about.
+export function commandIn(argv: readonly string[]): Command | undefined {
+  for (const arg of argv) {
+    if (isOneOf(COMMANDS, arg)) return arg;
+  }
+  return undefined;
+}
+
+function usage(command: Command | undefined, message: string): PlautusError {
+  const where = command === undefined ? "plautus" : `plautus ${command}`;
+  return new PlautusError(
+    "PL_USAGE",
+    `${where}: ${message}; see ${where} --help`,
+  );
+}
+
+function parseBoolean(
+  command: Command | undefined,
+  flag: string,
+  value: string,
+): boolean {
+  if (value === "true" || value === "1") return true;
+  if (value === "false" || value === "0") return false;
+  throw usage(
+    command,
+    `--${flag} takes true or false, not ${JSON.stringify(value)}`,
+  );
+}
+
+// Flags in any position, as `--flag value` or `--flag=value`. `-h` and
+// `--help` win over every other problem, so help is never out of reach.
+export function parseArgs(argv: readonly string[]): Args {
+  const command = commandIn(argv);
+  const strings = new Map<string, string>();
+  const multis = new Map<string, string[]>();
+  const booleans = new Map<string, boolean>();
+  const positionals: string[] = [];
+  const problems: string[] = [];
+  let seenCommand = false;
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i] ?? "";
+    const short = SHORT.get(arg);
+    if (short !== undefined) {
+      booleans.set(short, true);
+      continue;
+    }
+    if (!arg.startsWith("-") || arg === "-") {
+      if (!seenCommand && arg === command) seenCommand = true;
+      else positionals.push(arg);
+      continue;
+    }
+    const eq = arg.indexOf("=");
+    const name = (eq === -1 ? arg : arg.slice(0, eq)).replace(/^--?/, "");
+    const spec = arg.startsWith("--") ? FLAGS.get(name) : undefined;
+    if (spec === undefined) {
+      const shown = eq === -1 ? arg : arg.slice(0, eq);
+      problems.push(`unknown option ${shown}${didYouMean(shown, FLAG_NAMES)}`);
+      continue;
+    }
+    if (spec.type === "boolean") {
+      booleans.set(
+        name,
+        eq === -1 ? true : parseBoolean(command, name, arg.slice(eq + 1)),
+      );
+      continue;
+    }
+    const value = eq === -1 ? argv[++i] : arg.slice(eq + 1);
+    if (
+      value === undefined ||
+      value === "" ||
+      (eq === -1 && value.startsWith("--"))
+    ) {
+      problems.push(`--${name} needs a value`);
+      continue;
+    }
+    if (spec.type === "multi") {
+      const list = multis.get(name) ?? [];
+      list.push(value);
+      multis.set(name, list);
+    } else strings.set(name, value);
+  }
+
+  const help = booleans.get("help") === true;
+  const version = booleans.get("version") === true;
+  if (help || version) return { ...EMPTY, command, help, version };
+  if (problems.length > 0) throw usage(command, problems.join("; "));
+
+  const first = positionals[0];
+  if (command === undefined) {
+    if (first !== undefined) {
+      throw usage(
+        undefined,
+        `unknown command ${JSON.stringify(first)}${didYouMean(first, COMMANDS)}`,
+      );
+    }
+    throw usage(undefined, `name a command: ${COMMANDS.join(", ")}`);
+  }
+  for (const name of [
+    ...strings.keys(),
+    ...multis.keys(),
+    ...booleans.keys(),
+  ]) {
+    const spec = FLAGS.get(name);
+    if (spec && !spec.commands.includes(command)) {
+      problems.push(
+        `--${name} doesn't apply to ${command}; it's for ${spec.commands.join(", ")}`,
+      );
+      strings.delete(name);
+      multis.delete(name);
+      booleans.delete(name);
+    }
+  }
+
+  let format: Format | undefined;
+  const formatName = strings.get("format");
+  if (formatName !== undefined) {
+    if (isOneOf(FORMATS, formatName)) format = formatName;
+    else
+      problems.push(
+        `--format takes ${FORMATS.join(", ")}, not ${JSON.stringify(formatName)}${didYouMean(formatName, FORMATS)}`,
+      );
+  }
+  const json = booleans.get("json");
+  if (json === true) {
+    if (format !== undefined && format !== "json") {
+      problems.push(`--json and --format ${format} disagree: pass one`);
+    }
+    format = "json";
+  }
+
+  let browser: BrowserName | undefined;
+  const browserName = strings.get("browser");
+  if (browserName !== undefined) {
+    if (isOneOf(BROWSERS, browserName)) browser = browserName;
+    else
+      problems.push(
+        `--browser takes ${BROWSERS.join(" or ")}, not ${JSON.stringify(browserName)}${didYouMean(browserName, BROWSERS)}`,
+      );
+  }
+
+  if (booleans.get("color") === true && booleans.get("no-color") === true) {
+    problems.push("--color and --no-color disagree: pass one");
+  }
+  if (problems.length > 0) throw usage(command, problems.join("; "));
+
+  return {
+    color:
+      booleans.get("color") === true
+        ? true
+        : booleans.get("no-color") === true
+          ? false
+          : undefined,
+    command,
+    help,
+    version,
+    format,
+    config: strings.get("config"),
+    positionals,
+    browser,
+    rules: multis.get("rule") ?? [],
+    sweeps: multis.get("sweep") ?? [],
+    axe: booleans.get("axe") === true,
+  };
+}
+
+const EMPTY: Args = {
+  command: undefined,
+  help: false,
+  version: false,
+  format: undefined,
+  config: undefined,
+  color: undefined,
+  positionals: [],
+  browser: undefined,
+  rules: [],
+  sweeps: [],
+  axe: false,
+};
+
+// The format named in `argv` even when the rest doesn't parse, so a
+// usage error under `--json` is JSON too.
+export function formatIn(argv: readonly string[]): Format | undefined {
+  for (const [i, arg] of argv.entries()) {
+    if (arg === "--json" || arg === "--json=true" || arg === "--json=1")
+      return "json";
+    const value =
+      arg === "--format"
+        ? argv[i + 1]
+        : arg.startsWith("--format=")
+          ? arg.slice(9)
+          : undefined;
+    if (value !== undefined && isOneOf(FORMATS, value)) return value;
+  }
+  return undefined;
+}

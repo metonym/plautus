@@ -10,8 +10,6 @@
 
 import { createHash } from "node:crypto";
 
-import type { ExpectMatcherState, MatcherReturnType } from "statius";
-
 import {
   ACCEPT,
   baselineFailure,
@@ -22,6 +20,7 @@ import {
   shownPath,
   writeFileAtomic,
 } from "./baseline.ts";
+import type { ExpectMatcherState, MatcherReturnType } from "./matcher.ts";
 import {
   cssColor,
   cssLength,

@@ -8,14 +8,13 @@
 
 import { basename, dirname } from "node:path";
 
-import type { ExpectMatcherState, MatcherReturnType } from "statius";
-
 import { artifactPath, shownPath, writeFileAtomic } from "./baseline.ts";
 import {
   compareImages,
   type ImageDiffReport,
   type ImageMatchOptions,
 } from "./image.ts";
+import type { ExpectMatcherState, MatcherReturnType } from "./matcher.ts";
 import { type Failure, failureMessage, percent } from "./message.ts";
 import {
   NATIVE_SCALE,

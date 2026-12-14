@@ -6,8 +6,7 @@
 // sampleInteractions drives real keyboard and mouse input instead,
 // and reads the browser's Event Timing and Long Animation Frames.
 
-import type { ExpectMatcherState, MatcherReturnType } from "statius";
-
+import type { ExpectMatcherState, MatcherReturnType } from "./matcher.ts";
 import {
   count,
   type Failure,

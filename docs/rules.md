@@ -457,6 +457,19 @@ an SVG is sharp at any size.
 await rulesExpect(page).toHaveSharpImages();
 ```
 
+## Shadow trees and frames
+
+Rules measure the composed tree: open shadow roots
+and same-origin frames are walked like light DOM.
+A finding inside a shadow tree names its host step with a `::shadow`
+suffix, and one inside a frame prefixes the frame element's path with
+` >> `, so `kind` and `path` stay stable and say
+where the element lives.
+A closed shadow root and a cross-origin frame can't be read from the
+page, and their content is skipped rather than guessed at.
+Stepped rules (`focus`, `order`, `states`) drive the top document
+and its shadow trees; frame content is measured by the resting rules.
+
 ## Hidden on purpose
 
 No rule checks content hidden on purpose:

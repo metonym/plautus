@@ -6,9 +6,8 @@
 // is one evaluate; cut-off text is then hovered, since a title set on
 // hover or a tooltip in a portal only shows the full text then.
 
-import type { ExpectMatcherState, MatcherReturnType } from "statius";
-
 import { contrastRatio } from "./a11y.ts";
+import type { ExpectMatcherState, MatcherReturnType } from "./matcher.ts";
 import { count, cssColor, type Failure, failureMessage } from "./message.ts";
 import {
   type Box,

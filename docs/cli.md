@@ -1,0 +1,109 @@
+# CLI
+
+`plautus check` runs the design rules on pages in a real browser
+and reports every finding at once, with no test file to write.
+`plautus why <rule>` prints one rule's principle, source, and cost.
+
+```sh
+bun add -d plautus statius
+bunx statius install chromium
+bunx plautus check http://localhost:5173
+bunx plautus why pitch
+```
+
+Install first, as above.
+`bunx` runs the local plautus when one is installed,
+and `check` loads statius from beside plautus itself.
+Without a local install, `bunx` downloads an isolated copy whose cache
+holds no statius: `--help` and `why` work there,
+and `check` exits 2 naming the install instead of failing obscurely.
+
+## Config
+
+`plautus.config.ts` (or `.json`) is found walking up from the working
+directory, stopping at the first `package.json`;
+a `--config` path names one outright.
+An unknown key exits 2 naming the file and every bad key at once.
+Flags override the matching field.
+
+```ts
+export default {
+  baseUrl: "http://localhost:5173",
+  urls: ["/", "/checkout"],
+  browser: "webkit",
+  rules: [
+    { rule: "aligned", selector: "form label", edge: "inline-start" },
+    {
+      rule: "tokens",
+      colors: ["#161616", "#ffffff", "#0f62fe"],
+      fontSizes: [12, 14, 16],
+    },
+  ],
+  sweeps: ["320", "pseudo", "dark"],
+};
+```
+
+`url` names one page instead of `urls`.
+A rule entry takes the options its matcher takes,
+plus the `selector` to check instead of the page.
+A `--rule` flag adds a page-wide rule to the config's,
+and `--sweep` replaces the config's sweeps.
+
+## Check
+
+Each page loads and settles, then the rules run:
+by default the page-wide set
+(`overflow`, `borders`, `fits`, `ring`, `occluded`, `target`,
+`readable`, `scroll`, `images`), or the config's rules
+when it names some.
+A sweep token also checks each page under that variant,
+after the base variant: a width in px,
+`pseudo` (longer accented text, as a translation runs),
+`zoom` (200% text), `spacing` (WCAG 1.4.12 text spacing),
+`forced` (forced colors), `dark` or `light`, and `rtl` or `ltr`.
+`--axe` also runs an axe-core sweep; it needs `bun add -d axe-core`.
+
+Exit 0 is clean, 1 is findings, and 2 is called wrong:
+a bad flag or config, no statius or browser, or a page that didn't open.
+Every error names what to run next.
+
+## Output
+
+`--format human` (the default in a terminal) prints a verdict first,
+then findings grouped by rule with the principle each breaks.
+`--format agent` is the default for a coding agent
+and prints one tab-separated line per finding: rule, kind, path,
+message, url, variant.
+`--json` prints one object: data on stdout, logs on stderr.
+
+```json
+{
+  "schemaVersion": 1,
+  "ok": false,
+  "command": "check",
+  "summary": { "pages": 1, "findings": 1, "rules": 9, "byRule": { "overflow": 1 } },
+  "findings": [
+    {
+      "rule": "overflow",
+      "kind": "scrolls sideways",
+      "path": "body > div.banner",
+      "message": "page scrolls sideways by 720px",
+      "principle": { "name": "Reflow", "principle": "WCAG 1.4.10" },
+      "url": "http://localhost:5173/",
+      "variant": "320"
+    }
+  ]
+}
+```
+
+`kind` and `path` stay the same across runs and machines,
+so an agent fixes by them and reruns.
+`PLAUTUS_FORMAT` picks the format when no flag does.
+Errors under `--json` are JSON too: `error.kind` says what to do
+(fix the command, the config, or the browser),
+and `error.code` is stable across releases.
+
+## Related
+
+- [Design rules](rules.md)
+- [Accessibility checks](a11y.md)

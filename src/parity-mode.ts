@@ -1,9 +1,42 @@
 // Parity host page: the mode a parity file runs on. A thin
 // wrapper over `hostMode` with the parity fixture mapper;
 // it loads `hostMode` lazily so importing the package
-// needs no browser.
+// needs no browser. The host and mode shapes are declared
+// here, as statius declares them, so this package needs no
+// statius types; the type tests hold them against statius's own.
 
-import type { HostFixture, HostOptions, Mode } from "statius";
+/** A fixture a `goto` URL names. */
+export interface HostFixture {
+  readonly name: string;
+  /** Its query string, `?a=1`, or "". */
+  readonly search?: string;
+}
+
+export interface HostOptions {
+  /** The host page's path under the base URL, as `/host.html`. */
+  readonly page: string;
+  /** The fixture `goto(url)` mounts, or null to load `url` as a page. */
+  fixture(url: string): HostFixture | null;
+}
+
+/**
+ * The shape `createTest` consumes from a mode. The page and
+ * context `setup` returns are statius's own at run time; they
+ * read `never` here so this shape assigns to statius's `Mode`
+ * without naming its `Page` class, and the type test proves it.
+ */
+export interface Mode {
+  setup(
+    use: unknown,
+    session: unknown,
+  ): Promise<{
+    readonly page: never;
+    readonly context: never;
+  }>;
+  teardown(page: unknown): Promise<void>;
+  /** Closes what the mode kept for the file, before its browser goes. */
+  dispose(): Promise<void>;
+}
 
 export interface ParityOptions {
   readonly page?: string;
@@ -30,7 +63,8 @@ export function parityMode(options: ParityOptions = {}): Mode {
   return {
     async setup(use, session) {
       const { hostMode } = await import("statius");
-      inner = hostMode(hostOptions);
+      // eslint-disable-next-line typescript/consistent-type-assertions -- statius's Mode is this shape with its Page types; the type test holds the match
+      inner = hostMode(hostOptions) as unknown as Mode;
       return inner.setup(use, session);
     },
     async teardown(page) {

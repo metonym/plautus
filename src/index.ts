@@ -64,6 +64,7 @@ export type {
 export { baselinePaths, defaultVariant } from "./baseline.ts";
 export type { WarmReport } from "./budget.ts";
 export { formatWarmReport, measureWarmRows } from "./budget.ts";
+export type { PlautusConfig, RuleConfig } from "./config.ts";
 export type { DiffRgbaOptions, RgbaDiff } from "./diff-native.ts";
 export {
   compositeOver,
@@ -74,6 +75,8 @@ export {
   ensureNativeDiff,
   nativeDiffSourcePath,
 } from "./diff-native.ts";
+export type { PlautusErrorCode, PlautusErrorKind } from "./errors.ts";
+export { PlautusError } from "./errors.ts";
 export type {
   FreezeFont,
   FreezeOptions,

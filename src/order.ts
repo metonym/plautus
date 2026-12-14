@@ -8,8 +8,7 @@
 // earlier response that overwrites a later one's render fails
 // too: the race fast typing really loses.
 
-import type { ExpectMatcherState, MatcherReturnType } from "statius";
-
+import type { ExpectMatcherState, MatcherReturnType } from "./matcher.ts";
 import {
   count,
   type Failure,
