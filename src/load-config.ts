@@ -389,7 +389,7 @@ function unknownKeys(
   for (const key of Object.keys(value)) {
     if (!known.includes(key)) {
       problems.push(
-        `${where}unknown key "${key}"${didYouMean(key, known, (k) => `"${k}"`)}`,
+        `${where === "" ? "" : `${where.slice(0, -1)}: `}unknown key "${key}"${didYouMean(key, known, (k) => `"${k}"`)}`,
       );
     }
   }
@@ -487,6 +487,15 @@ function parseRule(
     else options[key] = value;
   }
   if (ruleName === undefined || !isRuleName(ruleName)) return undefined;
+  const tokensFile = options["tokensFile"];
+  if (tokensFile !== undefined && typeof tokensFile !== "string")
+    problems.push(`${where}tokensFile: expected a path to a token file`);
+  const max = options["max"];
+  if (
+    max !== undefined &&
+    !(typeof max === "number" && Number.isInteger(max) && max > 0)
+  )
+    problems.push(`${where}max: expected a whole number above 0`);
   const ratio = options["ratio"];
   if (ratio !== undefined && !(typeof ratio === "number" && ratio > 0))
     problems.push(`${where}ratio: expected a number above 0`);
@@ -517,37 +526,67 @@ export function parseConfig(
   const parsed = isRecord(raw) ? raw : {};
   if (!isRecord(raw)) problems.push("expected an object as the default export");
   unknownKeys("", parsed, KEYS, problems);
+  const { presets, ...base } = parsed;
+  const fromBase = resolveFields(base, "", problems);
 
-  let config: Record<string, unknown> = parsed;
-  let where = "";
-  if (preset !== undefined) {
-    where = `preset "${preset}".`;
-    const presets = parsed.presets;
-    const chosen =
-      isRecord(presets) && Object.hasOwn(presets, preset)
-        ? presets[preset]
-        : undefined;
-    if (!isRecord(chosen)) {
-      const available = isRecord(presets) ? Object.keys(presets).sort() : [];
-      problems.push(
-        `preset "${preset}" not found${available.length > 0 ? ` (available: ${available.join(", ")})` : ""}`,
-      );
-    } else {
+  // Every preset is checked on every run, so a typo in one fails now,
+  // not on the day someone first picks it.
+  const named = new Map<string, Record<string, unknown>>();
+  if (presets !== undefined && !isRecord(presets))
+    problems.push("presets: expected an object of named presets");
+  if (isRecord(presets)) {
+    for (const [name, value] of Object.entries(presets)) {
+      const where = `presets.${name}.`;
+      if (!isRecord(value)) {
+        problems.push(`presets.${name}: expected an object of config fields`);
+        continue;
+      }
       unknownKeys(
         where,
-        chosen,
+        value,
         KEYS.filter((key) => key !== "presets"),
         problems,
       );
-      const { presets: _ignored, ...base } = parsed;
-      // The pages are one choice made three ways: a preset naming
-      // its own pages replaces the base's instead of joining them.
-      if (PAGE_KEYS.some((key) => Object.hasOwn(chosen, key)))
-        for (const key of PAGE_KEYS) delete base[key];
-      config = { ...base, ...chosen };
+      resolveFields(value, where, problems);
+      named.set(name, value);
     }
   }
+  const chosen = preset === undefined ? undefined : named.get(preset);
+  if (
+    preset !== undefined &&
+    chosen === undefined &&
+    !(isRecord(presets) && Object.hasOwn(presets, preset))
+  ) {
+    const available = [...named.keys()].sort();
+    problems.push(
+      file === undefined
+        ? `preset "${preset}" not found: no plautus.config.ts was found to hold it`
+        : `preset "${preset}" not found${available.length > 0 ? ` (available: ${available.join(", ")})` : ""}`,
+    );
+  }
 
+  if (problems.length > 0) {
+    const name = file ?? "config";
+    throw new PlautusError(
+      "PL_CONFIG",
+      `plautus config: ${name}: ${problems.join(`; ${name}: `)}`,
+    );
+  }
+  if (chosen === undefined) return { file, ...fromBase };
+  // The pages are one choice made three ways: a preset naming its own
+  // pages replaces the base's instead of joining them.
+  const merged: Record<string, unknown> = { ...base };
+  if (PAGE_KEYS.some((key) => Object.hasOwn(chosen, key)))
+    for (const key of PAGE_KEYS) delete merged[key];
+  // Both halves were checked above, so the merge can't add a problem.
+  return { file, ...resolveFields({ ...merged, ...chosen }, "", []) };
+}
+
+function resolveFields(
+  config: Record<string, unknown>,
+  where: string,
+  problems: string[],
+): Omit<ResolvedConfig, "file"> {
   const url = optionalString(config, "url", where, problems);
   const baseUrl = optionalString(config, "baseUrl", where, problems);
   const urls = stringList(config, "urls", where, problems);
@@ -622,15 +661,7 @@ export function parseConfig(
       problems.push(`${where}rules: expected a list of { rule, ...options }`);
   }
 
-  if (problems.length > 0) {
-    const name = file ?? "config";
-    throw new PlautusError(
-      "PL_CONFIG",
-      `plautus config: ${name}: ${problems.join(`; ${name}: `)}`,
-    );
-  }
   return {
-    file,
     ...(url === undefined ? {} : { url }),
     ...(urls === undefined ? {} : { urls }),
     ...(urlsFile === undefined ? {} : { urlsFile }),

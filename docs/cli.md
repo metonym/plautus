@@ -23,7 +23,8 @@ and `check` exits 2 naming the install instead of failing obscurely.
 `plautus.config.ts` (or `.json`) is found walking up from the working
 directory, stopping at the first `package.json`;
 a `--config` path names one outright.
-An unknown key exits 2 naming the file and every bad key at once.
+An unknown key exits 2 naming the file and every bad key at once,
+in every preset too, chosen or not.
 Flags override the matching field.
 
 ```ts
