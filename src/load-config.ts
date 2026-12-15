@@ -27,6 +27,7 @@ const RULE_KEYS = [
   "skip",
   "vertical",
   "states",
+  "tokensFile",
   "colors",
   "fontSizes",
   "lineHeights",
@@ -55,6 +56,160 @@ export interface ResolvedConfig extends PlautusConfig {
   // Where it came from, relative to the working directory; undefined
   // when no file was found, so everything is a default.
   readonly file: string | undefined;
+}
+
+/** The token sets a token file gives, by kind. */
+export interface TokenFileValues {
+  readonly colors: readonly string[];
+  readonly fontSizes: readonly (number | string)[];
+  readonly lineHeights: readonly (number | string)[];
+  readonly fontWeights: readonly number[];
+}
+
+const TOKEN_KINDS = [
+  "colors",
+  "fontSizes",
+  "lineHeights",
+  "fontWeights",
+] as const;
+const LENGTH_TOKEN = /^-?\d*\.?\d+(px|rem|em|pt|%|vh|vw|ch|ex|svh|lvh|dvh)$/;
+const NUMBER_TOKEN = /^-?\d*\.?\d+$/;
+
+/** The token sets being built, mutable while a file is read. */
+interface TokenAccumulator {
+  readonly colors: string[];
+  readonly fontSizes: (number | string)[];
+  readonly lineHeights: (number | string)[];
+  readonly fontWeights: number[];
+}
+
+// A token file already split by kind keeps its kinds, so a number in
+// `fontSizes` stays a size instead of becoming a weight by guessing.
+function addSplitSets(
+  parsed: Record<string, unknown>,
+  file: string,
+  sets: TokenAccumulator,
+): void {
+  for (const kind of TOKEN_KINDS) {
+    const list = parsed[kind];
+    if (list === undefined) continue;
+    if (!Array.isArray(list))
+      throw new Error(`${file}: ${kind}: expected a list`);
+    for (const item of list) {
+      if (kind === "colors") {
+        if (typeof item !== "string")
+          throw new Error(`${file}: colors: expected strings`);
+        sets.colors.push(item);
+      } else if (kind === "fontWeights") {
+        const weight =
+          typeof item === "number"
+            ? item
+            : typeof item === "string" && NUMBER_TOKEN.test(item.trim())
+              ? Number(item.trim())
+              : Number.NaN;
+        if (!Number.isFinite(weight))
+          throw new Error(`${file}: fontWeights: expected numbers`);
+        sets.fontWeights.push(weight);
+      } else if (typeof item === "string" || typeof item === "number") {
+        (kind === "fontSizes" ? sets.fontSizes : sets.lineHeights).push(item);
+      } else {
+        throw new Error(`${file}: ${kind}: expected strings or numbers`);
+      }
+    }
+  }
+}
+
+// A token file value carries no type, so each one is classified as
+// `fromRoot` classifies the root's properties: a number is a weight
+// and a line height ratio, a length is a size and a line height, and
+// anything else is a color the page drops when it is not one.
+export function parseTokenFile(text: string, file: string): TokenFileValues {
+  const colors: string[] = [];
+  const fontSizes: (number | string)[] = [];
+  const lineHeights: (number | string)[] = [];
+  const fontWeights: number[] = [];
+  const addNumber = (value: number): void => {
+    lineHeights.push(value);
+    if (Number.isInteger(value) && value >= 1 && value <= 1000)
+      fontWeights.push(value);
+  };
+  const add = (value: unknown): void => {
+    if (typeof value === "number") {
+      if (Number.isFinite(value)) addNumber(value);
+      return;
+    }
+    if (typeof value !== "string") return;
+    const trimmed = value.trim();
+    if (trimmed === "") return;
+    if (NUMBER_TOKEN.test(trimmed)) {
+      addNumber(Number(trimmed));
+      return;
+    }
+    if (LENGTH_TOKEN.test(trimmed)) {
+      fontSizes.push(trimmed);
+      lineHeights.push(trimmed);
+      return;
+    }
+    colors.push(trimmed);
+  };
+  const visit = (node: unknown): void => {
+    if (Array.isArray(node)) {
+      for (const item of node) visit(item);
+      return;
+    }
+    if (isRecord(node)) {
+      if (Object.hasOwn(node, "value")) {
+        add(node["value"]);
+        return;
+      }
+      for (const child of Object.values(node)) visit(child);
+      return;
+    }
+    add(node);
+  };
+  const trimmed = text.trim();
+  if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(trimmed);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      throw new Error(`${file}: invalid JSON: ${message}`, { cause: error });
+    }
+    if (
+      isRecord(parsed) &&
+      TOKEN_KINDS.some((kind) => Object.hasOwn(parsed, kind))
+    ) {
+      addSplitSets(parsed, file, {
+        colors,
+        fontSizes,
+        lineHeights,
+        fontWeights,
+      });
+    } else {
+      visit(parsed);
+    }
+  } else {
+    for (const match of text.matchAll(/--[\w-]+\s*:\s*([^;{}]+);?/g))
+      add(match[1]);
+  }
+  const dedup = <T>(values: readonly T[]): readonly T[] => [...new Set(values)];
+  return {
+    colors: dedup(colors),
+    fontSizes: dedup(fontSizes),
+    lineHeights: dedup(lineHeights),
+    fontWeights: dedup(fontWeights),
+  };
+}
+
+// Listed values join the file's, so a config can read its tokens and
+// still allow the few the file does not name.
+function union<T>(
+  listed: readonly T[] | undefined,
+  fromFile: readonly T[],
+): readonly T[] | undefined {
+  if (listed === undefined && fromFile.length === 0) return undefined;
+  return [...new Set([...(listed ?? []), ...fromFile])];
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -329,5 +484,44 @@ export async function loadConfig(
       { cause: error },
     );
   }
-  return parseConfig(raw, shown, preset);
+  const config = parseConfig(raw, shown, preset);
+  const listed = config.rules;
+  if (
+    listed === undefined ||
+    listed.every((rule) => rule.tokensFile === undefined)
+  )
+    return config;
+  const dir = dirname(path);
+  const rules: RuleConfig[] = [];
+  for (const rule of listed) {
+    if (rule.tokensFile === undefined) {
+      rules.push(rule);
+      continue;
+    }
+    const tokenPath = resolve(dir, rule.tokensFile);
+    const tokenName = relative(cwd, tokenPath) || tokenPath;
+    let values: TokenFileValues;
+    try {
+      values = parseTokenFile(await Bun.file(tokenPath).text(), tokenName);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      throw new PlautusError(
+        "PL_CONFIG",
+        `plautus config: ${shown}: tokensFile ${JSON.stringify(rule.tokensFile)}: ${message}`,
+        { cause: error },
+      );
+    }
+    const colors = union(rule.colors, values.colors);
+    const fontSizes = union(rule.fontSizes, values.fontSizes);
+    const lineHeights = union(rule.lineHeights, values.lineHeights);
+    const fontWeights = union(rule.fontWeights, values.fontWeights);
+    rules.push({
+      ...rule,
+      ...(colors === undefined ? {} : { colors }),
+      ...(fontSizes === undefined ? {} : { fontSizes }),
+      ...(lineHeights === undefined ? {} : { lineHeights }),
+      ...(fontWeights === undefined ? {} : { fontWeights }),
+    });
+  }
+  return { ...config, rules };
 }

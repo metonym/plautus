@@ -84,6 +84,12 @@ a length is a size or a line height,
 and a number is a weight or a line height ratio.
 Transparent paint, a border in `currentColor`, `line-height: normal`,
 and system colors under forced colors are left alone.
+In a config, `tokensFile` reads the sets from a file instead of listing
+them: CSS custom properties, JSON whose leaves are values
+(a leaf may be `{ value }`), or JSON already split by `colors`,
+`fontSizes`, `lineHeights` and `fontWeights`.
+Values classify as `fromRoot` classifies them,
+and sets listed in the config join what the file gives.
 Each off value is named once, at the first element that uses it,
 with how many use it and the nearest token (`off-token color`).
 

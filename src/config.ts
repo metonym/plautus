@@ -10,6 +10,11 @@ export interface RuleConfig extends RuleOptions {
   readonly rule: RuleName;
   /** What to check, one group per match. Default the page. */
   readonly selector?: string;
+  /**
+   * `tokens`: a token file to read the allowed values from, as CSS
+   * custom properties or JSON; listed sets join what it gives.
+   */
+  readonly tokensFile?: string;
 }
 
 /** One named set of config fields a preset applies over the base. */
