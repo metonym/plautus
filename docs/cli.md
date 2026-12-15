@@ -83,6 +83,12 @@ Commit the baseline, as CI never writes one.
 counted after any baseline settles; `summary.budget` reports the limit,
 the count, and how far over it ran.
 
+`--cls <max>` fails past that cumulative layout shift
+while a page mounts, measured from navigation to settle.
+`summary.cls` reports the budget and the worst page's shift.
+Chromium reports layout shift; another browser exits 2 naming that
+instead of passing unmeasured.
+
 `--preset <name>` applies a named set from the config's `presets`:
 its fields replace the base config's for that run,
 so one repo keeps several stances in one file.

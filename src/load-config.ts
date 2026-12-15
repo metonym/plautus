@@ -15,6 +15,7 @@ const KEYS = [
   "browser",
   "baseline",
   "budget",
+  "cls",
   "presets",
   "rules",
   "sweeps",
@@ -434,6 +435,21 @@ export function parseConfig(
     }
   }
 
+  let cls: ResolvedConfig["cls"];
+  if (config.cls !== undefined) {
+    if (
+      typeof config.cls === "number" &&
+      Number.isFinite(config.cls) &&
+      config.cls >= 0
+    ) {
+      cls = config.cls;
+    } else {
+      problems.push(
+        `${where}cls: expected a non-negative number, not ${JSON.stringify(config.cls)}`,
+      );
+    }
+  }
+
   const rules: RuleConfig[] = [];
   if (config.rules !== undefined) {
     if (Array.isArray(config.rules)) {
@@ -461,6 +477,7 @@ export function parseConfig(
     ...(browser === undefined ? {} : { browser }),
     ...(baseline === undefined ? {} : { baseline }),
     ...(budget === undefined ? {} : { budget }),
+    ...(cls === undefined ? {} : { cls }),
     ...(config.rules === undefined ? {} : { rules }),
     ...(sweeps === undefined ? {} : { sweeps }),
   };

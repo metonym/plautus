@@ -33,6 +33,8 @@ export interface PresetConfig {
   readonly baseline?: string;
   /** Findings `check` tolerates before it fails. Default 0. */
   readonly budget?: number;
+  /** Layout shift on mount `check` tolerates before it fails. */
+  readonly cls?: number;
   /** The rules to run, replacing the page-wide defaults. */
   readonly rules?: readonly RuleConfig[];
   /** Sweep tokens to also check each page under. */
@@ -55,6 +57,8 @@ export interface PlautusConfig {
   readonly baseline?: string;
   /** Findings `check` tolerates before it fails. Default 0. */
   readonly budget?: number;
+  /** Layout shift on mount `check` tolerates before it fails. */
+  readonly cls?: number;
   /**
    * The rules to run, replacing the page-wide defaults. A rule a
    * `--rule` flag names joins them on the page when it isn't there.

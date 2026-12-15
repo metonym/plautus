@@ -79,6 +79,42 @@ const AXE_PRINCIPLE: CheckPrinciple = {
   why: "a page a person can't operate excludes them",
 };
 
+const CLS_PRINCIPLE: CheckPrinciple = {
+  name: "Stability",
+  principle: "nothing shifts under the user",
+  source: "https://web.dev/articles/cls",
+  why: "content that moves as the page loads moves what the reader aims at",
+};
+
+/** The mount-shift score the observer below accumulates on `window`. */
+declare global {
+  interface Window {
+    __plautusCls?: number;
+    __plautusClsSupported?: boolean;
+  }
+}
+
+// Installed before the first navigation, so shifts during mount
+// count instead of only those after load; it reruns on every
+// navigation, so a variant reload measures its own mount. A
+// browser without layout-shift reporting leaves the supported
+// flag false, which check names instead of passing silently.
+const CLS_INIT_SCRIPT = `
+window.__plautusCls = 0;
+window.__plautusClsSupported = false;
+try {
+  new PerformanceObserver((list) => {
+    for (const entry of list.getEntries()) {
+      if (!entry.hadRecentInput) window.__plautusCls += entry.value;
+    }
+  }).observe({ type: "layout-shift", buffered: true });
+  window.__plautusClsSupported = true;
+} catch {
+  // No layout-shift reporting here: the score stays 0 and the
+  // supported flag stays false for check to report.
+}
+`;
+
 function principleOf(rule: RuleName): CheckPrinciple {
   const entry = RULE_PRINCIPLES[rule];
   return {
@@ -192,6 +228,13 @@ function effectiveVariants(
 interface CheckPage extends SweepPage {
   goto(url: string): Promise<unknown>;
   close(): Promise<void>;
+  addInitScript(source: string): Promise<void>;
+}
+
+/** What one page and variant yielded: its findings and mount shift. */
+interface Collected {
+  readonly findings: CheckFinding[];
+  readonly cls: number | undefined;
 }
 
 async function collectVariant(
@@ -200,7 +243,8 @@ async function collectVariant(
   variant: Variant,
   entries: readonly RuleConfig[],
   axe: boolean,
-): Promise<CheckFinding[]> {
+  clsBudget: number | undefined,
+): Promise<Collected> {
   const findings: CheckFinding[] = [];
   const start = { viewport: page.viewportSize() };
   const before = variant.axes.filter((axis) => axis.when !== "after-open");
@@ -210,6 +254,34 @@ async function collectVariant(
     if (before.length > 0) await page.goto(url);
     for (const axis of after) await axis.apply(page, start);
     await settlePage(page);
+    // Read the mount shift now, because rule probes after this
+    // point move things the observer could count as shifts.
+    let clsScore: number | undefined;
+    if (clsBudget !== undefined) {
+      const read = await page.evaluate(
+        () => ({
+          score: window.__plautusCls ?? 0,
+          supported: window.__plautusClsSupported === true,
+        }),
+        undefined,
+      );
+      if (!read.supported)
+        throw new PlautusError(
+          "PL_UNSUPPORTED",
+          "plautus check: this browser doesn't report layout shift, so --cls can't measure it: run it on chromium",
+        );
+      clsScore = read.score;
+      if (read.score > clsBudget)
+        findings.push({
+          rule: "cls",
+          kind: "layout shift",
+          path: "page",
+          message: `cumulative layout shift ${read.score.toFixed(3)} on mount, over the ${clsBudget} budget`,
+          principle: CLS_PRINCIPLE,
+          url,
+          variant: variant.name,
+        });
+    }
     // One measurement per scope: entries sharing a selector run
     // as a batch, so a default check walks the page once.
     const groups = new Map<string | undefined, RuleConfig[]>();
@@ -270,7 +342,7 @@ async function collectVariant(
         });
       }
     }
-    return findings;
+    return { findings, cls: clsScore };
   } finally {
     for (const axis of [...after].reverse()) await axis.reset(page, start);
     for (const axis of [...before].reverse()) await axis.reset(page, start);
@@ -286,6 +358,7 @@ function humanText(
   elapsedS: string,
   baseline?: BaselineOutcome,
   budget?: BudgetOutcome,
+  clsOutcome?: ClsOutcome,
 ): string {
   const pageWord = urls.length === 1 ? "page" : "pages";
   const held =
@@ -336,6 +409,12 @@ function humanText(
     lines.push(
       `  ${paint.dim(
         `budget: ${budget.findings} of ${budget.limit} findings${budget.over > 0 ? `, over by ${budget.over}` : ""}`,
+      )}`,
+    );
+  if (clsOutcome !== undefined)
+    lines.push(
+      `  ${paint.dim(
+        `layout shift on mount: ${clsOutcome.worst.toFixed(3)} of ${clsOutcome.budget}`,
       )}`,
     );
   return lines.join("\n");
@@ -400,9 +479,22 @@ async function collectJob(
   variant: Variant,
   entries: readonly RuleConfig[],
   axe: boolean,
-): Promise<CheckFinding[]> {
+  clsBudget: number | undefined,
+): Promise<Collected> {
   const page = await openPage();
   try {
+    if (clsBudget !== undefined) {
+      try {
+        await page.addInitScript(CLS_INIT_SCRIPT);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        throw new PlautusError(
+          "PL_UNSUPPORTED",
+          `plautus check: couldn't install the layout-shift observer: ${message}`,
+          { cause: error },
+        );
+      }
+    }
     try {
       await page.goto(url);
     } catch (error) {
@@ -413,7 +505,7 @@ async function collectJob(
         { cause: error },
       );
     }
-    return await collectVariant(page, url, variant, entries, axe);
+    return await collectVariant(page, url, variant, entries, axe, clsBudget);
   } finally {
     await page.close().catch(() => undefined);
   }
@@ -427,11 +519,15 @@ async function collectAll(
   variants: readonly Variant[],
   entries: readonly RuleConfig[],
   axe: boolean,
-): Promise<CheckFinding[]> {
+  clsBudget: number | undefined,
+): Promise<Collected> {
   const jobs = urls.flatMap((url) =>
     variants.map((variant) => ({ url, variant })),
   );
-  const perJob: CheckFinding[][] = jobs.map(() => []);
+  const perJob: Collected[] = jobs.map(() => ({
+    findings: [],
+    cls: undefined,
+  }));
   const failures: Error[] = [];
   let next = 0;
   const work = async (): Promise<void> => {
@@ -446,6 +542,7 @@ async function collectAll(
           job.variant,
           entries,
           axe,
+          clsBudget,
         );
       } catch (error) {
         failures[index] =
@@ -461,15 +558,18 @@ async function collectAll(
   }
   const findings: CheckFinding[] = [];
   const seen = new Set<string>();
+  let worst: number | undefined;
   for (const found of perJob) {
-    for (const finding of found) {
+    if (found.cls !== undefined)
+      worst = worst === undefined ? found.cls : Math.max(worst, found.cls);
+    for (const finding of found.findings) {
       const key = `${finding.url}\n${finding.variant}\n${finding.rule}\n${finding.kind}\n${finding.path}\n${finding.message}`;
       if (seen.has(key)) continue;
       seen.add(key);
       findings.push(finding);
     }
   }
-  return findings;
+  return { findings, cls: worst };
 }
 
 /** One finding as a check baseline names it. */
@@ -486,6 +586,11 @@ interface BudgetOutcome {
   readonly limit: number;
   readonly findings: number;
   readonly over: number;
+}
+
+interface ClsOutcome {
+  readonly budget: number;
+  readonly worst: number;
 }
 
 interface BaselineOutcome {
@@ -656,9 +761,20 @@ export async function runCheck(
     args.daemon,
   );
 
+  const clsLimit = args.cls ?? config.cls;
   let findings: CheckFinding[];
+  let clsWorst: number | undefined;
   try {
-    findings = await collectAll(openPage, urls, variants, entries, args.axe);
+    const collected = await collectAll(
+      openPage,
+      urls,
+      variants,
+      entries,
+      args.axe,
+      clsLimit,
+    );
+    findings = collected.findings;
+    clsWorst = collected.cls;
   } finally {
     await browser.close();
   }
@@ -685,6 +801,10 @@ export async function runCheck(
           findings: findings.length,
           over: Math.max(0, findings.length - budgetLimit),
         };
+  const clsOutcome: ClsOutcome | undefined =
+    clsLimit === undefined || clsWorst === undefined
+      ? undefined
+      : { budget: clsLimit, worst: clsWorst };
 
   const byRule: Record<string, number> = {};
   const byKind: Record<string, number> = {};
@@ -725,6 +845,7 @@ export async function runCheck(
               },
             }),
         ...(budget === undefined ? {} : { budget }),
+        ...(clsOutcome === undefined ? {} : { cls: clsOutcome }),
       },
       findings,
     },
@@ -739,6 +860,7 @@ export async function runCheck(
             elapsedS,
             settled,
             budget,
+            clsOutcome,
           )
         : agentText(findings),
   };
