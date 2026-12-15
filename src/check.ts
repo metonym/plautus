@@ -19,7 +19,11 @@ import type { RuleConfig } from "./config.ts";
 import { PlautusError } from "./errors.ts";
 import { type Outcome, SCHEMA_VERSION } from "./format.ts";
 import type { ResolvedConfig } from "./load-config.ts";
-import { renderExperiencePage } from "./report.ts";
+import {
+  type CheckVerdict,
+  checkVerdict,
+  renderExperiencePage,
+} from "./report.ts";
 import {
   findRuleProblemsMany,
   RULE_PRINCIPLES,
@@ -352,6 +356,7 @@ async function collectVariant(
 
 function humanText(
   paint: Paint,
+  judged: CheckVerdict,
   findings: readonly CheckFinding[],
   urls: readonly string[],
   entries: readonly RuleConfig[],
@@ -362,25 +367,14 @@ function humanText(
   clsOutcome?: ClsOutcome,
 ): string {
   const pageWord = urls.length === 1 ? "page" : "pages";
-  const held =
-    baseline !== undefined &&
-    baseline.ok &&
-    (budget === undefined || budget.over === 0);
   const detail = `${urls.length} ${pageWord}${SEPARATOR}${entries.length} rules${SEPARATOR}checked in ${elapsedS}`;
-  const verdict =
-    baseline?.status === "missing"
-      ? `${paint.bad("✗")} no baseline for ${baseline.name} in CI`
-      : held && findings.length > 0
-        ? closingLine(
-            paint,
-            "Held",
-            `${findings.length} known findings${SEPARATOR}${detail}`,
-          )
-        : baseline !== undefined && !baseline.ok && findings.length === 0
-          ? `${paint.bad("✗")} baseline ${baseline.name}: ${baseline.gone} gone`
-          : findings.length === 0
-            ? closingLine(paint, "Clean", detail)
-            : `${paint.bad("✗")} ${findings.length} findings in ${urls.length} ${pageWord}${SEPARATOR}${entries.length} rules`;
+  const verdict = judged.ok
+    ? closingLine(
+        paint,
+        judged.word,
+        [...judged.reasons, detail].join(SEPARATOR),
+      )
+    : failLine(paint, judged.word, judged.reasons.join(SEPARATOR));
   const lines = [
     verdict,
     `  ${paint.dim(`checked ${urls.join(" ")} · ${browserName}`)}`,
@@ -399,36 +393,52 @@ function humanText(
       }
       lines.push(`    ${finding.path}: ${finding.message}`);
     }
-    if (!held)
+    if (!judged.ok)
       lines.push(
         "",
         failLine(paint, `${findings.length} findings`, "fix and rerun"),
       );
   }
   if (baseline !== undefined) lines.push(`  ${paint.dim(baseline.note)}`);
-  if (budget !== undefined)
-    lines.push(
-      `  ${paint.dim(
-        `budget: ${budget.findings} of ${budget.limit} findings${budget.over > 0 ? `, over by ${budget.over}` : ""}`,
-      )}`,
-    );
+  if (budget !== undefined) lines.push(`  ${paint.dim(budgetLine(budget))}`);
   if (clsOutcome !== undefined)
-    lines.push(
-      `  ${paint.dim(
-        `layout shift on mount: ${clsOutcome.worst > 0 && clsOutcome.worst < 0.001 ? clsOutcome.worst.toFixed(5) : clsOutcome.worst.toFixed(3)} of ${clsOutcome.budget}`,
-      )}`,
-    );
+    lines.push(`  ${paint.dim(clsLine(clsOutcome))}`);
   return lines.join("\n");
 }
 
-function agentText(findings: readonly CheckFinding[]): string {
-  if (findings.length === 0) return "Clean: no findings";
-  return findings
-    .map(
-      (finding) =>
-        `${finding.rule}\t${finding.kind}\t${finding.path}\t${finding.message}\t${finding.url}\t${finding.variant}`,
-    )
-    .join("\n");
+const budgetLine = (budget: BudgetOutcome): string =>
+  `budget: ${budget.findings} of ${budget.limit} findings${budget.over > 0 ? `, over by ${budget.over}` : ""}`;
+
+const clsLine = (cls: ClsOutcome): string =>
+  `layout shift on mount: ${cls.worst > 0 && cls.worst < 0.001 ? cls.worst.toFixed(5) : cls.worst.toFixed(3)} of ${cls.budget}`;
+
+// Verdict first, then what was checked and every limit, so an agent
+// reads the same facts as the terminal and the JSON before the rows.
+function agentText(
+  judged: CheckVerdict,
+  findings: readonly CheckFinding[],
+  urls: readonly string[],
+  entries: readonly RuleConfig[],
+  variants: readonly string[],
+  browserName: string,
+  baseline?: BaselineOutcome,
+  budget?: BudgetOutcome,
+  clsOutcome?: ClsOutcome,
+): string {
+  const lines = [
+    judged.reasons.length === 0
+      ? judged.word
+      : `${judged.word}: ${judged.reasons.join("; ")}`,
+    `checked ${urls.join(" ")} on ${browserName}; ${entries.length} rules; variants ${variants.join(", ")}`,
+  ];
+  if (baseline !== undefined) lines.push(baseline.note);
+  if (budget !== undefined) lines.push(budgetLine(budget));
+  if (clsOutcome !== undefined) lines.push(clsLine(clsOutcome));
+  for (const finding of findings)
+    lines.push(
+      `${finding.rule}\t${finding.kind}\t${finding.path}\t${finding.message}\t${finding.url}\t${finding.variant}`,
+    );
+  return lines.join("\n");
 }
 
 async function launchPage(
@@ -821,6 +831,22 @@ export async function runCheck(
     (budget === undefined
       ? settled !== undefined || findings.length === 0
       : budget.over === 0);
+  const baselineSummary =
+    settled === undefined
+      ? undefined
+      : {
+          name: settled.name,
+          status: settled.status,
+          path: settled.path,
+          fresh: settled.fresh,
+          gone: settled.gone,
+        };
+  const judged = checkVerdict({
+    ok,
+    findings,
+    budget,
+    baseline: baselineSummary,
+  });
   const reportPath = args.report ?? config.report;
   if (reportPath !== undefined) {
     const page = renderExperiencePage({
@@ -832,16 +858,7 @@ export async function runCheck(
       findings,
       budget,
       cls: clsOutcome,
-      baseline:
-        settled === undefined
-          ? undefined
-          : {
-              name: settled.name,
-              status: settled.status,
-              path: settled.path,
-              fresh: settled.fresh,
-              gone: settled.gone,
-            },
+      baseline: baselineSummary,
       elapsedMs: performance.now() - started,
     });
     try {
@@ -871,17 +888,7 @@ export async function runCheck(
         browser: browserName,
         byRule,
         byKind,
-        ...(settled === undefined
-          ? {}
-          : {
-              baseline: {
-                name: settled.name,
-                status: settled.status,
-                path: settled.path,
-                fresh: settled.fresh,
-                gone: settled.gone,
-              },
-            }),
+        ...(baselineSummary === undefined ? {} : { baseline: baselineSummary }),
         ...(budget === undefined ? {} : { budget }),
         ...(clsOutcome === undefined ? {} : { cls: clsOutcome }),
       },
@@ -891,6 +898,7 @@ export async function runCheck(
       format === "human"
         ? humanText(
             paint,
+            judged,
             findings,
             urls,
             entries,
@@ -900,6 +908,16 @@ export async function runCheck(
             budget,
             clsOutcome,
           )
-        : agentText(findings),
+        : agentText(
+            judged,
+            findings,
+            urls,
+            entries,
+            variants.map((variant) => variant.name),
+            browserName,
+            settled,
+            budget,
+            clsOutcome,
+          ),
   };
 }

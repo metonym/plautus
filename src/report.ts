@@ -1,4 +1,5 @@
 import type { CheckFinding } from "./check.ts";
+import { plural } from "./terminal.ts";
 
 /** Everything one check run decided, as the experience page shows it. */
 export interface ReportData {
@@ -62,22 +63,70 @@ footer { margin-top: 2.5rem; color: #333333; font-size: 0.875rem; }
 }
 `;
 
+/** What a check run concluded: one word, then the facts behind it. */
+export interface CheckVerdict {
+  readonly ok: boolean;
+  readonly word: string;
+  readonly reasons: readonly string[];
+}
+
+// The terminal, the agent text and the experience page all lead
+// with this, so the three can't disagree about a run.
+export function checkVerdict(
+  data: Pick<ReportData, "ok" | "findings" | "budget" | "baseline">,
+): CheckVerdict {
+  const { ok, budget, baseline } = data;
+  const findings = data.findings.length;
+  if (baseline?.status === "missing")
+    return {
+      ok: false,
+      word: "No baseline",
+      reasons: [`${baseline.name} isn't committed, and CI doesn't write one`],
+    };
+  if (ok) {
+    if (findings === 0) return { ok, word: "Clean", reasons: [] };
+    if (baseline?.status === "written" || baseline?.status === "updated")
+      return {
+        ok,
+        word: "Recorded",
+        reasons: [
+          `${plural(findings, "finding")} in baseline ${baseline.name}`,
+        ],
+      };
+    if (baseline !== undefined)
+      return {
+        ok,
+        word: "Held",
+        reasons: [`${plural(findings, "known finding")}`],
+      };
+    // Without a baseline, only a budget lets findings pass.
+    return {
+      ok,
+      word: "Within budget",
+      reasons: [`${findings} of ${budget?.limit ?? findings} findings`],
+    };
+  }
+  const reasons: string[] = [];
+  if (baseline?.status === "mismatch") {
+    if (baseline.fresh > 0)
+      reasons.push(`${plural(baseline.fresh, "new finding")}`);
+    if (baseline.gone > 0)
+      reasons.push(`${baseline.gone} gone from baseline ${baseline.name}`);
+  } else if (findings > 0) reasons.push(plural(findings, "finding"));
+  if (budget !== undefined && budget.over > 0)
+    reasons.push(`over the budget of ${budget.limit} by ${budget.over}`);
+  return { ok, word: "Failed", reasons };
+}
+
 // One verdict for the run, so the page reads top-down: how it
 // decided, what it holds limits on, then every finding behind it.
 export function renderExperiencePage(data: ReportData): string {
-  const count =
-    data.findings.length === 1
-      ? "1 finding"
-      : `${data.findings.length} findings`;
+  const judged = checkVerdict(data);
   const verdict =
-    data.findings.length === 0
-      ? "Clean"
-      : data.ok && data.baseline !== undefined
-        ? "Held by baseline"
-        : data.ok
-          ? `${count} within budget`
-          : count;
-  const verdictClass = data.ok ? "good" : "bad";
+    judged.reasons.length === 0
+      ? judged.word
+      : `${judged.word}: ${judged.reasons.join(", ")}`;
+  const verdictClass = judged.ok ? "good" : "bad";
   const elapsed =
     data.elapsedMs >= 1000
       ? `${(data.elapsedMs / 1000).toFixed(2)} s`
