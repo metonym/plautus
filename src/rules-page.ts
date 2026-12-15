@@ -76,6 +76,7 @@ export interface RuleRequest {
   readonly tokens?: RuleTokens;
   readonly scale?: readonly number[];
   readonly items?: string;
+  readonly ratio?: number;
   readonly min?: number;
   readonly minPx?: number;
   readonly maxLineChars?: number;
@@ -1918,6 +1919,11 @@ export async function measureRules(
   };
 
   const checkProximity = (): RuleResult => {
+    // The multiple a consumer holds groups to, so a guideline other
+    // than the shipped twice needs no fork; a non-positive value
+    // falls back to that default instead of passing everything.
+    const ratio =
+      request.ratio !== undefined && request.ratio > 0 ? request.ratio : 2;
     // What a reader sees of an item: its text and icons, its pictures,
     // or else its box.
     const drawnOf = (el: Element): Box => {
@@ -1975,14 +1981,18 @@ export async function measureRules(
         group.widest && (!other.widest || group.widest.gap >= other.widest.gap)
           ? group.widest
           : other.widest;
-      if (seen.has(pair) || !inner || nearest.gap >= 2 * inner.gap - tolerance)
+      if (
+        seen.has(pair) ||
+        !inner ||
+        nearest.gap >= ratio * inner.gap - tolerance
+      )
         continue;
       seen.add(pair);
       problems.push(
         problem(
           path(group.el),
           "groups too close",
-          `${path(group.el)}: ${px(nearest.gap)} from ${path(other.el)}, under twice ${px(inner.gap)}, the widest gap inside a group (${path(inner.from)} to ${path(inner.to)})`,
+          `${path(group.el)}: ${px(nearest.gap)} from ${path(other.el)}, under ${ratio === 2 ? "twice" : `${ratio} times`} ${px(inner.gap)}, the widest gap inside a group (${path(inner.from)} to ${path(inner.to)})`,
         ),
       );
     }

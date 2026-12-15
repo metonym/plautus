@@ -141,10 +141,13 @@ Gestalt proximity: what sits close reads as one group,
 so groups need more space between them than inside them.
 Source: the Gestalt law of proximity (Wertheimer, 1923).
 
-`toGroupByProximity({ items })` takes the groups,
+`toGroupByProximity({ items, ratio })` takes the groups,
 one per element its scope matches, and holds each group at least twice
 as far from its nearest group as the widest gap inside
 either (`groups too close`).
+`ratio` sets that multiple (default 2),
+so a guideline that holds groups three times apart,
+or a migration that holds them only apart, needs no fork.
 `items` selects the items in a group; by default its children.
 Gaps are measured between what a reader sees:
 the text by its line rects, icons by their svg boxes, and pictures,

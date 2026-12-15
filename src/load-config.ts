@@ -36,6 +36,7 @@ const RULE_KEYS = [
   "fromRoot",
   "scale",
   "items",
+  "ratio",
   "min",
   "minPx",
   "maxLineChars",

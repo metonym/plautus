@@ -309,6 +309,11 @@ export interface RuleOptions extends RuleDefaults {
   readonly scale?: readonly number[];
   /** `toGroupByProximity`: the items in each group. */
   readonly items?: string;
+  /**
+   * `toGroupByProximity`: how many times wider the gap between
+   * groups must be than the widest gap inside either. Default 2.
+   */
+  readonly ratio?: number;
   /** `toHaveTargetSize`: the least width and height, in CSS px. */
   readonly min?: number;
   /** `toHaveReadableText`: the smallest text, in CSS px. */
@@ -364,6 +369,11 @@ export interface SpacingOptions extends RuleDefaults {
 export interface ProximityOptions extends RuleDefaults {
   /** The items in each group. Default its children. */
   readonly items?: string;
+  /**
+   * How many times wider the gap between groups must be than the
+   * widest gap inside either. Default 2.
+   */
+  readonly ratio?: number;
 }
 
 /** Options for `toHaveTargetSize`. */
@@ -552,6 +562,7 @@ function request(
     ...(rule === "tokens" ? { tokens: tokensOf(options) } : {}),
     ...(options.scale === undefined ? {} : { scale: options.scale }),
     ...(options.items === undefined ? {} : { items: options.items }),
+    ...(options.ratio === undefined ? {} : { ratio: options.ratio }),
     ...(options.min === undefined ? {} : { min: options.min }),
     ...(options.minPx === undefined ? {} : { minPx: options.minPx }),
     ...(options.maxLineChars === undefined
@@ -1693,8 +1704,8 @@ function toRespectReducedMotion(
  *   fromRoot })`: every color and type value is a token.
  * - `toFollowSpacingScale({ scale })`: padding, margin and gap are on
  *   the scale.
- * - `toGroupByProximity({ items })`: groups sit at least twice as far
- *   apart as their items.
+ * - `toGroupByProximity({ items, ratio })`: groups sit at least
+ *   `ratio` times as far apart as their items (default twice).
  * - `toHaveTargetSize({ min })`: targets are 24 px, or spaced as WCAG
  *   2.5.8 allows.
  * - `toHaveReadableText({ minPx, maxLineChars })`: no tiny text, no
