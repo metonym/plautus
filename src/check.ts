@@ -22,6 +22,7 @@ import type { ResolvedConfig } from "./load-config.ts";
 import {
   type CheckVerdict,
   checkVerdict,
+  findingsPass,
   renderExperiencePage,
   significant,
 } from "./report.ts";
@@ -411,7 +412,7 @@ function humanText(
       }
       lines.push(`    ${finding.path}: ${finding.message}`);
     }
-    if (!judged.ok)
+    if (!findingsPass({ findings, budget, baseline }))
       lines.push(
         "",
         failLine(paint, `${findings.length} findings`, "fix and rerun"),

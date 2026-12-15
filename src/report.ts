@@ -90,16 +90,37 @@ export interface CheckVerdict {
 
 // The terminal, the agent text and the experience page all lead
 // with this, so the three can't disagree about a run.
+// Whether the findings alone pass: a baseline that holds them, or a
+// budget they fit, lets them through; without either, none may stand.
+export function findingsPass(
+  data: Pick<ReportData, "findings" | "budget" | "baseline">,
+): boolean {
+  const { baseline, budget } = data;
+  if (baseline?.status === "missing" || baseline?.status === "mismatch")
+    return false;
+  if (budget !== undefined) return budget.over === 0;
+  return baseline !== undefined || data.findings.length === 0;
+}
+
 export function checkVerdict(
   data: Pick<ReportData, "ok" | "findings" | "budget" | "baseline" | "cls">,
 ): CheckVerdict {
   const { ok, budget, baseline } = data;
   const findings = data.findings.length;
+  const shifted =
+    data.cls !== undefined && data.cls.over.length > 0
+      ? [
+          `layout shift ${significant(data.cls.worst)} past ${data.cls.budget} on ${plural(data.cls.over.length, "page")}`,
+        ]
+      : [];
   if (baseline?.status === "missing")
     return {
       ok: false,
       word: "No baseline",
-      reasons: [`${baseline.name} isn't committed, and CI doesn't write one`],
+      reasons: [
+        `${baseline.name} isn't committed, and CI doesn't write one`,
+        ...shifted,
+      ],
     };
   if (ok) {
     if (findings === 0) return { ok, word: "Clean", reasons: [] };
@@ -125,18 +146,19 @@ export function checkVerdict(
     };
   }
   const reasons: string[] = [];
-  if (baseline?.status === "mismatch") {
-    if (baseline.fresh > 0)
-      reasons.push(`${plural(baseline.fresh, "new finding")}`);
-    if (baseline.gone > 0)
-      reasons.push(`${baseline.gone} gone from baseline ${baseline.name}`);
-  } else if (findings > 0) reasons.push(plural(findings, "finding"));
-  if (budget !== undefined && budget.over > 0)
-    reasons.push(`over the budget of ${budget.limit} by ${budget.over}`);
-  if (data.cls !== undefined && data.cls.over.length > 0)
-    reasons.push(
-      `layout shift ${significant(data.cls.worst)} past ${data.cls.budget} on ${plural(data.cls.over.length, "page")}`,
-    );
+  // Only failing findings are a reason: ones a baseline holds or a
+  // budget allows would send the reader to fix what already passes.
+  if (!findingsPass(data)) {
+    if (baseline?.status === "mismatch") {
+      if (baseline.fresh > 0)
+        reasons.push(`${plural(baseline.fresh, "new finding")}`);
+      if (baseline.gone > 0)
+        reasons.push(`${baseline.gone} gone from baseline ${baseline.name}`);
+    } else if (findings > 0) reasons.push(plural(findings, "finding"));
+    if (budget !== undefined && budget.over > 0)
+      reasons.push(`over the budget of ${budget.limit} by ${budget.over}`);
+  }
+  reasons.push(...shifted);
   return { ok, word: "Failed", reasons };
 }
 
