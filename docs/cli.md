@@ -107,6 +107,8 @@ so on another browser check exits 2 before it launches.
 the verdict, the budgets and baseline drift, counts by rule,
 and every finding.
 It is a snapshot of this run; re-run to refresh it.
+The config's `report` field names a path beside the config,
+as `urlsFile` does; the flag's is from the working directory.
 
 `--preset <name>` applies a named set from the config's `presets`:
 its fields replace the base config's for that run,

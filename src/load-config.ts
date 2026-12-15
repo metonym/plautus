@@ -707,7 +707,18 @@ export async function loadConfig(
       { cause: error },
     );
   }
-  const config = parseConfig(raw, shown, preset);
+  const parsed = parseConfig(raw, shown, preset);
+  // The config is found by walking up, so a report path resolved from
+  // the working directory would land wherever check happened to run.
+  const config =
+    parsed.report === undefined
+      ? parsed
+      : {
+          ...parsed,
+          report:
+            relative(cwd, resolve(dirname(path), parsed.report)) ||
+            parsed.report,
+        };
   const listed = config.rules;
   const readsTokens =
     listed !== undefined &&
