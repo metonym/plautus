@@ -483,6 +483,8 @@ function parseRule(
 
 // Checks what the editor can't: a `.json` config, and computed
 // values. Every problem at once.
+const PAGE_KEYS = ["url", "urls", "urlsFile"] as const;
+
 export function parseConfig(
   raw: unknown,
   file: string | undefined,
@@ -515,6 +517,10 @@ export function parseConfig(
         problems,
       );
       const { presets: _ignored, ...base } = parsed;
+      // The pages are one choice made three ways: a preset naming
+      // its own pages replaces the base's instead of joining them.
+      if (PAGE_KEYS.some((key) => Object.hasOwn(chosen, key)))
+        for (const key of PAGE_KEYS) delete base[key];
       config = { ...base, ...chosen };
     }
   }

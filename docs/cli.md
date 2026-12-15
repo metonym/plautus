@@ -104,6 +104,8 @@ It is a snapshot of this run; re-run to refresh it.
 `--preset <name>` applies a named set from the config's `presets`:
 its fields replace the base config's for that run,
 so one repo keeps several stances in one file.
+`url`, `urls` and `urlsFile` count as one field:
+a preset that names any of them replaces all three.
 
 Exit 0 is a passing verdict, 1 a failing one
 (findings, baseline drift, or a budget run over), and 2 is called wrong:
