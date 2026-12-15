@@ -939,6 +939,7 @@ export async function runCheck(
       ok,
       command: "check",
       summary: {
+        verdict: { word: judged.word, reasons: judged.reasons },
         pages: urls.length,
         urls: [...urls],
         findings: findings.length,

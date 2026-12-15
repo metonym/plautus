@@ -83,8 +83,9 @@ ${p.bold("Usage")}
   readable text, stray scroll, sharp images and reduced motion,
   plus any rule the config or --rule names. URLs default to the
   config's, resolved against its baseUrl. Exits 1 when the verdict
-  fails: findings, baseline drift, or a budget run over. Needs
-  statius, loaded to drive the browser.
+  fails: findings, baseline drift, a missing baseline, or a findings
+  or layout-shift budget run over. Needs statius, loaded to drive
+  the browser.
 
 ${p.bold("Options")}
 ${CHECK_FLAGS(p)}

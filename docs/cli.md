@@ -115,7 +115,8 @@ so one repo keeps several stances in one file.
 a preset that names any of them replaces all three.
 
 Exit 0 is a passing verdict, 1 a failing one
-(findings, baseline drift, or a budget run over), and 2 is called wrong:
+(findings, baseline drift, a missing baseline in CI, or a findings or
+layout-shift budget run over), and 2 is called wrong:
 a bad flag or config, no statius or browser, or a page that didn't open.
 Every error names what to run next.
 
@@ -126,7 +127,8 @@ Within budget, No baseline or Failed, with the reasons behind it.
 Each names what it checked: the pages, the browser,
 the preset and the pages' file when they apply,
 and where `--report` wrote its page
-(`summary.preset`, `summary.urlsFile`, `summary.report`).
+(`summary.preset`, `summary.urlsFile`, `summary.report`);
+JSON carries the verdict as `summary.verdict`, its word and reasons.
 
 `--format human` (the default in a terminal) prints the verdict,
 then findings grouped by rule with the principle each breaks.
@@ -141,7 +143,10 @@ rule, kind, path, message, url, variant.
   "schemaVersion": 1,
   "ok": false,
   "command": "check",
-  "summary": { "pages": 1, "findings": 1, "rules": 9, "byRule": { "overflow": 1 } },
+  "summary": {
+    "verdict": { "word": "Failed", "reasons": ["1 finding"] },
+    "pages": 1, "findings": 1, "rules": 10, "byRule": { "overflow": 1 }
+  },
   "findings": [
     {
       "rule": "overflow",
