@@ -445,6 +445,19 @@ function isRuleValue(value: unknown): boolean {
   );
 }
 
+// Options only some rules read. Set on another rule they would do
+// nothing, so they fail where they're written instead.
+const RULE_ONLY: Readonly<Record<string, readonly string[]>> = {
+  ratio: ["proximity"],
+  items: ["proximity"],
+  tokensFile: ["tokens"],
+  colors: ["tokens"],
+  fontSizes: ["tokens"],
+  lineHeights: ["tokens"],
+  fontWeights: ["tokens"],
+  fromRoot: ["tokens"],
+};
+
 function parseRule(
   entry: unknown,
   i: number,
@@ -474,6 +487,16 @@ function parseRule(
     else options[key] = value;
   }
   if (ruleName === undefined || !isRuleName(ruleName)) return undefined;
+  const ratio = options["ratio"];
+  if (ratio !== undefined && !(typeof ratio === "number" && ratio > 0))
+    problems.push(`${where}ratio: expected a number above 0`);
+  for (const key of Object.keys(options)) {
+    const readers = RULE_ONLY[key];
+    if (readers !== undefined && !readers.includes(ruleName))
+      problems.push(
+        `${where}${key}: ${ruleName} doesn't read it; only ${readers.join(", ")} does`,
+      );
+  }
   return {
     ...options,
     rule: ruleName,

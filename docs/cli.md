@@ -50,6 +50,10 @@ so a generated route list needs no hand-copying into the config.
 Pages it names join `urls`.
 A rule entry takes the options its matcher takes,
 plus the `selector` to check instead of the page.
+An option only some rules read
+(`ratio` and `items` for `proximity`, `tokensFile` and the token sets
+for `tokens`) is a config error on any other rule,
+as is a `ratio` of 0 or less.
 A `--rule` flag adds a page-wide rule to the config's,
 and `--sweep` replaces the config's sweeps.
 
@@ -95,6 +99,8 @@ a sweep applied after the page opens
 and moves the page itself, so it isn't.
 Chromium reports layout shift; another browser exits 2 naming that
 instead of passing unmeasured.
+`touch` and `states` force states through DevTools,
+so on another browser check exits 2 before it launches.
 
 `--report <file>` also writes a standalone HTML experience page:
 the verdict, the budgets and baseline drift, counts by rule,

@@ -558,6 +558,12 @@ function request(
   options: RuleOptions,
   settings: ResolvedDefaults,
 ): RuleRequest {
+  // The page treats a ratio of 0 or less as unset, so a bad one would
+  // pass as the default instead of failing where it was written.
+  if (options.ratio !== undefined && !(options.ratio > 0))
+    throw new Error(
+      `plautus: ${RULE_PRINCIPLES[rule].matcher}: ratio is how many times wider the gap between groups must be, so it is above 0, not ${options.ratio}`,
+    );
   return {
     rule,
     tolerance: settings.tolerance,

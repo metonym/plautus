@@ -65,6 +65,10 @@ export interface CheckFinding {
   readonly variant: string;
 }
 
+// Rules that force hover or focus through DevTools, which only
+// Chromium has; on another browser check stops before it launches.
+const DEVTOOLS_RULES: ReadonlySet<RuleName> = new Set(["states", "touch"]);
+
 const DEFAULT_RULES: readonly RuleName[] = [
   "overflow",
   "borders",
@@ -797,6 +801,14 @@ export async function runCheck(
   const entries = effectiveRules(args, config);
   const variants = effectiveVariants(args, config);
   const browserName = args.browser ?? config.browser ?? "chromium";
+  if (browserName !== "chromium") {
+    const needs = entries.filter((entry) => DEVTOOLS_RULES.has(entry.rule));
+    if (needs.length > 0)
+      throw new PlautusError(
+        "PL_UNSUPPORTED",
+        `plautus check: ${[...new Set(needs.map((entry) => entry.rule))].join(", ")} forces states through DevTools, which ${browserName} lacks: run it on chromium`,
+      );
+  }
 
   const { browser, openPage } = await launchPage(
     browserName,
