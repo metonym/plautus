@@ -34,10 +34,6 @@
       "types": "./rules.d.ts",
       "default": "./src/rules.ts"
     },
-    "./check": {
-      "types": "./check.d.ts",
-      "default": "./src/check.ts"
-    },
     "./config": {
       "types": "./config.d.ts",
       "default": "./src/config.ts"
