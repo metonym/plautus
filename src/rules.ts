@@ -186,6 +186,14 @@ export const RULE_PRINCIPLES: Readonly<Record<RuleName, RulePrinciple>> = {
       "https://www.w3.org/WAI/WCAG22/Understanding/animation-from-interactions",
     why: "animation the user asked to reduce still moves what they cannot stop",
   },
+  touch: {
+    matcher: "toWorkOnTouch",
+    name: "Operability",
+    principle: "WCAG 1.4.13",
+    source:
+      "https://www.w3.org/WAI/WCAG22/Understanding/content-on-hover-or-focus",
+    why: "a control that only shows on hover hides from touch and keyboard users",
+  },
 };
 
 /** What every rule reads, settable once per suite with `setRuleDefaults`. */
@@ -757,9 +765,15 @@ function pageOf(scope: RuleScope, locator: RulesLocator): RulesPage {
 // The rules a page can't hold in one evaluate: a state forced through
 // DevTools, Tab pressed, or time let pass between two reads. Each runs
 // the page side in steps, and takes its marks off when done.
-type SteppedRule = "states" | "focus" | "still" | "order";
+type SteppedRule = "states" | "focus" | "still" | "order" | "touch";
 
-const STEPPED = new Set<RuleName>(["states", "focus", "still", "order"]);
+const STEPPED = new Set<RuleName>([
+  "states",
+  "focus",
+  "still",
+  "order",
+  "touch",
+]);
 
 function isStepped(rule: RuleName): rule is SteppedRule {
   return STEPPED.has(rule);
@@ -869,6 +883,88 @@ async function holdStates(steps: Steps): Promise<RuleResult> {
     await session.detach();
   }
   return { checked: marks.length, problems, summary: "elements", hover: [] };
+}
+
+// Forces hover on each hidden control's ancestors through DevTools,
+// which only Chromium has, and names the controls that only that
+// hover shows and a real focus does not: touch gets no tap target
+// until something is hovered, and neither does the keyboard.
+async function workOnTouch(steps: Steps): Promise<RuleResult> {
+  const { page } = steps;
+  if (!page.context)
+    throw new Error(
+      "plautus: toWorkOnTouch forces hover through the page's DevTools session, and this page has no context()",
+    );
+  const session = await page.context().newCDPSession(page);
+  const { marks = [] } = await stepOf(steps, "mark");
+  const problems: RuleProblem[] = [];
+  try {
+    await session.send("DOM.enable");
+    await session.send("CSS.enable");
+    const doc = await session.send("DOM.getDocument", { depth: 0 });
+    const root = field(field(doc, "root"), "nodeId");
+    const nodeIdOf = async (id: number): Promise<number | undefined> => {
+      const found = await session.send("DOM.querySelector", {
+        nodeId: root,
+        selector: `[data-plautus-mark="${id}"]`,
+      });
+      const nodeId = field(found, "nodeId");
+      return typeof nodeId === "number" && nodeId !== 0 ? nodeId : undefined;
+    };
+    const shownAfter = async (
+      id: number,
+      step: "shown" | "focusShown",
+    ): Promise<boolean> => {
+      const { boxes = [] } = await stepOf(steps, step, id);
+      const self = boxes.find((box) => box.key === "self");
+      return (
+        self !== undefined &&
+        self.box.right > self.box.left &&
+        self.box.bottom > self.box.top
+      );
+    };
+    let checked = 0;
+    for (const mark of marks) {
+      if (mark.ancestors === undefined) continue;
+      checked++;
+      if (mark.shown) continue;
+      const nodeIds: number[] = [];
+      for (const id of [mark.id, ...mark.ancestors]) {
+        const nodeId = await nodeIdOf(id);
+        if (nodeId !== undefined) nodeIds.push(nodeId);
+      }
+      let hoverShown = false;
+      try {
+        for (const nodeId of nodeIds)
+          await session.send("CSS.forcePseudoState", {
+            nodeId,
+            forcedPseudoClasses: ["hover"],
+          });
+        hoverShown = await shownAfter(mark.id, "shown");
+      } finally {
+        for (const nodeId of nodeIds)
+          await session
+            .send("CSS.forcePseudoState", {
+              nodeId,
+              forcedPseudoClasses: [],
+            })
+            .catch(() => undefined);
+      }
+      if (!hoverShown) continue;
+      if (await shownAfter(mark.id, "focusShown")) continue;
+      problems.push({
+        kind: "hover-only control",
+        path: mark.path,
+        message: `${mark.path} shows only on hover, so touch and keyboard users get no control until something is hovered`,
+      });
+    }
+    return { checked, problems, summary: "controls", hover: [] };
+  } finally {
+    await stepOf(steps, "clear");
+    await session.send("CSS.disable").catch(() => undefined);
+    await session.send("DOM.disable").catch(() => undefined);
+    await session.detach();
+  }
 }
 
 function statesMoved(
@@ -1142,6 +1238,8 @@ function runSteps(rule: SteppedRule, steps: Steps): Promise<RuleResult> {
       return readingOrder(steps);
     case "still":
       return holdStill(steps);
+    case "touch":
+      return workOnTouch(steps);
   }
 }
 
@@ -1362,6 +1460,8 @@ function verdict(
       return `${count(n)} of ${plural(checked, "control")} covered`;
     case "states":
       return `${count(paths(findings))} of ${plural(checked, "element")} move on ${(options.states ?? ["hover", "focus", "active"]).join(", ")}`;
+    case "touch":
+      return `${count(n)} of ${plural(checked, "control")} shown only on hover`;
     case "tokens":
       return `${plural(n, "value")} off the tokens`;
     case "spacing":
@@ -1440,6 +1540,7 @@ const LEAST: Readonly<Record<RuleName, number>> = {
   still: 1,
   order: 2,
   motion: 1,
+  touch: 1,
 };
 
 function ruleFailure(
@@ -1681,6 +1782,14 @@ function toRespectReducedMotion(
   return matchRule(this, received, "motion", options);
 }
 
+function toWorkOnTouch(
+  this: ExpectMatcherState,
+  received: unknown,
+  options: RuleDefaults = {},
+): MatcherReturnType | Promise<MatcherReturnType> {
+  return matchRule(this, received, "touch", options);
+}
+
 /**
  * The design rule matchers for `expect.extend`. Each holds a page, a
  * locator, or locators to one rule, and a failure names the principle,
@@ -1700,6 +1809,7 @@ function toRespectReducedMotion(
  * - `toBeClickable()`: nothing covers a control where a pointer lands.
  * - `toHoldBoxAcrossStates({ states })`: hover, focus and press move
  *   no box (Chromium).
+ * - `toWorkOnTouch()`: no control shows only on hover (Chromium).
  * - `toUseTokens({ colors, fontSizes, lineHeights, fontWeights,
  *   fromRoot })`: every color and type value is a token.
  * - `toFollowSpacingScale({ scale })`: padding, margin and gap are on
@@ -1739,6 +1849,7 @@ export const ruleMatchers: {
   readonly toHoldStill: typeof toHoldStill;
   readonly toFollowReadingOrder: typeof toFollowReadingOrder;
   readonly toRespectReducedMotion: typeof toRespectReducedMotion;
+  readonly toWorkOnTouch: typeof toWorkOnTouch;
 } = {
   toBeAligned,
   toKeepPitch,
@@ -1759,4 +1870,5 @@ export const ruleMatchers: {
   toHoldStill,
   toFollowReadingOrder,
   toRespectReducedMotion,
+  toWorkOnTouch,
 };

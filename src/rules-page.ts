@@ -35,15 +35,25 @@ export type RuleName =
   | "focus"
   | "still"
   | "order"
-  | "motion";
+  | "motion"
+  | "touch";
 
 // The steps of a rule the node side drives between evaluates, since
 // forcing a state, pressing Tab and waiting can't happen in one: `mark`
 // numbers the elements it holds with `data-plautus-mark`, `focus` focuses
 // the first, `rects` reads one and its siblings, `active` reads the
-// focused one, `boxes` reads every box, and `clear` takes the marks off.
+// focused one, `boxes` reads every box, `shown` reads one element's
+// visibility and `focusShown` reads it after focusing the element,
+// and `clear` takes the marks off.
 export type RuleStep =
-  "mark" | "focus" | "rects" | "active" | "boxes" | "clear";
+  | "mark"
+  | "focus"
+  | "rects"
+  | "active"
+  | "boxes"
+  | "shown"
+  | "focusShown"
+  | "clear";
 
 // The design tokens `toUseTokens` allows, as CSS values; `null` leaves
 // a kind unchecked unless the root's custom properties hold some.
@@ -146,6 +156,11 @@ export interface RuleMark {
   readonly box: Box;
   readonly siblings: readonly RuleBox[];
   readonly look: RuleLook | null;
+  // For `touch`, because the driver forces hover on a control's
+  // ancestors and must know whether it showed at rest: only the
+  // controls `touch` marks carry these two fields.
+  readonly shown?: boolean;
+  readonly ancestors?: readonly number[];
   // Half the line height, the row tolerance reading order allows.
   readonly row: number;
   readonly rtl: boolean;
@@ -1443,7 +1458,7 @@ export async function measureRules(
     );
   const isPage = (el: Element): boolean =>
     el === el.ownerDocument.documentElement || el === el.ownerDocument.body;
-  const controls = (): Element[] =>
+  const controlEls = (): Element[] =>
     inOrder(
       roots.flatMap((root) => {
         const found = inside(root).filter((node) => node.matches(CONTROLS));
@@ -1451,7 +1466,14 @@ export async function measureRules(
           !isPage(root) && (root.matches(CONTROLS) || found.length === 0);
         return own ? [root, ...found] : found;
       }),
-    ).filter(usable);
+    );
+  const controls = (): Element[] => controlEls().filter(usable);
+  // Every control, shown or not, because `touch` must see the ones
+  // a hover hides; disabled and inert ones can never be operated.
+  const touchControls = (): Element[] =>
+    controlEls().filter(
+      (el) => !el.matches(":disabled") && !closestUp(el, "[inert]"),
+    );
   const sizeOf = (box: Box): string =>
     `${px(box.right - box.left)} x ${px(box.bottom - box.top)}`;
   const boxOf = (el: Element): Box => {
@@ -2377,10 +2399,64 @@ export async function measureRules(
       }));
   };
 
+  // Marks every control in the scope, shown or not, and each one's
+  // ancestors, because `touch` forces hover on those ancestors and
+  // asks which controls only that hover shows.
+  const touchMarks = (): RuleResult => {
+    const byEl = new Map<Element, number>();
+    const marks: RuleMark[] = [];
+    const markOf = (el: Element, ancestors?: readonly number[]): number => {
+      const existing = byEl.get(el);
+      if (existing !== undefined) {
+        if (ancestors !== undefined) {
+          const prior = marks[existing];
+          if (prior !== undefined) marks[existing] = { ...prior, ancestors };
+        }
+        return existing;
+      }
+      const id = marks.length;
+      byEl.set(el, id);
+      el.setAttribute("data-plautus-mark", String(id));
+      marks.push({
+        id,
+        path: path(el),
+        box: boxOf(el),
+        siblings: [],
+        look: null,
+        shown: shown(el),
+        ...(ancestors === undefined ? {} : { ancestors }),
+        row: 0,
+        rtl: rtl(el),
+        field: false,
+      });
+      return id;
+    };
+    const found = touchControls();
+    const chains = new Map<Element, readonly number[]>();
+    for (const el of found) {
+      const chain: number[] = [];
+      let parent = el.parentElement;
+      while (parent !== null && !isPage(parent)) {
+        chain.push(markOf(parent));
+        parent = parent.parentElement;
+      }
+      chains.set(el, chain);
+    }
+    for (const el of found) markOf(el, chains.get(el) ?? []);
+    return {
+      checked: found.length,
+      problems: [],
+      summary: "controls",
+      hover: [],
+      marks,
+    };
+  };
+
   // Numbers the elements a stepped rule holds, so later steps find them
   // again: for `states` the scope's elements and the controls in them;
   // for `focus` and `order` what Tab reaches in the scope, up to `max`.
   const markAll = (): RuleResult => {
+    if (request.rule === "touch") return touchMarks();
     const tabbable = request.rule === "focus" || request.rule === "order";
     if (tabbable && document.activeElement instanceof HTMLElement)
       document.activeElement.blur();
@@ -2447,6 +2523,33 @@ export async function measureRules(
             ...siblingsOf(el),
           ],
         };
+      }
+      case "shown":
+      case "focusShown": {
+        // A transition would show the element halfway, so it ends first.
+        finishTransitions();
+        const el = marked(request.id ?? 0);
+        if (!el) return empty;
+        let reachable = true;
+        if (now === "focusShown") {
+          if (el instanceof HTMLElement || el instanceof SVGElement) el.focus();
+          reachable = document.activeElement === el;
+        }
+        const isShown = reachable && shown(el);
+        const result: RuleResult = {
+          ...empty,
+          boxes: [
+            {
+              key: "self",
+              path: path(el),
+              box: isShown
+                ? boxOf(el)
+                : { left: 0, right: 0, top: 0, bottom: 0 },
+            },
+          ],
+        };
+        if (now === "focusShown" && el instanceof HTMLElement) el.blur();
+        return result;
       }
       case "active": {
         let el = document.activeElement;
@@ -2537,6 +2640,7 @@ export async function measureRules(
       case "focus":
       case "still":
       case "order":
+      case "touch":
         throw new Error(`plautus: ${rule} runs in steps`);
     }
   };

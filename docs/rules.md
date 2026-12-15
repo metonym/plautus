@@ -58,6 +58,7 @@ across runs and machines.
 | Operability | `toHaveSingleRing` | `ring` | yes |
 | Operability | `toShowFocus` | `focus` | yes |
 | Operability | `toFollowReadingOrder` | `order` | opt-in |
+| Operability | `toWorkOnTouch` | `touch` | yes, Chromium |
 | Stability | `toHoldBoxAcrossStates` | `states` | yes, Chromium |
 | Stability | `toHoldStill` | `still` | yes |
 | Fidelity | `toHaveSharpImages` | `images` | yes |
@@ -348,6 +349,24 @@ An inline link in a sentence is exempt.
 
 ```ts
 await rulesExpect(page.getByRole("toolbar")).toHaveTargetSize();
+```
+
+### Touch
+
+WCAG 1.4.13 Content on Hover or Focus:
+a control that only appears while its container is hovered has no tap
+target on touch and no stop on keyboard (`hover-only control`).
+Source:
+[Content on hover or focus](https://www.w3.org/WAI/WCAG22/Understanding/content-on-hover-or-focus).
+
+`toWorkOnTouch()` forces hover on each hidden control's ancestors
+(Chromium, through DevTools) and fails the ones only that hover shows.
+A control that also shows when focused passes,
+because a tap and Tab both focus it.
+A control that never shows on hover at all is left alone.
+
+```ts
+await rulesExpect(page).toWorkOnTouch();
 ```
 
 ### Focus visible
