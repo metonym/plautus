@@ -85,7 +85,14 @@ the count, and how far over it ran.
 
 `--cls <max>` fails past that cumulative layout shift
 while a page mounts, measured from navigation to settle.
-`summary.cls` reports the budget and the worst page's shift.
+It is a budget of its own, apart from findings:
+neither `--budget` nor a baseline lets a shift through.
+`summary.cls` reports the budget, the worst shift, and `over`,
+each page and variant past it with its score.
+A width, color or motion sweep reloads the page and is measured;
+a sweep applied after the page opens
+(`rtl`, `ltr`, `pseudo`, `zoom`, `spacing`) shares the default's mount
+and moves the page itself, so it isn't.
 Chromium reports layout shift; another browser exits 2 naming that
 instead of passing unmeasured.
 

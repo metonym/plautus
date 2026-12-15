@@ -16,7 +16,17 @@ export interface ReportData {
         readonly over: number;
       }
     | undefined;
-  readonly cls: { readonly budget: number; readonly worst: number } | undefined;
+  readonly cls:
+    | {
+        readonly budget: number;
+        readonly worst: number;
+        readonly over: readonly {
+          readonly url: string;
+          readonly variant: string;
+          readonly score: number;
+        }[];
+      }
+    | undefined;
   readonly baseline:
     | {
         readonly name: string;
@@ -63,6 +73,12 @@ footer { margin-top: 2.5rem; color: #333333; font-size: 0.875rem; }
 }
 `;
 
+// Three significant figures, as every plautus number prints, so a
+// small shift reads 0.000466 instead of rounding to 0.000.
+export function significant(value: number): string {
+  return value === 0 ? "0" : String(Number(value.toPrecision(3)));
+}
+
 /** What a check run concluded: one word, then the facts behind it. */
 export interface CheckVerdict {
   readonly ok: boolean;
@@ -73,7 +89,7 @@ export interface CheckVerdict {
 // The terminal, the agent text and the experience page all lead
 // with this, so the three can't disagree about a run.
 export function checkVerdict(
-  data: Pick<ReportData, "ok" | "findings" | "budget" | "baseline">,
+  data: Pick<ReportData, "ok" | "findings" | "budget" | "baseline" | "cls">,
 ): CheckVerdict {
   const { ok, budget, baseline } = data;
   const findings = data.findings.length;
@@ -115,6 +131,10 @@ export function checkVerdict(
   } else if (findings > 0) reasons.push(plural(findings, "finding"));
   if (budget !== undefined && budget.over > 0)
     reasons.push(`over the budget of ${budget.limit} by ${budget.over}`);
+  if (data.cls !== undefined && data.cls.over.length > 0)
+    reasons.push(
+      `layout shift ${significant(data.cls.worst)} past ${data.cls.budget} on ${plural(data.cls.over.length, "page")}`,
+    );
   return { ok, word: "Failed", reasons };
 }
 
@@ -139,14 +159,14 @@ export function renderExperiencePage(data: ReportData): string {
       `<tr><td>Findings budget</td><td>${data.budget.findings} of ${data.budget.limit} findings${data.budget.over > 0 ? `, over by ${data.budget.over}` : ""}</td></tr>`,
     );
   if (data.cls !== undefined) {
-    // Below a thousandth, three decimals would round a real shift
-    // to zero, so small scores keep five.
-    const worst =
-      data.cls.worst > 0 && data.cls.worst < 0.001
-        ? data.cls.worst.toFixed(5)
-        : data.cls.worst.toFixed(3);
+    const over = data.cls.over
+      .map(
+        (entry) =>
+          `<br>${significant(entry.score)} on <code>${escapeHtml(entry.url)}</code> &middot; ${escapeHtml(entry.variant)}`,
+      )
+      .join("");
     budgetRows.push(
-      `<tr><td>Layout shift on mount</td><td>worst ${worst} of ${data.cls.budget}</td></tr>`,
+      `<tr><td>Layout shift on mount</td><td>worst ${significant(data.cls.worst)} of ${data.cls.budget}${over}</td></tr>`,
     );
   }
   if (data.baseline !== undefined)

@@ -23,6 +23,7 @@ import {
   type CheckVerdict,
   checkVerdict,
   renderExperiencePage,
+  significant,
 } from "./report.ts";
 import {
   findRuleProblemsMany,
@@ -84,13 +85,6 @@ const AXE_PRINCIPLE: CheckPrinciple = {
   why: "a page a person can't operate excludes them",
 };
 
-const CLS_PRINCIPLE: CheckPrinciple = {
-  name: "Stability",
-  principle: "nothing shifts under the user",
-  source: "https://web.dev/articles/cls",
-  why: "content that moves as the page loads moves what the reader aims at",
-};
-
 /** The mount-shift score the observer below accumulates on `window`. */
 declare global {
   interface Window {
@@ -104,19 +98,20 @@ declare global {
 // navigation, so a variant reload measures its own mount. A
 // browser without layout-shift reporting leaves the supported
 // flag false, which check names instead of passing silently.
+// observe() ignores an entry type it doesn't know rather than
+// throwing, so support is read from supportedEntryTypes.
 const CLS_INIT_SCRIPT = `
 window.__plautusCls = 0;
-window.__plautusClsSupported = false;
-try {
+window.__plautusClsSupported =
+  typeof PerformanceObserver === "function" &&
+  Array.isArray(PerformanceObserver.supportedEntryTypes) &&
+  PerformanceObserver.supportedEntryTypes.includes("layout-shift");
+if (window.__plautusClsSupported) {
   new PerformanceObserver((list) => {
     for (const entry of list.getEntries()) {
       if (!entry.hadRecentInput) window.__plautusCls += entry.value;
     }
   }).observe({ type: "layout-shift", buffered: true });
-  window.__plautusClsSupported = true;
-} catch {
-  // No layout-shift reporting here: the score stays 0 and the
-  // supported flag stays false for check to report.
 }
 `;
 
@@ -236,10 +231,23 @@ interface CheckPage extends SweepPage {
   addInitScript(source: string): Promise<void>;
 }
 
+/** One page and variant's layout shift on mount. */
+interface ClsScore {
+  readonly url: string;
+  readonly variant: string;
+  readonly score: number;
+}
+
 /** What one page and variant yielded: its findings and mount shift. */
 interface Collected {
   readonly findings: CheckFinding[];
-  readonly cls: number | undefined;
+  readonly cls: ClsScore | undefined;
+}
+
+/** What the whole run yielded: findings, and each measured mount shift. */
+interface CollectedAll {
+  readonly findings: CheckFinding[];
+  readonly cls: readonly ClsScore[];
 }
 
 async function collectVariant(
@@ -260,9 +268,12 @@ async function collectVariant(
     for (const axis of after) await axis.apply(page, start);
     await settlePage(page);
     // Read the mount shift now, because rule probes after this
-    // point move things the observer could count as shifts.
-    let clsScore: number | undefined;
-    if (clsBudget !== undefined) {
+    // point move things the observer could count as shifts. A
+    // sweep applied after the page opens (rtl, pseudo, text
+    // spacing, text zoom, container) shares the default's mount
+    // and shifts the page itself, so it isn't measured.
+    let cls: ClsScore | undefined;
+    if (clsBudget !== undefined && after.length === 0) {
       const read = await page.evaluate(
         () => ({
           score: window.__plautusCls ?? 0,
@@ -275,17 +286,7 @@ async function collectVariant(
           "PL_UNSUPPORTED",
           "plautus check: this browser doesn't report layout shift, so --cls can't measure it: run it on chromium",
         );
-      clsScore = read.score;
-      if (read.score > clsBudget)
-        findings.push({
-          rule: "cls",
-          kind: "layout shift",
-          path: "page",
-          message: `cumulative layout shift ${read.score.toFixed(3)} on mount, over the ${clsBudget} budget`,
-          principle: CLS_PRINCIPLE,
-          url,
-          variant: variant.name,
-        });
+      cls = { url, variant: variant.name, score: read.score };
     }
     // One measurement per scope: entries sharing a selector run
     // as a batch, so a default check walks the page once.
@@ -347,7 +348,7 @@ async function collectVariant(
         });
       }
     }
-    return { findings, cls: clsScore };
+    return { findings, cls };
   } finally {
     for (const axis of [...after].reverse()) await axis.reset(page, start);
     for (const axis of [...before].reverse()) await axis.reset(page, start);
@@ -402,15 +403,20 @@ function humanText(
   if (baseline !== undefined) lines.push(`  ${paint.dim(baseline.note)}`);
   if (budget !== undefined) lines.push(`  ${paint.dim(budgetLine(budget))}`);
   if (clsOutcome !== undefined)
-    lines.push(`  ${paint.dim(clsLine(clsOutcome))}`);
+    for (const line of clsLines(clsOutcome)) lines.push(`  ${paint.dim(line)}`);
   return lines.join("\n");
 }
 
 const budgetLine = (budget: BudgetOutcome): string =>
   `budget: ${budget.findings} of ${budget.limit} findings${budget.over > 0 ? `, over by ${budget.over}` : ""}`;
 
-const clsLine = (cls: ClsOutcome): string =>
-  `layout shift on mount: ${cls.worst > 0 && cls.worst < 0.001 ? cls.worst.toFixed(5) : cls.worst.toFixed(3)} of ${cls.budget}`;
+const clsLines = (cls: ClsOutcome): string[] => [
+  `layout shift on mount: worst ${significant(cls.worst)} of ${cls.budget}`,
+  ...cls.over.map(
+    (entry) =>
+      `${significant(entry.score)} on ${entry.url}${entry.variant === "default" ? "" : ` · ${entry.variant}`}`,
+  ),
+];
 
 // Verdict first, then what was checked and every limit, so an agent
 // reads the same facts as the terminal and the JSON before the rows.
@@ -433,7 +439,7 @@ function agentText(
   ];
   if (baseline !== undefined) lines.push(baseline.note);
   if (budget !== undefined) lines.push(budgetLine(budget));
-  if (clsOutcome !== undefined) lines.push(clsLine(clsOutcome));
+  if (clsOutcome !== undefined) lines.push(...clsLines(clsOutcome));
   for (const finding of findings)
     lines.push(
       `${finding.rule}\t${finding.kind}\t${finding.path}\t${finding.message}\t${finding.url}\t${finding.variant}`,
@@ -531,7 +537,7 @@ async function collectAll(
   entries: readonly RuleConfig[],
   axe: boolean,
   clsBudget: number | undefined,
-): Promise<Collected> {
+): Promise<CollectedAll> {
   const jobs = urls.flatMap((url) =>
     variants.map((variant) => ({ url, variant })),
   );
@@ -569,10 +575,9 @@ async function collectAll(
   }
   const findings: CheckFinding[] = [];
   const seen = new Set<string>();
-  let worst: number | undefined;
+  const cls: ClsScore[] = [];
   for (const found of perJob) {
-    if (found.cls !== undefined)
-      worst = worst === undefined ? found.cls : Math.max(worst, found.cls);
+    if (found.cls !== undefined) cls.push(found.cls);
     for (const finding of found.findings) {
       const key = `${finding.url}\n${finding.variant}\n${finding.rule}\n${finding.kind}\n${finding.path}\n${finding.message}`;
       if (seen.has(key)) continue;
@@ -580,7 +585,7 @@ async function collectAll(
       findings.push(finding);
     }
   }
-  return { findings, cls: worst };
+  return { findings, cls };
 }
 
 /** One finding as a check baseline names it. */
@@ -602,6 +607,8 @@ interface BudgetOutcome {
 interface ClsOutcome {
   readonly budget: number;
   readonly worst: number;
+  /** Each page and variant whose mount shifted past the budget. */
+  readonly over: readonly ClsScore[];
 }
 
 interface BaselineOutcome {
@@ -776,7 +783,7 @@ export async function runCheck(
 
   const clsLimit = args.cls ?? config.cls;
   let findings: CheckFinding[];
-  let clsWorst: number | undefined;
+  let clsScores: readonly ClsScore[];
   try {
     const collected = await collectAll(
       openPage,
@@ -787,7 +794,7 @@ export async function runCheck(
       clsLimit,
     );
     findings = collected.findings;
-    clsWorst = collected.cls;
+    clsScores = collected.cls;
   } finally {
     await browser.close();
   }
@@ -815,9 +822,13 @@ export async function runCheck(
           over: Math.max(0, findings.length - budgetLimit),
         };
   const clsOutcome: ClsOutcome | undefined =
-    clsLimit === undefined || clsWorst === undefined
+    clsLimit === undefined
       ? undefined
-      : { budget: clsLimit, worst: clsWorst };
+      : {
+          budget: clsLimit,
+          worst: Math.max(0, ...clsScores.map((entry) => entry.score)),
+          over: clsScores.filter((entry) => entry.score > clsLimit),
+        };
 
   const byRule: Record<string, number> = {};
   const byKind: Record<string, number> = {};
@@ -826,7 +837,10 @@ export async function runCheck(
     byKind[finding.kind] = (byKind[finding.kind] ?? 0) + 1;
   }
   const elapsedS = `${((performance.now() - started) / 1000).toPrecision(3)} s`;
+  // The shift budget stands apart from findings, so neither a
+  // baseline nor a findings budget can let a shift through.
   const ok =
+    (clsOutcome === undefined || clsOutcome.over.length === 0) &&
     (settled === undefined || settled.ok) &&
     (budget === undefined
       ? settled !== undefined || findings.length === 0
@@ -845,6 +859,7 @@ export async function runCheck(
     ok,
     findings,
     budget,
+    cls: clsOutcome,
     baseline: baselineSummary,
   });
   const reportPath = args.report ?? config.report;
