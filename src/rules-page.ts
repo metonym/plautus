@@ -2544,6 +2544,9 @@ export async function measureRules(
         let reachable = true;
         if (now === "focusShown") {
           if (el instanceof HTMLElement || el instanceof SVGElement) el.focus();
+          // Focus starts its own transitions, such as a fade in on
+          // :focus-within, which must end before the element is read.
+          finishTransitions();
           reachable = document.activeElement === el;
         }
         const isShown = reachable && shown(el);
