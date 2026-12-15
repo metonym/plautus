@@ -291,6 +291,7 @@ export type {
   TabOptions,
   TargetSizeOptions,
   TokensOptions,
+  TouchOptions,
 } from "./rules.ts";
 export {
   findRuleProblems,

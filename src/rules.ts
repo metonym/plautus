@@ -330,7 +330,10 @@ export interface RuleOptions extends RuleDefaults {
   readonly maxLineChars?: number;
   /** `toHaveNoStrayScroll`: the most a stray scroll moves, in CSS px. */
   readonly maxPx?: number;
-  /** `toShowFocus`, `toFollowReadingOrder`: the most focus stops. */
+  /**
+   * `toShowFocus`, `toFollowReadingOrder`: the most focus stops;
+   * `toWorkOnTouch`: the most hidden controls probed.
+   */
   readonly max?: number;
   /** `toHoldStill`: how long the page holds still, in ms. */
   readonly ms?: number;
@@ -402,6 +405,12 @@ export interface ReadableOptions extends RuleDefaults {
 export interface StrayScrollOptions extends RuleDefaults {
   /** The most a stray scroll moves, in CSS px. Default 4. */
   readonly maxPx?: number;
+}
+
+/** Options for `toWorkOnTouch`. */
+export interface TouchOptions extends RuleDefaults {
+  /** The most hidden controls to probe with a forced hover. Default 50. */
+  readonly max?: number;
 }
 
 /** Options for `toShowFocus` and `toFollowReadingOrder`. */
@@ -909,13 +918,20 @@ async function workOnTouch(steps: Steps): Promise<RuleResult> {
     await session.send("CSS.enable");
     const doc = await session.send("DOM.getDocument", { depth: 0 });
     const root = field(field(doc, "root"), "nodeId");
+    // Controls share most of their ancestors, so each one's node is
+    // looked up once for the whole run, not once per control.
+    const nodeIds = new Map<number, number | undefined>();
     const nodeIdOf = async (id: number): Promise<number | undefined> => {
+      if (nodeIds.has(id)) return nodeIds.get(id);
       const found = await session.send("DOM.querySelector", {
         nodeId: root,
         selector: `[data-plautus-mark="${id}"]`,
       });
       const nodeId = field(found, "nodeId");
-      return typeof nodeId === "number" && nodeId !== 0 ? nodeId : undefined;
+      const known =
+        typeof nodeId === "number" && nodeId !== 0 ? nodeId : undefined;
+      nodeIds.set(id, known);
+      return known;
     };
     const shownAfter = async (
       id: number,
@@ -934,21 +950,21 @@ async function workOnTouch(steps: Steps): Promise<RuleResult> {
       if (mark.ancestors === undefined) continue;
       checked++;
       if (mark.shown) continue;
-      const nodeIds: number[] = [];
+      const chain: number[] = [];
       for (const id of [mark.id, ...mark.ancestors]) {
         const nodeId = await nodeIdOf(id);
-        if (nodeId !== undefined) nodeIds.push(nodeId);
+        if (nodeId !== undefined) chain.push(nodeId);
       }
       let hoverShown = false;
       try {
-        for (const nodeId of nodeIds)
+        for (const nodeId of chain)
           await session.send("CSS.forcePseudoState", {
             nodeId,
             forcedPseudoClasses: ["hover"],
           });
         hoverShown = await shownAfter(mark.id, "shown");
       } finally {
-        for (const nodeId of nodeIds)
+        for (const nodeId of chain)
           await session
             .send("CSS.forcePseudoState", {
               nodeId,
@@ -1799,7 +1815,7 @@ function toRespectReducedMotion(
 function toWorkOnTouch(
   this: ExpectMatcherState,
   received: unknown,
-  options: RuleDefaults = {},
+  options: TouchOptions = {},
 ): MatcherReturnType | Promise<MatcherReturnType> {
   return matchRule(this, received, "touch", options);
 }
@@ -1823,7 +1839,7 @@ function toWorkOnTouch(
  * - `toBeClickable()`: nothing covers a control where a pointer lands.
  * - `toHoldBoxAcrossStates({ states })`: hover, focus and press move
  *   no box (Chromium).
- * - `toWorkOnTouch()`: no control shows only on hover (Chromium).
+ * - `toWorkOnTouch({ max })`: no control shows only on hover (Chromium).
  * - `toUseTokens({ colors, fontSizes, lineHeights, fontWeights,
  *   fromRoot })`: every color and type value is a token.
  * - `toFollowSpacingScale({ scale })`: padding, margin and gap are on

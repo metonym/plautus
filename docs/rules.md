@@ -371,6 +371,8 @@ Source:
 A control that also shows when focused passes,
 because a tap and Tab both focus it.
 A control that never shows on hover at all is left alone.
+`max` (default 50) caps how many hidden controls it probes,
+since each costs a forced hover on every ancestor.
 
 ```ts
 await rulesExpect(page).toWorkOnTouch();

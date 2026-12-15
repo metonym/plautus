@@ -2435,9 +2435,16 @@ export async function measureRules(
       });
       return id;
     };
-    const found = touchControls();
+    // Each hidden control costs a hover forced on its every ancestor,
+    // so at most `max` are probed, as Tab stops are for `focus`.
+    const candidates = touchControls();
+    const hidden = candidates
+      .filter((el) => !shown(el))
+      .slice(0, request.max ?? 50);
+    const probed = new Set(hidden);
+    const found = candidates.filter((el) => shown(el) || probed.has(el));
     const chains = new Map<Element, readonly number[]>();
-    for (const el of found) {
+    for (const el of hidden) {
       const chain: number[] = [];
       let parent = el.parentElement;
       while (parent !== null && !isPage(parent)) {
