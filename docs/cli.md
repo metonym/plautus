@@ -44,6 +44,10 @@ export default {
 ```
 
 `url` names one page instead of `urls`.
+`urlsFile` reads the pages from a file beside the config instead,
+one per line (`#` lines are comments),
+so a generated route list needs no hand-copying into the config.
+Pages it names join `urls`.
 A rule entry takes the options its matcher takes,
 plus the `selector` to check instead of the page.
 A `--rule` flag adds a page-wide rule to the config's,

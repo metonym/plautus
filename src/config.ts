@@ -23,6 +23,8 @@ export interface PresetConfig {
   readonly url?: string;
   /** The pages to check, each resolved against `baseUrl`. */
   readonly urls?: readonly string[];
+  /** A file of pages to check, one per line, beside the config. */
+  readonly urlsFile?: string;
   /** Where relative URLs resolve, as `http://localhost:5173`. */
   readonly baseUrl?: string;
   /** The browser to launch. Default `chromium`. */
@@ -43,6 +45,8 @@ export interface PlautusConfig {
   readonly url?: string;
   /** The pages to check, each resolved against `baseUrl`. */
   readonly urls?: readonly string[];
+  /** A file of pages to check, one per line, beside the config. */
+  readonly urlsFile?: string;
   /** Where relative URLs resolve, as `http://localhost:5173`. */
   readonly baseUrl?: string;
   /** The browser to launch. Default `chromium`. */

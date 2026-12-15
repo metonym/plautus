@@ -10,6 +10,7 @@ const NAMES = ["plautus.config.ts", "plautus.config.json"];
 const KEYS = [
   "url",
   "urls",
+  "urlsFile",
   "baseUrl",
   "browser",
   "baseline",
@@ -212,6 +213,15 @@ function union<T>(
   return [...new Set([...(listed ?? []), ...fromFile])];
 }
 
+// One page per line, so a generated route list (a sitemap, a docs
+// manifest) feeds check without being copied into the config by hand.
+export function parseUrlsFile(text: string): string[] {
+  return text
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line !== "" && !line.startsWith("#"));
+}
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
@@ -380,6 +390,7 @@ export function parseConfig(
   const url = optionalString(config, "url", where, problems);
   const baseUrl = optionalString(config, "baseUrl", where, problems);
   const urls = stringList(config, "urls", where, problems);
+  const urlsFile = optionalString(config, "urlsFile", where, problems);
   const sweeps = stringList(config, "sweeps", where, problems);
 
   let browser: ResolvedConfig["browser"];
@@ -444,6 +455,7 @@ export function parseConfig(
     file,
     ...(url === undefined ? {} : { url }),
     ...(urls === undefined ? {} : { urls }),
+    ...(urlsFile === undefined ? {} : { urlsFile }),
     ...(baseUrl === undefined ? {} : { baseUrl }),
     ...(browser === undefined ? {} : { browser }),
     ...(baseline === undefined ? {} : { baseline }),
@@ -486,14 +498,33 @@ export async function loadConfig(
   }
   const config = parseConfig(raw, shown, preset);
   const listed = config.rules;
-  if (
-    listed === undefined ||
-    listed.every((rule) => rule.tokensFile === undefined)
-  )
-    return config;
+  const readsTokens =
+    listed !== undefined &&
+    listed.some((rule) => rule.tokensFile !== undefined);
+  if (config.urlsFile === undefined && !readsTokens) return config;
   const dir = dirname(path);
+  let urls = config.urls;
+  if (config.urlsFile !== undefined) {
+    const urlsPath = resolve(dir, config.urlsFile);
+    let text: string;
+    try {
+      text = await Bun.file(urlsPath).text();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      throw new PlautusError(
+        "PL_CONFIG",
+        `plautus config: ${shown}: urlsFile ${JSON.stringify(config.urlsFile)}: ${message}`,
+        { cause: error },
+      );
+    }
+    const fromFile = parseUrlsFile(text);
+    urls =
+      fromFile.length === 0 && config.urls === undefined
+        ? undefined
+        : [...new Set([...fromFile, ...(config.urls ?? [])])];
+  }
   const rules: RuleConfig[] = [];
-  for (const rule of listed) {
+  for (const rule of listed ?? []) {
     if (rule.tokensFile === undefined) {
       rules.push(rule);
       continue;
@@ -523,5 +554,9 @@ export async function loadConfig(
       ...(fontWeights === undefined ? {} : { fontWeights }),
     });
   }
-  return { ...config, rules };
+  return {
+    ...config,
+    ...(urls === undefined ? {} : { urls }),
+    ...(listed === undefined ? {} : { rules }),
+  };
 }
