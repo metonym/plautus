@@ -30,6 +30,22 @@
       "types": "./index.d.ts",
       "default": "./src/index.ts"
     },
+    "./rules": {
+      "types": "./rules.d.ts",
+      "default": "./src/rules.ts"
+    },
+    "./check": {
+      "types": "./check.d.ts",
+      "default": "./src/check.ts"
+    },
+    "./config": {
+      "types": "./config.d.ts",
+      "default": "./src/config.ts"
+    },
+    "./errors": {
+      "types": "./errors.d.ts",
+      "default": "./src/errors.ts"
+    },
     "./package.json": "./package.json"
   },
   "bin": {

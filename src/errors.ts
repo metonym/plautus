@@ -47,7 +47,7 @@ export class PlautusError extends Error {
   }
 }
 
-// Every error leaves as a PlautusError, so --json always has a code.
+/** Every error leaves as a PlautusError, so `--json` always has a code. */
 export function toPlautusError(error: unknown): PlautusError {
   if (error instanceof PlautusError) return error;
   const message = error instanceof Error ? error.message : String(error);

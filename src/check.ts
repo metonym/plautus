@@ -746,6 +746,12 @@ function settleCheckBaseline(
   };
 }
 
+/**
+ * Runs one `plautus check`: opens each page, settles it, runs the
+ * configured rules and sweeps, then applies the baseline, the
+ * findings budget and the layout-shift budget. Returns the exit
+ * code and the outcome to print, as JSON or text.
+ */
 export async function runCheck(
   args: Args,
   config: ResolvedConfig,

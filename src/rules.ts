@@ -1410,8 +1410,10 @@ export async function findRuleProblemsMany(
   return findings;
 }
 
-// The principle, as every plautus matcher ends its message with one:
-// the last dim footer line, so a reader finds it in the same place.
+/**
+ * The principle as one line, so every matcher ends its message with
+ * the same footer a reader learns to look for.
+ */
 export function principleLine(rule: RuleName): string {
   const entry = RULE_PRINCIPLES[rule];
   return `${entry.name} (${entry.principle})`;
