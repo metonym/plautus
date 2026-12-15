@@ -123,7 +123,80 @@ function addSplitSets(
   }
 }
 
-// A token file value carries no type, so each one is classified as
+/** The one kind a typed or well-named token is, or `skip` for none. */
+type TokenKind = "color" | "fontSize" | "lineHeight" | "fontWeight" | "skip";
+
+// W3C design-token types that settle a kind alone; `dimension` and
+// `number` don't, so the token's name decides those.
+const TYPE_KINDS: Readonly<Record<string, TokenKind>> = {
+  color: "color",
+  fontWeight: "fontWeight",
+  fontFamily: "skip",
+  duration: "skip",
+  cubicBezier: "skip",
+  shadow: "skip",
+  border: "skip",
+  strokeStyle: "skip",
+  transition: "skip",
+  gradient: "skip",
+};
+
+// Checked in order, so `line-height` is a line height before
+// `height` reads as a layout length.
+const NAME_KINDS: readonly (readonly [RegExp, TokenKind])[] = [
+  [/line-?height|leading/, "lineHeight"],
+  [/weight/, "fontWeight"],
+  [/font-?size|text-?size/, "fontSize"],
+  [/colou?r/, "color"],
+  [
+    /spac|gap|radius|duration|delay|easing|z-?index|shadow|family|breakpoint|opacity|width|height|inset/,
+    "skip",
+  ],
+];
+
+const WEIGHT_NAMES: Readonly<Record<string, number>> = {
+  thin: 100,
+  hairline: 100,
+  "extra-light": 200,
+  extralight: 200,
+  light: 300,
+  normal: 400,
+  regular: 400,
+  medium: 500,
+  "semi-bold": 600,
+  semibold: 600,
+  bold: 700,
+  "extra-bold": 800,
+  extrabold: 800,
+  black: 900,
+  heavy: 900,
+};
+
+function tokenKind(
+  type: string | undefined,
+  name: string,
+): TokenKind | undefined {
+  const typed = type === undefined ? undefined : TYPE_KINDS[type];
+  if (typed !== undefined) return typed;
+  const lower = name.toLowerCase();
+  for (const [pattern, kind] of NAME_KINDS)
+    if (pattern.test(lower)) return kind;
+  return undefined;
+}
+
+// A W3C dimension may be `{ value, unit }` instead of a string.
+function tokenValue(value: unknown): unknown {
+  if (!isRecord(value)) return value;
+  const amount = value["value"];
+  const unit = value["unit"];
+  return typeof amount === "number" && typeof unit === "string"
+    ? `${amount}${unit}`
+    : value;
+}
+
+// A token's kind comes from its `$type`, else its name (a custom
+// property's, or a JSON token's key path), so a spacing token isn't
+// read as a font size. A token with neither is classified as
 // `fromRoot` classifies the root's properties: a number is a weight
 // and a line height ratio, a length is a size and a line height, and
 // anything else is a color the page drops when it is not one.
@@ -137,7 +210,40 @@ export function parseTokenFile(text: string, file: string): TokenFileValues {
     if (Number.isInteger(value) && value >= 1 && value <= 1000)
       fontWeights.push(value);
   };
-  const add = (value: unknown): void => {
+  const addKnown = (raw: unknown, kind: TokenKind): void => {
+    if (kind === "skip") return;
+    const value = typeof raw === "string" ? raw.trim() : raw;
+    if (value === "") return;
+    if (kind === "color") {
+      if (typeof value === "string") colors.push(value);
+      return;
+    }
+    const number =
+      typeof value === "number"
+        ? value
+        : typeof value === "string" && NUMBER_TOKEN.test(value)
+          ? Number(value)
+          : undefined;
+    if (kind === "fontWeight") {
+      const weight =
+        number ??
+        (typeof value === "string"
+          ? WEIGHT_NAMES[value.toLowerCase()]
+          : undefined);
+      if (weight !== undefined && Number.isFinite(weight))
+        fontWeights.push(weight);
+      return;
+    }
+    const target = kind === "fontSize" ? fontSizes : lineHeights;
+    if (number !== undefined && Number.isFinite(number)) target.push(number);
+    else if (typeof value === "string" && LENGTH_TOKEN.test(value))
+      target.push(value);
+  };
+  const add = (value: unknown, kind?: TokenKind): void => {
+    if (kind !== undefined) {
+      addKnown(value, kind);
+      return;
+    }
     if (typeof value === "number") {
       if (Number.isFinite(value)) addNumber(value);
       return;
@@ -156,20 +262,43 @@ export function parseTokenFile(text: string, file: string): TokenFileValues {
     }
     colors.push(trimmed);
   };
-  const visit = (node: unknown): void => {
+  const leaf = (
+    value: unknown,
+    path: readonly string[],
+    type: string | undefined,
+  ): void => {
+    // A typography token holds a size, line height and weight at once.
+    if (type === "typography" && isRecord(value)) {
+      for (const [key, part] of Object.entries(value))
+        add(tokenValue(part), tokenKind(undefined, key) ?? "skip");
+      return;
+    }
+    add(tokenValue(value), tokenKind(type, path.join("-")));
+  };
+  // The W3C format lets a group set `$type` for its tokens, so the type
+  // is carried down instead of read only on the leaf.
+  const visit = (
+    node: unknown,
+    path: readonly string[],
+    type: string | undefined,
+  ): void => {
     if (Array.isArray(node)) {
-      for (const item of node) visit(item);
+      for (const item of node) visit(item, path, type);
       return;
     }
     if (isRecord(node)) {
-      if (Object.hasOwn(node, "value")) {
-        add(node["value"]);
-        return;
+      const own = typeof node["$type"] === "string" ? node["$type"] : type;
+      for (const key of ["$value", "value"]) {
+        if (Object.hasOwn(node, key)) {
+          leaf(node[key], path, own);
+          return;
+        }
       }
-      for (const child of Object.values(node)) visit(child);
+      for (const [key, child] of Object.entries(node))
+        if (!key.startsWith("$")) visit(child, [...path, key], own);
       return;
     }
-    add(node);
+    leaf(node, path, type);
   };
   const trimmed = text.trim();
   if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
@@ -191,11 +320,11 @@ export function parseTokenFile(text: string, file: string): TokenFileValues {
         fontWeights,
       });
     } else {
-      visit(parsed);
+      visit(parsed, [], undefined);
     }
   } else {
-    for (const match of text.matchAll(/--[\w-]+\s*:\s*([^;{}]+);?/g))
-      add(match[1]);
+    for (const match of text.matchAll(/--([\w-]+)\s*:\s*([^;{}]+);?/g))
+      add(match[2], tokenKind(undefined, match[1] ?? ""));
   }
   const dedup = <T>(values: readonly T[]): readonly T[] => [...new Set(values)];
   return {
