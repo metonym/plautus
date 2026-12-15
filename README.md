@@ -103,7 +103,8 @@ and `check` loads statius from beside it.
 Without a local install, `bunx` downloads an isolated copy instead;
 `--help` and `why` work there, and `check` exits 2 naming the install.
 
-Exit 0 is clean, 1 is findings, and 2 is called wrong.
+Exit 0 is a passing verdict, 1 a failing one
+(findings, baseline drift, or a budget run over), and 2 is called wrong.
 `plautus.config.ts` holds the pages, tokens, and scoped rules;
 see
 [the CLI docs](https://github.com/metonym/plautus/blob/master/docs/cli.md).
