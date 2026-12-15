@@ -1094,11 +1094,17 @@ function focusChange(
           },
     );
   }
-  if (on.shadow && on.shadow.color !== rest.shadow?.color) {
-    const under = on.shadow.inset ? rest.fill : rest.backdrop;
+  // Every new layer counts, because a double ring can carry its
+  // contrast in a later layer while an earlier one matches the fill.
+  for (const shadow of on.shadows) {
+    const before = rest.shadows.some(
+      (was) => was.color === shadow.color && was.inset === shadow.inset,
+    );
+    if (before) continue;
+    const under = shadow.inset ? rest.fill : rest.backdrop;
     changes.push({
-      ratio: ratio(on.shadow.color, under),
-      what: `a box-shadow ${color(on.shadow.color)} over ${color(under)}`,
+      ratio: ratio(shadow.color, under),
+      what: `a box-shadow ${color(shadow.color)} over ${color(under)}`,
     });
   }
   for (const [at, side] of on.borders.entries()) {

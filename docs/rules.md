@@ -390,6 +390,8 @@ the change must reach 3:1 WCAG contrast between the new color
 and what those pixels showed before (`faint focus`),
 or there is none (`no focus change`).
 The browser's own `auto` ring always shows.
+Every box-shadow layer is judged, because a double ring can carry its
+contrast in a later layer.
 A stop whose every point is covered fails too (`focus covered`).
 Focus is blurred when it's done.
 

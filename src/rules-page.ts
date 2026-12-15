@@ -139,7 +139,11 @@ export interface RuleLook {
     readonly color: string;
     readonly offset: number;
   };
-  readonly shadow: { readonly color: string; readonly inset: boolean } | null;
+  // Every layer, because a double ring's contrast can sit in any.
+  readonly shadows: readonly {
+    readonly color: string;
+    readonly inset: boolean;
+  }[];
   readonly borders: readonly {
     readonly width: number;
     readonly color: string;
@@ -2349,16 +2353,16 @@ export async function measureRules(
   const lookOf = (el: Element): RuleLook => {
     const s = style(el);
     const backdrop = backdropOf(el);
-    const shadow =
+    const shadows =
       s.boxShadow === "none"
-        ? null
-        : (s.boxShadow
+        ? []
+        : s.boxShadow
             .split(/,(?![^(]*\))/)
             .map((part) => ({
               color: /rgba?\([^)]*\)/.exec(part)?.[0] ?? "transparent",
               inset: /\binset\b/.test(part),
             }))
-            .find((part) => alpha(part.color) > 0) ?? null);
+            .filter((part) => alpha(part.color) > 0);
     return {
       outline: {
         style: s.outlineStyle,
@@ -2366,7 +2370,7 @@ export async function measureRules(
         color: s.outlineColor,
         offset: num(s.outlineOffset) || 0,
       },
-      shadow,
+      shadows,
       borders: SIDES.map((at) => ({
         width: /none|hidden/.test(side(s, `border-${at}-style`))
           ? 0
