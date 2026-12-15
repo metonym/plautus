@@ -802,6 +802,12 @@ export async function runCheck(
   const entries = effectiveRules(args, config);
   const variants = effectiveVariants(args, config);
   const browserName = args.browser ?? config.browser ?? "chromium";
+  const clsLimit = args.cls ?? config.cls;
+  if (browserName !== "chromium" && clsLimit !== undefined)
+    throw new PlautusError(
+      "PL_UNSUPPORTED",
+      `plautus check: ${browserName} doesn't report layout shift, so --cls can't measure it: run it on chromium`,
+    );
   if (browserName !== "chromium") {
     const needs = entries.filter((entry) => DEVTOOLS_RULES.has(entry.rule));
     if (needs.length > 0)
@@ -817,7 +823,6 @@ export async function runCheck(
     args.daemon,
   );
 
-  const clsLimit = args.cls ?? config.cls;
   let findings: CheckFinding[];
   let clsScores: readonly ClsScore[];
   try {
