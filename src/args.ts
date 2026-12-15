@@ -40,6 +40,7 @@ const FLAGS = new Map<string, FlagSpec>([
   ["update", { type: "boolean", commands: CHECK }],
   ["budget", { type: "string", commands: CHECK }],
   ["cls", { type: "string", commands: CHECK }],
+  ["report", { type: "string", commands: CHECK }],
   ["preset", { type: "string", commands: CHECK }],
 ]);
 
@@ -70,6 +71,7 @@ export interface Args {
   updateBaseline: boolean;
   budget: number | undefined;
   cls: number | undefined;
+  report: string | undefined;
   preset: string | undefined;
 }
 
@@ -246,6 +248,12 @@ export function parseArgs(argv: readonly string[]): Args {
         `--cls takes a non-negative number, not ${JSON.stringify(clsText)}`,
       );
   }
+  let report: string | undefined;
+  const reportText = strings.get("report");
+  if (reportText !== undefined) {
+    if (reportText.trim() !== "") report = reportText;
+    else problems.push("--report takes a file path");
+  }
   const updateBaseline = booleans.get("update") === true;
   if (updateBaseline && baseline === undefined)
     problems.push("--update needs --baseline <name>");
@@ -277,6 +285,7 @@ export function parseArgs(argv: readonly string[]): Args {
     updateBaseline,
     budget,
     cls,
+    report,
     preset: strings.get("preset"),
   };
 }
@@ -298,6 +307,7 @@ const EMPTY: Args = {
   updateBaseline: false,
   budget: undefined,
   cls: undefined,
+  report: undefined,
   preset: undefined,
 };
 

@@ -4,7 +4,7 @@
 // so importing the package, or asking for help, needs none of
 // it; without it the error names the install step.
 
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
 import { runAxeSweep } from "./a11y.ts";
@@ -19,6 +19,7 @@ import type { RuleConfig } from "./config.ts";
 import { PlautusError } from "./errors.ts";
 import { type Outcome, SCHEMA_VERSION } from "./format.ts";
 import type { ResolvedConfig } from "./load-config.ts";
+import { renderExperiencePage } from "./report.ts";
 import {
   findRuleProblemsMany,
   RULE_PRINCIPLES,
@@ -414,7 +415,7 @@ function humanText(
   if (clsOutcome !== undefined)
     lines.push(
       `  ${paint.dim(
-        `layout shift on mount: ${clsOutcome.worst.toFixed(3)} of ${clsOutcome.budget}`,
+        `layout shift on mount: ${clsOutcome.worst > 0 && clsOutcome.worst < 0.001 ? clsOutcome.worst.toFixed(5) : clsOutcome.worst.toFixed(3)} of ${clsOutcome.budget}`,
       )}`,
     );
   return lines.join("\n");
@@ -818,6 +819,41 @@ export async function runCheck(
     (budget === undefined
       ? settled !== undefined || findings.length === 0
       : budget.over === 0);
+  const reportPath = args.report ?? config.report;
+  if (reportPath !== undefined) {
+    const page = renderExperiencePage({
+      ok,
+      urls,
+      rules: entries.length,
+      variants: variants.map((variant) => variant.name),
+      browser: browserName,
+      findings,
+      budget,
+      cls: clsOutcome,
+      baseline:
+        settled === undefined
+          ? undefined
+          : {
+              name: settled.name,
+              status: settled.status,
+              path: settled.path,
+              fresh: settled.fresh,
+              gone: settled.gone,
+            },
+      elapsedMs: performance.now() - started,
+    });
+    try {
+      mkdirSync(dirname(resolve(reportPath)), { recursive: true });
+      await Bun.write(reportPath, page);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      throw new PlautusError(
+        "PL_INPUT",
+        `plautus check: couldn't write the report at ${reportPath}: ${message}`,
+        { cause: error },
+      );
+    }
+  }
   return {
     exitCode: ok ? 0 : 1,
     json: {

@@ -89,6 +89,11 @@ while a page mounts, measured from navigation to settle.
 Chromium reports layout shift; another browser exits 2 naming that
 instead of passing unmeasured.
 
+`--report <file>` also writes a standalone HTML experience page:
+the verdict, the budgets and baseline drift, counts by rule,
+and every finding.
+It is a snapshot of this run; re-run to refresh it.
+
 `--preset <name>` applies a named set from the config's `presets`:
 its fields replace the base config's for that run,
 so one repo keeps several stances in one file.

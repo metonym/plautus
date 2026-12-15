@@ -16,6 +16,7 @@ const KEYS = [
   "baseline",
   "budget",
   "cls",
+  "report",
   "presets",
   "rules",
   "sweeps",
@@ -450,6 +451,8 @@ export function parseConfig(
     }
   }
 
+  const report = optionalString(config, "report", where, problems);
+
   const rules: RuleConfig[] = [];
   if (config.rules !== undefined) {
     if (Array.isArray(config.rules)) {
@@ -478,6 +481,7 @@ export function parseConfig(
     ...(baseline === undefined ? {} : { baseline }),
     ...(budget === undefined ? {} : { budget }),
     ...(cls === undefined ? {} : { cls }),
+    ...(report === undefined ? {} : { report }),
     ...(config.rules === undefined ? {} : { rules }),
     ...(sweeps === undefined ? {} : { sweeps }),
   };

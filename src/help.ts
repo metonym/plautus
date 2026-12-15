@@ -38,6 +38,7 @@ const CHECK_FLAGS = (p: Paint) =>
     ),
     flag(p, "--budget <n>", "fail only past n findings", "default 0"),
     flag(p, "--cls <max>", "fail past this layout shift on mount", "off"),
+    flag(p, "--report <file>", "write an HTML experience page", "off"),
     flag(p, "--preset <name>", "apply a named preset from the config"),
   ].join("\n");
 
