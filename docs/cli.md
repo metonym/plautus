@@ -105,17 +105,26 @@ It is a snapshot of this run; re-run to refresh it.
 its fields replace the base config's for that run,
 so one repo keeps several stances in one file.
 
-Exit 0 is clean, 1 is findings, and 2 is called wrong:
+Exit 0 is a passing verdict, 1 a failing one
+(findings, baseline drift, or a budget run over), and 2 is called wrong:
 a bad flag or config, no statius or browser, or a page that didn't open.
 Every error names what to run next.
 
 ## Output
 
-`--format human` (the default in a terminal) prints a verdict first,
+Every format leads with the same verdict: Clean, Held, Recorded,
+Within budget, No baseline or Failed, with the reasons behind it.
+Each names what it checked: the pages, the browser,
+the preset and the pages' file when they apply,
+and where `--report` wrote its page
+(`summary.preset`, `summary.urlsFile`, `summary.report`).
+
+`--format human` (the default in a terminal) prints the verdict,
 then findings grouped by rule with the principle each breaks.
-`--format agent` is the default for a coding agent
-and prints one tab-separated line per finding: rule, kind, path,
-message, url, variant.
+`--format agent` is the default for a coding agent: the verdict line,
+a line of what was checked, one line per baseline,
+budget and report fact, then one tab-separated line per finding:
+rule, kind, path, message, url, variant.
 `--json` prints one object: data on stdout, logs on stderr.
 
 ```json

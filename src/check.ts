@@ -355,9 +355,22 @@ async function collectVariant(
   }
 }
 
+/** Inputs a run resolved that its output names back. */
+interface RunInputs {
+  readonly preset: string | undefined;
+  readonly urlsFile: string | undefined;
+  readonly report: string | undefined;
+}
+
+const inputNotes = (inputs: RunInputs): string[] => [
+  ...(inputs.preset === undefined ? [] : [`preset ${inputs.preset}`]),
+  ...(inputs.urlsFile === undefined ? [] : [`pages from ${inputs.urlsFile}`]),
+];
+
 function humanText(
   paint: Paint,
   judged: CheckVerdict,
+  inputs: RunInputs,
   findings: readonly CheckFinding[],
   urls: readonly string[],
   entries: readonly RuleConfig[],
@@ -378,7 +391,7 @@ function humanText(
     : failLine(paint, judged.word, judged.reasons.join(SEPARATOR));
   const lines = [
     verdict,
-    `  ${paint.dim(`checked ${urls.join(" ")} · ${browserName}`)}`,
+    `  ${paint.dim([`checked ${urls.join(" ")}`, browserName, ...inputNotes(inputs)].join(SEPARATOR))}`,
   ];
   if (findings.length > 0) {
     lines.push("");
@@ -404,6 +417,8 @@ function humanText(
   if (budget !== undefined) lines.push(`  ${paint.dim(budgetLine(budget))}`);
   if (clsOutcome !== undefined)
     for (const line of clsLines(clsOutcome)) lines.push(`  ${paint.dim(line)}`);
+  if (inputs.report !== undefined)
+    lines.push(`  ${paint.dim(`report written to ${inputs.report}`)}`);
   return lines.join("\n");
 }
 
@@ -422,6 +437,7 @@ const clsLines = (cls: ClsOutcome): string[] => [
 // reads the same facts as the terminal and the JSON before the rows.
 function agentText(
   judged: CheckVerdict,
+  inputs: RunInputs,
   findings: readonly CheckFinding[],
   urls: readonly string[],
   entries: readonly RuleConfig[],
@@ -435,8 +451,15 @@ function agentText(
     judged.reasons.length === 0
       ? judged.word
       : `${judged.word}: ${judged.reasons.join("; ")}`,
-    `checked ${urls.join(" ")} on ${browserName}; ${entries.length} rules; variants ${variants.join(", ")}`,
+    [
+      `checked ${urls.join(" ")} on ${browserName}`,
+      `${entries.length} rules`,
+      `variants ${variants.join(", ")}`,
+      ...inputNotes(inputs),
+    ].join("; "),
   ];
+  if (inputs.report !== undefined)
+    lines.push(`report written to ${inputs.report}`);
   if (baseline !== undefined) lines.push(baseline.note);
   if (budget !== undefined) lines.push(budgetLine(budget));
   if (clsOutcome !== undefined) lines.push(...clsLines(clsOutcome));
@@ -863,6 +886,12 @@ export async function runCheck(
     baseline: baselineSummary,
   });
   const reportPath = args.report ?? config.report;
+  // The urls file is the pages' source only when no URL was passed.
+  const inputs: RunInputs = {
+    preset: args.preset,
+    urlsFile: args.positionals.length > 0 ? undefined : config.urlsFile,
+    report: reportPath,
+  };
   if (reportPath !== undefined) {
     const page = renderExperiencePage({
       ok,
@@ -870,6 +899,8 @@ export async function runCheck(
       rules: entries.length,
       variants: variants.map((variant) => variant.name),
       browser: browserName,
+      preset: inputs.preset,
+      urlsFile: inputs.urlsFile,
       findings,
       budget,
       cls: clsOutcome,
@@ -901,6 +932,9 @@ export async function runCheck(
         rules: entries.length,
         variants: variants.map((variant) => variant.name),
         browser: browserName,
+        ...(inputs.preset === undefined ? {} : { preset: inputs.preset }),
+        ...(inputs.urlsFile === undefined ? {} : { urlsFile: inputs.urlsFile }),
+        ...(inputs.report === undefined ? {} : { report: inputs.report }),
         byRule,
         byKind,
         ...(baselineSummary === undefined ? {} : { baseline: baselineSummary }),
@@ -914,6 +948,7 @@ export async function runCheck(
         ? humanText(
             paint,
             judged,
+            inputs,
             findings,
             urls,
             entries,
@@ -925,6 +960,7 @@ export async function runCheck(
           )
         : agentText(
             judged,
+            inputs,
             findings,
             urls,
             entries,

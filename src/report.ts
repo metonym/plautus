@@ -8,6 +8,8 @@ export interface ReportData {
   readonly rules: number;
   readonly variants: readonly string[];
   readonly browser: string;
+  readonly preset: string | undefined;
+  readonly urlsFile: string | undefined;
   readonly findings: readonly CheckFinding[];
   readonly budget:
     | {
@@ -151,7 +153,7 @@ export function renderExperiencePage(data: ReportData): string {
     data.elapsedMs >= 1000
       ? `${(data.elapsedMs / 1000).toFixed(2)} s`
       : `${Math.round(data.elapsedMs)} ms`;
-  const meta = `${data.urls.length} ${data.urls.length === 1 ? "page" : "pages"} &middot; ${data.rules} rules &middot; variants ${escapeHtml(data.variants.join(", "))} &middot; ${escapeHtml(data.browser)} &middot; checked in ${elapsed}`;
+  const meta = `${data.urls.length} ${data.urls.length === 1 ? "page" : "pages"} &middot; ${data.rules} rules &middot; variants ${escapeHtml(data.variants.join(", "))} &middot; ${escapeHtml(data.browser)}${data.preset === undefined ? "" : ` &middot; preset ${escapeHtml(data.preset)}`}${data.urlsFile === undefined ? "" : ` &middot; pages from <code>${escapeHtml(data.urlsFile)}</code>`} &middot; checked in ${elapsed}`;
 
   const budgetRows: string[] = [];
   if (data.budget !== undefined)
