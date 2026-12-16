@@ -40,8 +40,7 @@ parityExpect(page).toMatchLayoutHash({ name: "home" }, { tolerancePx: 1 });
 
 Against a snapshot, inline or stored, the compare runs node by node:
 each rect's x, y, width, and height within `tolerancePx`
-(default `LAYOUT_TOLERANCE_PX`, 0.5 CSS px),
-so subpixel rounding across machines passes,
+(default 0.5 CSS px), so subpixel rounding across machines passes,
 and each curated style exactly.
 The message says what each node did, one change a line:
 
@@ -62,7 +61,7 @@ its failure says so and points at a snapshot.
 The curated styles are color, background, border color, width,
 style and radius, box shadow, padding, margin, size, display, position,
 flex, gap, font family, size, weight and line height, letter spacing,
-opacity, visibility, and transform (`LAYOUT_HASH_PROPERTIES`).
+opacity, visibility, and transform.
 
 A spacing token that pads from 16px to 24px moves the rect
 and the padding styles, so its hash moves.

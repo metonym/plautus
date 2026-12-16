@@ -28,20 +28,15 @@ import {
 import type { ExpectMatcherState, MatcherReturnType } from "./matcher.ts";
 import { count, failureMessage, percent, sig } from "./message.ts";
 
-/** Per-channel difference no larger than this is invisible. */
+// A per-channel difference this small can't be seen, so it passes.
 export const PARITY_TOLERANCE = 40;
-/**
- * Differing pixels no more than this share percent still pass, against
- * an expected image another renderer drew.
- */
+// Another renderer antialiases its own way, so this share of pixels
+// may differ against an image it drew.
 export const PARITY_MAX_DIFFS_PERCENT = 3;
-/**
- * The share a named baseline allows: none, since the baseline was drawn
- * by the same browser on the same platform, and 3% of a 1280 by 720
- * shot is a whole card restyled.
- */
+// The share a named baseline allows: none, since the baseline was drawn
+// by the same browser on the same platform, and 3% of a 1280 by 720
+// shot is a whole card restyled.
 export const BASELINE_MAX_DIFFS_PERCENT = 0;
-/** Gap between panels in a diff sheet, in pixels. */
 export const PARITY_DIFF_GAP = 24;
 
 /** A rectangle to exclude from a comparison, in pixels. */
@@ -372,11 +367,9 @@ export function decodePng(png: Uint8Array): DecodedImage {
   return decodeWith(png, unfilterAny);
 }
 
-/**
- * `decodePng` with rows unfiltered in TypeScript alone: the
- * reference the C core is held to, and the fallback without
- * a compiler.
- */
+// `decodePng` with rows unfiltered in TypeScript alone: the
+// reference the C core is held to, and the fallback without
+// a compiler.
 export function decodePngJs(png: Uint8Array): DecodedImage {
   return decodeWith(png, unfilterJs);
 }

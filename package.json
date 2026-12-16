@@ -34,6 +34,10 @@
       "types": "./rules.d.ts",
       "default": "./src/rules.ts"
     },
+    "./native": {
+      "types": "./native.d.ts",
+      "default": "./src/native.ts"
+    },
     "./config": {
       "types": "./config.d.ts",
       "default": "./src/config.ts"

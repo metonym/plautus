@@ -18,7 +18,8 @@ import {
 } from "./message.ts";
 import { aligned, MEASURE, plural, textWidth } from "./terminal.ts";
 
-/** How many requests the ring buffer holds before it wraps. */
+// The ring buffer wraps past this, so a long run keeps only the
+// latest requests.
 export const REQUEST_ORDER_CAPACITY = 512;
 
 /** One request as the page sent it. */
@@ -537,7 +538,6 @@ export function startResponseOrder(
   };
 }
 
-/** The attribute the rendering element names its sequence in. */
 export const RENDERED_SEQ_ATTRIBUTE = "data-parity-seq";
 
 /** The slice of a page that reading a rendered sequence needs. */

@@ -175,8 +175,8 @@ the same numbers `sips -g pixelWidth` and `sips -g pixelHeight` report.
 ## Host page
 
 ```ts
-import { createTest } from "statius";
 import { parityMode } from "plautus";
+import { createTest } from "statius";
 
 export const test = createTest(parityMode());
 ```

@@ -7,8 +7,8 @@ and a diff sheet to open.
 ## Compare two images
 
 ```ts
-import { expect } from "statius";
 import { matchers } from "plautus";
+import { expect } from "statius";
 
 const parityExpect = expect.extend(matchers);
 parityExpect(actualPng).toMatchImage(expectedPng);
@@ -66,26 +66,25 @@ revision and loaded through Bun FFI,
 so no process spawns and no new dependency joins.
 
 ```ts
-import { diffRgba, diffRgbaNative } from "plautus";
+import { compareImages, diffNativeAvailable } from "plautus";
 
 const report = compareImages(actualPng, expectedPng);
-diffRgbaNative(); // true when the C core loaded
+diffNativeAvailable(); // true when the C core loaded
 ```
 
 The rule is `compareImages`' rule: both pixels composite over the
 background, a pixel differs when its largest channel difference passes
 the tolerance, and masked and trimmed pixels leave the share
 and the mean.
-`diffRgbaJs` runs the same counts in TypeScript,
-so a consumer can hold one engine against the other;
-a noisy test pair gives identical counts on both.
+A TypeScript loop gives the same counts,
+held to the C core on noisy test pairs.
 Off darwin or linux, or without a C compiler,
 `diffNativeAvailable()` reports false and the TypeScript loop runs with
 the same counts.
 
-The same C core unfilters PNG rows for `decodePng`;
-`decodePngJs` unfilters them in TypeScript, to the same RGBA,
-for every filter type and color type the decoder reads.
+The same C core unfilters PNG rows for `decodePng`,
+with a TypeScript fallback that gives the same RGBA for every filter
+type and color type the decoder reads.
 
 Byte-equal PNGs skip all of it: `compareImages` checks the bytes first,
 and an equal pair passes at 0% with the size read from the header,
@@ -96,12 +95,12 @@ One call after a warm-up, median of 10 to 15 runs,
 on a screenshot-like page, rows filtered adaptively as libpng does
 (Apple M2, load 3.5 to 4.5):
 
-| Call | 740x500 | 1280x8000 |
-| --- | ---: | ---: |
-| `compareImages`, equal bytes | 12.0 µs | 70.0 µs |
-| `compareImages`, 1% of pixels differ | 3.20 ms | 64.5 ms |
-| `decodePng` | 767 µs | 15.4 ms |
-| `decodePngJs` | 4.22 ms | 66.0 ms |
+| Call                                 | 740x500 | 1280x8000 |
+| ------------------------------------ | ------: | --------: |
+| `compareImages`, equal bytes         | 12.0 µs |   70.0 µs |
+| `compareImages`, 1% of pixels differ | 3.20 ms |   64.5 ms |
+| `decodePng`                          |  767 µs |   15.4 ms |
+| `decodePng` in TypeScript            | 4.22 ms |   66.0 ms |
 
 ## Read pixels
 

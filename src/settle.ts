@@ -6,7 +6,8 @@
 // With `timers`, it also waits out the timeouts `trackTimers` saw, so a
 // hover or close delay that was going to fire has fired.
 
-/** Cap for the fonts and finite animation wait, in milliseconds. */
+// A font or animation that never ends can't hold the settle
+// past this.
 export const SETTLE_TIMEOUT_MS = 1000;
 
 /** Options for `settlePage`. */

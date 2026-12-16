@@ -14,7 +14,6 @@ import { readFile } from "node:fs/promises";
 import type { SettlePage } from "./settle.ts";
 import { settlePage } from "./settle.ts";
 
-/** Viewport a frozen run pins for every lens row. */
 export const FREEZE_VIEWPORT: Readonly<{ width: number; height: number }> = {
   width: 1280,
   height: 720,
@@ -144,11 +143,9 @@ interface FreezeScriptArg {
   readonly caret: string;
 }
 
-/**
- * Hashes bytes with SHA-256 hex. The hash is the proof a readback
- * repeated: `readLens` hashes its PNG bytes this way, so three frozen
- * runs print the same hex string.
- */
+// Hashes bytes with SHA-256 hex. The hash is the proof a readback
+// repeated: `readLens` hashes its PNG bytes this way, so three frozen
+// runs print the same hex string.
 export function hashBytes(bytes: Uint8Array): string {
   return createHash("sha256").update(bytes).digest("hex");
 }

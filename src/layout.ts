@@ -32,13 +32,11 @@ import {
 } from "./message.ts";
 import type { Paint } from "./terminal.ts";
 
-/**
- * The curated set of computed styles hashed per node.
- * Every entry is a token surface: spacing, color, box,
- * radius, shadow, type, or transform. Drift a token
- * introduces lands here or in the node's rect, so the
- * hash sees it without a screenshot.
- */
+// The curated set of computed styles hashed per node.
+// Every entry is a token surface: spacing, color, box,
+// radius, shadow, type, or transform. Drift a token
+// introduces lands here or in the node's rect, so the
+// hash sees it without a screenshot.
 export const LAYOUT_HASH_PROPERTIES: readonly string[] = [
   "color",
   "backgroundColor",
@@ -73,15 +71,10 @@ export const LAYOUT_HASH_PROPERTIES: readonly string[] = [
   "transform",
 ];
 
-/** Rect rounding for the hash, in fractional digits. */
 export const LAYOUT_HASH_ROUND_TO = 2;
 
-/**
- * How far, in CSS px, a rect's x, y, width, or height may
- * move against a stored snapshot and still pass. Half a
- * pixel absorbs subpixel rounding across machines; a one
- * pixel shift is a real move.
- */
+// Half a pixel absorbs subpixel rounding across machines, so a rect
+// may move that far and pass; a one pixel shift is a real move.
 export const LAYOUT_TOLERANCE_PX = 0.5;
 
 /**

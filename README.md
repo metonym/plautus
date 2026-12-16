@@ -45,9 +45,9 @@ Mark each node a layout check holds with `data-parity`,
 as `<article data-parity="card">`, then:
 
 ```ts
+import { matchers, settlePage } from "plautus";
 // tests/home.spec.ts
 import { expect, test } from "statius/test";
-import { matchers, settlePage } from "plautus";
 
 const parity = expect.extend(matchers);
 

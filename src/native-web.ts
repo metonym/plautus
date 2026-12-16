@@ -25,7 +25,7 @@ import {
   nativeRowSize,
   type NativeSize,
   renderNativeRow,
-} from "./native.ts";
+} from "./native-render.ts";
 
 /** The element a web twin is shot from: a statius or Playwright locator. */
 export interface NativeTwinLocator {
@@ -88,15 +88,13 @@ export interface NativeWebReport extends ImageDiffReport {
   readonly maxDiffsPercent: number;
 }
 
-/**
- * Differing share percent a native against web compare still passes
- * at, by default: 0.25. Shape twins of the built-in views measure
- * under 0.05% at 2x in Chromium and WebKit, and a 4 px padding drift
- * on any side of any of them measures 0.47% or more, so the default
- * sits between the two, well under `PARITY_MAX_DIFFS_PERCENT` (3),
- * which most such drifts pass. Text differs by glyph rasterization:
- * mask it or raise `maxDiffsPercent` for a view with text.
- */
+// Differing share percent a native against web compare still passes
+// at, by default: 0.25. Shape twins of the built-in views measure
+// under 0.05% at 2x in Chromium and WebKit, and a 4 px padding drift
+// on any side of any of them measures 0.47% or more, so the default
+// sits between the two, well under `PARITY_MAX_DIFFS_PERCENT` (3),
+// which most such drifts pass. Text differs by glyph rasterization:
+// mask it or raise `maxDiffsPercent` for a view with text.
 export const NATIVE_WEB_MAX_DIFFS_PERCENT = 0.25;
 
 function isLocator(value: unknown): value is NativeTwinLocator {
@@ -256,15 +254,10 @@ function nativeWebFailure(report: NativeWebReport): Failure {
   };
 }
 
-/**
- * The report as a matcher message: the verdict, then the diff sheet and
- * the two shots beside it. Without a `hint`, the message starts at
- * the verdict.
- */
-export function nativeWebMessage(
-  report: NativeWebReport,
-  hint?: string,
-): string {
+// The report as a matcher message: the verdict, then the diff sheet and
+// the two shots beside it. Without a `hint`, the message starts at
+// the verdict.
+function nativeWebMessage(report: NativeWebReport, hint?: string): string {
   const text = failureMessage(hint ?? "", nativeWebFailure(report));
   return hint === undefined ? text.slice(1) : text;
 }

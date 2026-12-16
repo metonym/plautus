@@ -110,10 +110,10 @@ See [baselines](baselines.md) for the full mechanics.
 
 Rules or baselines, by question:
 
-| Question | Check |
-| --- | --- |
-| Is it right by a principle? | A design rule |
-| Is it unchanged since accepted? | A named baseline |
+| Question                         | Check               |
+| -------------------------------- | ------------------- |
+| Is it right by a principle?      | A design rule       |
+| Is it unchanged since accepted?  | A named baseline    |
 | Is it identical pixel for pixel? | `toMatchScreenshot` |
 
 ## In CI

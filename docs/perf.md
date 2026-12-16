@@ -90,12 +90,12 @@ WebKit has Event Timing but no Long Animation Frames and no CDP.
 Measured on an Apple Silicon Mac at load 1.9 to 2.1, three runs,
 two clicks and two keys per page:
 
-| Browser | Page | Interactions | Long frames | Throttle 4x on fixed work |
-| --- | --- | --- | --- | --- |
-| Chromium | handlers only count | clicks 32-40 ms, keys 16-32 ms or under 16 | none | 3.7-4.3 ms to 15.3-15.6, back to 3.5 |
-| Chromium | handlers busy-wait 120 ms | 120-144 ms, budget fails | 4 per run, worst 144-147 ms, `BUTTON#go.onclick` | |
-| WebKit | handlers only count | 16-40 ms, some under 16 | unavailable | unavailable |
-| WebKit | handlers busy-wait 120 ms | 120-128 ms, budget fails | unavailable | unavailable |
+| Browser  | Page                      | Interactions                               | Long frames                                      | Throttle 4x on fixed work            |
+| -------- | ------------------------- | ------------------------------------------ | ------------------------------------------------ | ------------------------------------ |
+| Chromium | handlers only count       | clicks 32-40 ms, keys 16-32 ms or under 16 | none                                             | 3.7-4.3 ms to 15.3-15.6, back to 3.5 |
+| Chromium | handlers busy-wait 120 ms | 120-144 ms, budget fails                   | 4 per run, worst 144-147 ms, `BUTTON#go.onclick` |                                      |
+| WebKit   | handlers only count       | 16-40 ms, some under 16                    | unavailable                                      | unavailable                          |
+| WebKit   | handlers busy-wait 120 ms | 120-128 ms, budget fails                   | unavailable                                      | unavailable                          |
 
 Headless WebKit draws every 33 ms (idle rAF median),
 so a no-op click waits up to two frames for its next paint
@@ -138,8 +138,8 @@ each one navigating to a page with a 0.2 s fade, settling it,
 and taking a screenshot:
 
 | Rows | Wall ms | Rows/min | RSS before MiB | RSS after MiB | RSS delta MiB | Browser before MiB | Browser after MiB | Heap after MiB | Free disk MiB |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 56 | 12041 | 279 | 32.94 | 22.25 | -10.69 | 243.83 | 396.03 | 1.62 | 16050.16 |
+| ---- | ------- | -------- | -------------- | ------------- | ------------- | ------------------ | ----------------- | -------------- | ------------- |
+| 56   | 12041   | 279      | 32.94          | 22.25         | -10.69        | 243.83             | 396.03            | 1.62           | 16050.16      |
 
 Fifty six rows at the old 1,800 ms sleep take 100.8 seconds;
 the same rows settling take about twelve, at roughly 279 rows a minute,

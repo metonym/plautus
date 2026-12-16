@@ -36,15 +36,10 @@ import {
   truncateWords,
 } from "./terminal.ts";
 
-/** WCAG AA for normal text. */
 export const CONTRAST_RATIO_TEXT: number = 4.5;
-/** WCAG AA for large text and non text. */
 export const CONTRAST_RATIO_LARGE_TEXT: number = 3;
-/** Alias for the large text ratio. */
 export const CONTRAST_RATIO_NON_TEXT: number = 3;
-/** Large text threshold for regular weight, in pixels. */
 export const CONTRAST_LARGE_FONT_PX: number = 24;
-/** Large text threshold for bold, in pixels. */
 export const CONTRAST_LARGE_BOLD_FONT_PX: number = 18.66;
 
 type Rgba = readonly [number, number, number, number];
@@ -128,7 +123,6 @@ export function contrastRatio(fg: string, bg: string): number | undefined {
   return (high + 0.05) / (low + 0.05);
 }
 
-/** WCAG grade for a ratio. */
 export function contrastGrade(
   ratio: number,
 ): "AAA" | "AA" | "AA large" | "fail" {
@@ -138,13 +132,11 @@ export function contrastGrade(
   return "fail";
 }
 
-/** Whether a font size and weight is large text. */
 export function isLargeText(fontSizePx: number, fontWeight: number): boolean {
   if (fontWeight >= 700) return fontSizePx >= CONTRAST_LARGE_BOLD_FONT_PX;
   return fontSizePx >= CONTRAST_LARGE_FONT_PX;
 }
 
-/** The ratio a font size and weight holds to. */
 export function contrastThreshold(
   fontSizePx: number,
   fontWeight: number,
@@ -954,12 +946,9 @@ function treesMatch(
   return true;
 }
 
-/**
- * Whether an actual aria snapshot matches a template.
- * The template is Playwright's YAML: a quoted name
- * or a regular expression, plus `[attr]` filters
- * and nested children by indent.
- */
+// Reads Playwright's YAML template, so a name may be quoted or a
+// regular expression, with `[attr]` filters and nested children
+// by indent.
 export function matchesAriaTemplate(actual: string, template: string): boolean {
   if (template.trim() === "") return actual.trim() === "";
   try {

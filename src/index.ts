@@ -1,25 +1,8 @@
-// Parity checks on statius: image matchers and the native
-// pixel diff behind them, named baselines on disk with an
-// update mode, the host page they run on, the
-// settle that ends fixed sleeps, the perf gates that hold
-// frame medians, p95s, and long frames to a budget, the
-// deterministic freeze that pins the clock, random, caret,
-// animations, media, viewport, and the network so a page's
-// canvas readbacks repeat identical, the
-// layout hash that names rects plus curated styles per
-// [data-parity] node so token drift is caught without
-// a PNG decode, the native ImageRenderer harness that
-// renders generated SwiftUI at 2x without a window or
-// a simulator, compiling a consumer's view file and
-// rendering a batch of rows in one process, the native
-// against web compare that shoots a view's web twin at
-// 2x and holds it to the render, the a11y gates that
-// hold contrast, axe, aria snapshots, and media in
-// parity, the request order
-// log that holds fast typing intents to send order and
-// the page's render to the latest response, and
-// the warm budget that times rows per minute with the
-// run's measured RSS.
+// plautus: UI quality checks for statius. The root holds what a test
+// writes: the matchers, the design rules and their sweep, settling and
+// freezing a page, reading its pixels, contrast and aria tree, and
+// sampling its speed and request order. The SwiftUI harness is
+// `plautus/native`; defaults are documented, not exported.
 
 export type {
   A11yMediaState,
@@ -38,18 +21,9 @@ export type {
 export {
   checkContrast,
   collectContrastNodes,
-  CONTRAST_LARGE_BOLD_FONT_PX,
-  CONTRAST_LARGE_FONT_PX,
-  CONTRAST_RATIO_LARGE_TEXT,
-  CONTRAST_RATIO_NON_TEXT,
-  CONTRAST_RATIO_TEXT,
-  contrastGrade,
   contrastOf,
   contrastRatio,
-  contrastThreshold,
   emulateA11yMedia,
-  isLargeText,
-  matchesAriaTemplate,
   readA11yMedia,
   readAriaSnapshot,
   runAxeSweep,
@@ -57,23 +31,13 @@ export {
 export type {
   BaselineKind,
   BaselineOptions,
-  BaselinePaths,
   NamedBaseline,
 } from "./baseline.ts";
-export { baselinePaths, defaultVariant } from "./baseline.ts";
 export type { WarmReport } from "./budget.ts";
 export { formatWarmReport, measureWarmRows } from "./budget.ts";
 export type { PlautusConfig, PresetConfig, RuleConfig } from "./config.ts";
 export type { DiffRgbaOptions, RgbaDiff } from "./diff-native.ts";
-export {
-  compositeOver,
-  diffNativeAvailable,
-  diffRgba,
-  diffRgbaJs,
-  diffRgbaNative,
-  ensureNativeDiff,
-  nativeDiffSourcePath,
-} from "./diff-native.ts";
+export { diffNativeAvailable, diffRgba } from "./diff-native.ts";
 export type { PlautusErrorCode, PlautusErrorKind } from "./errors.ts";
 export { PlautusError } from "./errors.ts";
 export type {
@@ -89,7 +53,6 @@ export {
   finishAnimations,
   FREEZE_SEED,
   FREEZE_TIME,
-  FREEZE_VIEWPORT,
   freezeClock,
   freezeFonts,
   freezeInitScript,
@@ -97,7 +60,6 @@ export {
   freezeNetwork,
   freezePage,
   freezeViewport,
-  hashBytes,
   readLens,
 } from "./freeze.ts";
 export type {
@@ -112,15 +74,10 @@ export type {
   PngSize,
 } from "./image.ts";
 export {
-  BASELINE_MAX_DIFFS_PERCENT,
   compareImages,
   countPixels,
   decodePng,
-  decodePngJs,
   encodePng,
-  PARITY_DIFF_GAP,
-  PARITY_MAX_DIFFS_PERCENT,
-  PARITY_TOLERANCE,
   pixelAt,
   pngSize,
   screenshotPixels,
@@ -139,55 +96,8 @@ export type {
 export {
   compareLayoutSnapshots,
   hashLayoutSnapshot,
-  LAYOUT_HASH_PROPERTIES,
-  LAYOUT_HASH_ROUND_TO,
-  LAYOUT_TOLERANCE_PX,
   readLayout,
 } from "./layout.ts";
-export type {
-  NativeTwinLocator,
-  NativeWebOptions,
-  NativeWebPage,
-  NativeWebReport,
-} from "./native-web.ts";
-export {
-  compareNativeWeb,
-  NATIVE_WEB_MAX_DIFFS_PERCENT,
-  nativeWebMessage,
-} from "./native-web.ts";
-export type {
-  NativeBatchOptions,
-  NativeKeySource,
-  NativeManifestRow,
-  NativeRenderOptions,
-  NativeRenderResult,
-  NativeRgb,
-  NativeRow,
-  NativeSize,
-  NativeSources,
-  NativeTheme,
-  NativeViewName,
-} from "./native.ts";
-export {
-  ensureNativeRenderer,
-  NATIVE_PIXEL_SIZE,
-  NATIVE_POINT_SIZE,
-  NATIVE_SCALE,
-  NATIVE_THEMES,
-  NATIVE_VIEW_NAMES,
-  nativeBackground,
-  nativeBuildKey,
-  nativeFileName,
-  nativeMainSource,
-  nativeManifest,
-  nativeRendererAvailable,
-  nativeRendererSourcePath,
-  nativeRows,
-  nativeRowSize,
-  nativeViewsSourcePath,
-  renderNativeRow,
-  renderNativeRows,
-} from "./native.ts";
 export type {
   RenderedResponseReport,
   RenderedSeqOptions,
@@ -211,8 +121,6 @@ export {
   createResponseOrderLog,
   extractSeq,
   readRenderedSeq,
-  RENDERED_SEQ_ATTRIBUTE,
-  REQUEST_ORDER_CAPACITY,
   startRequestOrder,
   startResponseOrder,
 } from "./order.ts";
@@ -241,23 +149,11 @@ export type {
   ScrollSampleOptions,
 } from "./perf.ts";
 export {
-  checkBudget,
-  groupInteractions,
-  PERF_DEFAULT_DURATION_MS,
-  PERF_DEFAULT_MAX_LONG,
-  PERF_DEFAULT_MAX_MEDIAN_MS,
-  PERF_DEFAULT_MAX_P95_MS,
-  PERF_DEFAULT_SAMPLES,
-  PERF_EVENT_THRESHOLD_MS,
-  PERF_FLUSH_TIMEOUT_MS,
-  PERF_LONG_FRAME_MS,
   sampleFrames,
   sampleInteractions,
   sampleLatency,
   sampleScrollFrames,
   summarizeFrames,
-  summarizeInteractions,
-  summarizeLongFrames,
 } from "./perf.ts";
 export type {
   AlignedOptions,
@@ -269,7 +165,6 @@ export type {
   RuleDefaults,
   RuleEdge,
   RuleFinding,
-  RuleJob,
   RuleName,
   RuleOptions,
   RulePrinciple,
@@ -287,12 +182,7 @@ export type {
   TokensOptions,
   TouchOptions,
 } from "./rules.ts";
-export {
-  findRuleProblems,
-  findRuleProblemsMany,
-  RULES,
-  setRuleDefaults,
-} from "./rules.ts";
+export { findRuleProblems, RULES, setRuleDefaults } from "./rules.ts";
 export type {
   SettleLocator,
   SettleOptions,
@@ -300,12 +190,7 @@ export type {
   TrackTimersOptions,
   TrackTimersPage,
 } from "./settle.ts";
-export {
-  SETTLE_TIMEOUT_MS,
-  settlePage,
-  settleScroll,
-  trackTimers,
-} from "./settle.ts";
+export { settlePage, settleScroll, trackTimers } from "./settle.ts";
 export type { ShootOptions, ShootPage } from "./shoot.ts";
 export { shootPage, shootRows } from "./shoot.ts";
 export type {
@@ -334,26 +219,24 @@ export {
 import { a11yMatchers as a11y } from "./a11y.ts";
 import { imageParityMatchers as imageMatchers } from "./image.ts";
 import { layoutMatchers as layout } from "./layout.ts";
-import { nativeWebMatchers as nativeWeb } from "./native-web.ts";
 import { requestOrderMatchers as order } from "./order.ts";
 import { perfMatchers as perf } from "./perf.ts";
 import { ruleMatchers as rules } from "./rules.ts";
 /**
- * Every matcher plautus has, for `expect.extend(matchers)`: the design
- * rules, screenshots, layout hashes, a11y, perf and request order.
+ * Every web matcher, for `expect.extend(matchers)`: the design rules,
+ * screenshots, layout hashes, a11y, perf and request order.
+ * `plautus/native` has the native twin's.
  */
 export const matchers: typeof imageMatchers &
   typeof perf &
   typeof layout &
   typeof a11y &
   typeof order &
-  typeof nativeWeb &
   typeof rules = {
   ...imageMatchers,
   ...perf,
   ...layout,
   ...a11y,
   ...order,
-  ...nativeWeb,
   ...rules,
 };

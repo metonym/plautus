@@ -46,27 +46,27 @@ typed by its name as `RuleOptions<"target">`;
 a key the rule doesn't read fails, naming the keys it does,
 since it would otherwise do nothing.
 
-| Principle | Matcher | Rule | Page-wide |
-| --- | --- | --- | --- |
-| Consistency | `toUseTokens` | `tokens` | yes, with tokens |
-| Gestalt: alignment | `toBeAligned` | `aligned` | no |
-| Gestalt: proximity | `toGroupByProximity` | `proximity` | no |
-| Gestalt: rhythm | `toKeepPitch` | `pitch` | no |
-| Gestalt: rhythm | `toFollowSpacingScale` | `spacing` | yes |
-| Gestalt: common region | `toHaveNoNestedBorders` | `borders` | yes |
-| Legibility | `toFitText` | `fits` | yes |
-| Legibility | `toHaveReadableText` | `readable` | yes |
-| Robustness | `toHaveNoPageOverflow` | `overflow` | yes |
-| Robustness | `toHaveNoStrayScroll` | `scroll` | yes |
-| Operability | `toBeClickable` | `clickable` | yes |
-| Operability | `toHaveTargetSize` | `target` | yes |
-| Operability | `toHaveSingleRing` | `ring` | yes |
-| Operability | `toShowFocus` | `focus` | yes |
-| Operability | `toFollowReadingOrder` | `order` | opt-in |
-| Operability | `toWorkOnTouch` | `touch` | yes, Chromium |
-| Stability | `toHoldBoxAcrossStates` | `states` | yes, Chromium |
-| Stability | `toHoldStill` | `still` | yes |
-| Fidelity | `toHaveSharpImages` | `images` | yes |
+| Principle              | Matcher                 | Rule        | Page-wide        |
+| ---------------------- | ----------------------- | ----------- | ---------------- |
+| Consistency            | `toUseTokens`           | `tokens`    | yes, with tokens |
+| Gestalt: alignment     | `toBeAligned`           | `aligned`   | no               |
+| Gestalt: proximity     | `toGroupByProximity`    | `proximity` | no               |
+| Gestalt: rhythm        | `toKeepPitch`           | `pitch`     | no               |
+| Gestalt: rhythm        | `toFollowSpacingScale`  | `spacing`   | yes              |
+| Gestalt: common region | `toHaveNoNestedBorders` | `borders`   | yes              |
+| Legibility             | `toFitText`             | `fits`      | yes              |
+| Legibility             | `toHaveReadableText`    | `readable`  | yes              |
+| Robustness             | `toHaveNoPageOverflow`  | `overflow`  | yes              |
+| Robustness             | `toHaveNoStrayScroll`   | `scroll`    | yes              |
+| Operability            | `toBeClickable`         | `clickable` | yes              |
+| Operability            | `toHaveTargetSize`      | `target`    | yes              |
+| Operability            | `toHaveSingleRing`      | `ring`      | yes              |
+| Operability            | `toShowFocus`           | `focus`     | yes              |
+| Operability            | `toFollowReadingOrder`  | `order`     | opt-in           |
+| Operability            | `toWorkOnTouch`         | `touch`     | yes, Chromium    |
+| Stability              | `toHoldBoxAcrossStates` | `states`    | yes, Chromium    |
+| Stability              | `toHoldStill`           | `still`     | yes              |
+| Fidelity               | `toHaveSharpImages`     | `images`    | yes              |
 
 ## Consistency
 
@@ -129,12 +129,12 @@ within `tolerance` (default 0.5 CSS px).
 The reference is the value most of them share,
 so the outlier is the one named.
 
-| `edge` | Measures |
-| --- | --- |
-| `inline-start`, `inline-end` | the start or end, in each element's direction |
-| `top`, `bottom`, `center-x`, `center-y` | the box, or the ink |
-| `baseline` | the first line's text baseline; an input's value |
-| `cap-center` | the middle of the first line's cap height, or an icon's center |
+| `edge`                                  | Measures                                                       |
+| --------------------------------------- | -------------------------------------------------------------- |
+| `inline-start`, `inline-end`            | the start or end, in each element's direction                  |
+| `top`, `bottom`, `center-x`, `center-y` | the box, or the ink                                            |
+| `baseline`                              | the first line's text baseline; an input's value               |
+| `cap-center`                            | the middle of the first line's cap height, or an icon's center |
 
 `ink: true` measures the visible text and icons,
 `ink: false` the border box.
@@ -542,8 +542,7 @@ Rules measure the composed tree: open shadow roots
 and same-origin frames are walked like light DOM.
 A finding inside a shadow tree names its host step with a `::shadow`
 suffix, and one inside a frame prefixes the frame element's path with
-` >> `, so `kind` and `path` stay stable and say
-where the element lives.
+`>>`, so `kind` and `path` stay stable and say where the element lives.
 A closed shadow root and a cross-origin frame can't be read from the
 page, and their content is skipped rather than guessed at.
 Stepped rules (`focus`, `order`, `states`) drive the top document
@@ -568,16 +567,16 @@ setRuleDefaults({
 });
 ```
 
-| Option | Default | Does |
-| --- | --- | --- |
-| `hidden` | `[hidden]`, `.sr-only`, `.visually-hidden` | content no rule checks |
-| `tolerance` | 0.5 | CSS px a measure may miss by |
-| `unstableIds` | React's `useId` shapes | generated ids a path steps past |
-| `unstableClasses` | `svelte-` classes | hashed classes a path leaves out |
-| `tooltips` | `[role="tooltip"]` | where a hover may show full text |
-| `tooltipTriggers` | none | elements whose tooltip holds their text |
-| `hoverTimeoutMs` | 1,500 | how long a hover waits for full text |
-| `hoverBudgetMs` | 10,000 | total hover-probe time per batch |
+| Option            | Default                                    | Does                                    |
+| ----------------- | ------------------------------------------ | --------------------------------------- |
+| `hidden`          | `[hidden]`, `.sr-only`, `.visually-hidden` | content no rule checks                  |
+| `tolerance`       | 0.5                                        | CSS px a measure may miss by            |
+| `unstableIds`     | React's `useId` shapes                     | generated ids a path steps past         |
+| `unstableClasses` | `svelte-` classes                          | hashed classes a path leaves out        |
+| `tooltips`        | `[role="tooltip"]`                         | where a hover may show full text        |
+| `tooltipTriggers` | none                                       | elements whose tooltip holds their text |
+| `hoverTimeoutMs`  | 1,500                                      | how long a hover waits for full text    |
+| `hoverBudgetMs`   | 10,000                                     | total hover-probe time per batch        |
 
 ## Sweeps
 
@@ -617,16 +616,16 @@ await sweepRules(page, {
 A variant is a set of axes, or your
 own `{ axis, name, rules, apply, reset }`:
 
-| Axis | Sets |
-| --- | --- |
-| `sweepWidth(px)` | the window's width |
-| `sweepForcedColors()` | forced colors, as Windows high contrast paints |
-| `sweepColorScheme("dark")` | the color scheme |
-| `sweepDir("rtl")` | the root's direction |
+| Axis                                  | Sets                                                                                                                                                                                 |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `sweepWidth(px)`                      | the window's width                                                                                                                                                                   |
+| `sweepForcedColors()`                 | forced colors, as Windows high contrast paints                                                                                                                                       |
+| `sweepColorScheme("dark")`            | the color scheme                                                                                                                                                                     |
+| `sweepDir("rtl")`                     | the root's direction                                                                                                                                                                 |
 | `sweepPseudoLocale({ expand, seed })` | each text node, placeholder and button label accented, padded by `expand` (default 0.4) of its length and bracketed, as a translation runs longer; the same `seed` pads the same way |
-| `sweepTextSpacing()` | WCAG 1.4.12's line height 1.5, paragraph spacing 2em, letter spacing 0.12em and word spacing 0.16em |
-| `sweepTextZoom(factor)` | WCAG 1.4.4's root font size times `factor` (default 2) |
-| `sweepContainer(selector, px)` | the width of what `selector` names, as a container query or a dragged pane sees it |
+| `sweepTextSpacing()`                  | WCAG 1.4.12's line height 1.5, paragraph spacing 2em, letter spacing 0.12em and word spacing 0.16em                                                                                  |
+| `sweepTextZoom(factor)`               | WCAG 1.4.4's root font size times `factor` (default 2)                                                                                                                               |
+| `sweepContainer(selector, px)`        | the width of what `selector` names, as a container query or a dragged pane sees it                                                                                                   |
 
 Each axis lists the rules it can change,
 and a variant reruns a rule only when it sets one of those axes

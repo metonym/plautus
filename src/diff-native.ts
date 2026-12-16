@@ -62,12 +62,8 @@ function backgroundOf(
   return [channel(r), channel(g), channel(b)];
 }
 
-/**
- * Composites every pixel over an opaque background and
- * returns an opaque copy, with the same rounding the
- * pixel loops use, for diff sheets and callers that want
- * the bytes a screen shows. Default background white.
- */
+// The bytes a screen shows, rounded as the pixel loops round, so a
+// diff sheet agrees with the counts. Default background white.
 export function compositeOver(
   image: DecodedImage,
   background?: readonly [number, number, number],
@@ -107,15 +103,14 @@ function isMasked(
   );
 }
 
-/**
- * The TypeScript pixel loop, matching `compareImages`:
- * top-left overlap, both pixels composited over the
- * background, largest channel difference over the
- * tolerance differs, masked and trimmed pixels leave the
- * share and the mean. This
- * is the reference the native loop is held to, and the
- * fallback when no compiler is present.
- */
+// invariant: the native loop matches this one, count for count.
+// The TypeScript pixel loop, matching `compareImages`:
+// top-left overlap, both pixels composited over the
+// background, largest channel difference over the
+// tolerance differs, masked and trimmed pixels leave the
+// share and the mean. This
+// is the reference the native loop is held to, and the
+// fallback when no compiler is present.
 export function diffRgbaJs(
   actual: DecodedImage,
   expected: DecodedImage,
@@ -166,10 +161,6 @@ export function diffRgbaJs(
   };
 }
 
-/**
- * Where the C source ships, relative to
- * this module: `src/native/diff.c`.
- */
 export function nativeDiffSourcePath(): string {
   return join(import.meta.dir, "native", "diff.c");
 }
@@ -353,17 +344,14 @@ function loadNative(): NativeCore | null {
   }
 }
 
-/**
- * Builds and loads the native diff for `diffRgba`,
- * without waiting for its first comparison. Returns
- * whether the native loop is loaded; false means the
- * TypeScript loop runs instead.
- */
+// Builds and loads the native diff for `diffRgba`,
+// without waiting for its first comparison. Returns
+// whether the native loop is loaded; false means the
+// TypeScript loop runs instead.
 export function ensureNativeDiff(): boolean {
   return loadNative() !== null;
 }
 
-/** Whether `diffRgba` is running the native loop now. */
 export function diffRgbaNative(): boolean {
   return loadNative() !== null;
 }

@@ -13,7 +13,7 @@ Give it the Swift file that defines the views
 each a view type name and a theme:
 
 ```ts
-import { renderNativeRows } from "plautus";
+import { renderNativeRows } from "plautus/native";
 
 const renders = await renderNativeRows({
   source: "Sources/Badge/BadgeView.swift",
@@ -67,10 +67,11 @@ Size the twin to the view's points in CSS pixels,
 and open the page at device scale 2, as the render is:
 
 ```ts
+import { matchers } from "plautus";
+import { nativeMatchers, renderNativeRows } from "plautus/native";
 import { expect, test } from "statius/test";
-import { matchers, renderNativeRows } from "plautus";
 
-const parityExpect = expect.extend(matchers);
+const parityExpect = expect.extend({ ...matchers, ...nativeMatchers });
 test.use({ deviceScaleFactor: 2 });
 
 test("the card matches native", async ({ page }) => {
@@ -92,8 +93,7 @@ and the diff sheet under `.plautus/artifacts/<test file>/`
 and names all three, as a failing baseline does.
 A page at another device scale fails with the fix to make.
 
-The default share that may differ is `NATIVE_WEB_MAX_DIFFS_PERCENT`,
-0.25%, not the image default of 3%.
+The default share that may differ is 0.25%, not the image default of 3%.
 HTML/CSS twins of the five built-in views measure 0.05% or less in light
 and dark, in Chromium and WebKit, while a 4 px padding drift on the top
 or left of any of them measures 0.47% to 6.5%,

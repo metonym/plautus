@@ -19,18 +19,14 @@ import {
 } from "./message.ts";
 import { aligned, MISSING, plural, SEPARATOR } from "./terminal.ts";
 
-/** A frame past this many milliseconds is long. */
+// The Long Animation Frames API's line, so a long frame here is one
+// there too.
 export const PERF_LONG_FRAME_MS = 50;
-/** How long a frame sampler runs by default, in milliseconds. */
-export const PERF_DEFAULT_DURATION_MS = 2_000;
-/** How many latency samples a sampler takes by default. */
+const PERF_DEFAULT_DURATION_MS = 2_000;
 export const PERF_DEFAULT_SAMPLES = 60;
-/** Default median budget, in milliseconds. */
-export const PERF_DEFAULT_MAX_MEDIAN_MS = 50;
-/** Default p95 budget, in milliseconds. */
-export const PERF_DEFAULT_MAX_P95_MS = 100;
-/** Default long frame budget, how many long frames may appear. */
-export const PERF_DEFAULT_MAX_LONG = 5;
+const PERF_DEFAULT_MAX_MEDIAN_MS = 50;
+const PERF_DEFAULT_MAX_P95_MS = 100;
+const PERF_DEFAULT_MAX_LONG = 5;
 
 // The caps a matcher holds to when the caller names none, so a
 // gate called without a budget can still fail.
@@ -151,11 +147,9 @@ export function summarizeFrames(
   };
 }
 
-/**
- * Checks the summary against the budgets. Each budget that
- * is set must hold; a budget with no caps always passes.
- * The long threshold defaults to 50 ms.
- */
+// Checks the summary against the budgets. Each budget that
+// is set must hold; a budget with no caps always passes.
+// The long threshold defaults to 50 ms.
 export function checkBudget(
   stats: PerfStats,
   budget: PerfBudget = {},
@@ -309,15 +303,12 @@ export async function sampleLatency(
   }, samples);
 }
 
-/**
- * Event Timing reports no entry under this many milliseconds,
- * the smallest `durationThreshold` a browser takes.
- */
+// Event Timing reports no entry under this, the smallest
+// `durationThreshold` a browser takes, so nothing faster is measured.
 export const PERF_EVENT_THRESHOLD_MS = 16;
 // Event Timing rounds durations to 8 ms, so entries whose paint
 // lands within 8 ms of each other shared it.
 const SAME_PAINT_MS = 8;
-/** How long `sampleInteractions` waits for entries to land. */
 export const PERF_FLUSH_TIMEOUT_MS = 2_000;
 
 /** One input step on a target, driven through real input. */
@@ -473,15 +464,14 @@ function interactionKind(events: readonly string[]): string {
   return events[0] ?? "interaction";
 }
 
-/**
- * Groups Event Timing entries into interactions by interactionId,
- * skipping entries with id 0 (moves, hovers). An interaction's
- * duration is its longest entry's, INP's rule. Among the entries
- * that share that entry's paint, its input delay is the first
- * one's, its processing runs from the first handler start to the
- * last handler end, and its presentation from there to the paint,
- * as web-vitals attributes them. Slowest first.
- */
+// invariant: an interaction is timed by INP's rule.
+// Groups Event Timing entries into interactions by interactionId,
+// skipping entries with id 0 (moves, hovers). An interaction's
+// duration is its longest entry's, INP's rule. Among the entries
+// that share that entry's paint, its input delay is the first
+// one's, its processing runs from the first handler start to the
+// last handler end, and its presentation from there to the paint,
+// as web-vitals attributes them. Slowest first.
 export function groupInteractions(
   entries: readonly EventTimingEntry[],
 ): InteractionSample[] {
@@ -521,7 +511,6 @@ export function groupInteractions(
   return samples.sort((a, b) => b.duration - a.duration || a.id - b.id);
 }
 
-/** Counts long animation frames, the worst, and their blocking time. */
 export function summarizeLongFrames(
   frames: readonly LongFrameEntry[],
 ): LongFrameSummary {
@@ -534,12 +523,10 @@ export function summarizeLongFrames(
   return { count: frames.length, worst, blocking };
 }
 
-/**
- * Summarizes one run's readings: interactions grouped by id, one
- * latency per counted interaction (those under the threshold at
- * the threshold), the worst, INP's p98 estimate, and the long
- * animation frames. What the page lacked stays null, never 0.
- */
+// Summarizes one run's readings: interactions grouped by id, one
+// latency per counted interaction (those under the threshold at
+// the threshold), the worst, INP's p98 estimate, and the long
+// animation frames. What the page lacked stays null, never 0.
 export function summarizeInteractions(
   readings: InteractionReadings,
   cpuThrottle = 1,

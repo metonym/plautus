@@ -82,7 +82,7 @@ const BASELINE_KINDS: {
 export type BaselineKind = keyof typeof BASELINE_KINDS;
 
 /** A baseline's path and the path its failure artifact takes. */
-export interface BaselinePaths {
+interface BaselinePaths {
   readonly baseline: string;
   readonly artifact: string;
 }
@@ -141,12 +141,9 @@ export function baselineMode(
   };
 }
 
-/**
- * The variant a baseline of this kind takes when the options name none:
- * the browser and the platform for pixels and rects, which differ on
- * each, the browser alone for a sweep's findings, and none for an
- * aria template.
- */
+// Pixels and rects differ by browser and platform, so their
+// baselines name both; a sweep's findings differ only by browser,
+// and an aria template by neither.
 export function defaultVariant(
   kind: BaselineKind,
   env: Readonly<Record<string, string | undefined>>,
@@ -176,7 +173,6 @@ export function artifactPath(
   );
 }
 
-/** The baseline and artifact paths for a name beside a test file. */
 export function baselinePaths(
   testFile: string,
   name: string,

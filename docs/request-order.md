@@ -39,7 +39,11 @@ compareRequestOrder(log, [1, 2, 3]);
 failing loudly with the actual and expected sequences:
 
 ```ts
-parityExpect(log).toRequestInOrder(["/intent?seq=1", "/intent?seq=2", "/intent?seq=3"]);
+parityExpect(log).toRequestInOrder([
+  "/intent?seq=1",
+  "/intent?seq=2",
+  "/intent?seq=3",
+]);
 parityExpect(log).toRequestInOrder([1, 2, 3]);
 ```
 

@@ -147,7 +147,10 @@ rule, kind, path, message, url, variant.
   "command": "check",
   "summary": {
     "verdict": { "word": "Failed", "reasons": ["1 finding"] },
-    "pages": 1, "findings": 1, "rules": 10, "byRule": { "overflow": 1 }
+    "pages": 1,
+    "findings": 1,
+    "rules": 10,
+    "byRule": { "overflow": 1 }
   },
   "findings": [
     {
