@@ -169,12 +169,10 @@ function resolveCc(): string | null {
   return null;
 }
 
-/**
- * Whether this host can build and load the native diff:
- * darwin or linux with a C compiler. Off those hosts, or
- * without a compiler, `diffRgba` uses the TypeScript loop
- * with the same counts.
- */
+// Whether this host can build and load the native diff:
+// darwin or linux with a C compiler. Off those hosts, or
+// without a compiler, `diffRgba` uses the TypeScript loop
+// with the same counts.
 export function diffNativeAvailable(): boolean {
   if (process.platform !== "darwin" && process.platform !== "linux") {
     return false;
@@ -371,12 +369,10 @@ function maskBytes(mask: readonly MaskRect[]): Float64Array {
   return out;
 }
 
-/**
- * Runs the pixel loop over two decoded images, natively
- * in process when the compile loaded, else in
- * TypeScript. Both engines give the same counts, so a
- * consumer can hold one against the other.
- */
+// Runs the pixel loop over two decoded images, natively
+// in process when the compile loaded, else in
+// TypeScript. Both engines give the same counts, so a
+// consumer can hold one against the other.
 export function diffRgba(
   actual: DecodedImage,
   expected: DecodedImage,

@@ -66,10 +66,9 @@ revision and loaded through Bun FFI,
 so no process spawns and no new dependency joins.
 
 ```ts
-import { compareImages, diffNativeAvailable } from "plautus";
+import { compareImages } from "plautus";
 
 const report = compareImages(actualPng, expectedPng);
-diffNativeAvailable(); // true when the C core loaded
 ```
 
 The rule is `compareImages`' rule: both pixels composite over the
@@ -79,10 +78,9 @@ and the mean.
 A TypeScript loop gives the same counts,
 held to the C core on noisy test pairs.
 Off darwin or linux, or without a C compiler,
-`diffNativeAvailable()` reports false and the TypeScript loop runs with
-the same counts.
+the TypeScript loop runs with the same counts.
 
-The same C core unfilters PNG rows for `decodePng`,
+The same C core unfilters PNG rows for the decoder,
 with a TypeScript fallback that gives the same RGBA for every filter
 type and color type the decoder reads.
 
@@ -99,31 +97,33 @@ on a screenshot-like page, rows filtered adaptively as libpng does
 | ------------------------------------ | ------: | --------: |
 | `compareImages`, equal bytes         | 12.0 µs |   70.0 µs |
 | `compareImages`, 1% of pixels differ | 3.20 ms |   64.5 ms |
-| `decodePng`                          |  767 µs |   15.4 ms |
-| `decodePng` in TypeScript            | 4.22 ms |   66.0 ms |
+| decode                               |  767 µs |   15.4 ms |
+| decode in TypeScript                 | 4.22 ms |   66.0 ms |
 
 ## Read pixels
 
-`screenshotPixels(locator)` screenshots a locator, or a page,
-and decodes it.
-`pixelAt(image, x, y)` gives one pixel's color as `getComputedStyle`
-writes one, `rgb(r, g, b)`, or `rgba(r, g, b, a)` when it isn't opaque,
+`pixels(source)` reads a locator or a page by screenshotting it,
+PNG bytes as they are, or a decoded image.
+Its `width` and `height` come from the PNG header,
+so reading them decodes nothing; the pixels decode once, on first use.
+`at(x, y)` gives one pixel's color as `getComputedStyle` writes one,
+`rgb(r, g, b)`, or `rgba(r, g, b, a)` when it isn't opaque,
 so a pixel compares with a style the test read.
 
-`countPixels(image, colors, { tolerance, band })` counts the pixels that
-match any of the CSS colors, within `tolerance` (default 0) on each of
-red, green and blue.
+`count(colors, { tolerance, band })` counts the pixels that match any of
+the CSS colors, within `tolerance` (default 0) on each of red,
+green and blue.
 `band` counts only the pixels that many from the edge, such as a ring.
 It returns the `count`, its `share` of the pixels counted, the `total`,
 and a `histogram` of every color, commonest first, as `commonest`:
 
 ```ts
-import { countPixels, pixelAt, screenshotPixels } from "plautus";
+import { pixels } from "plautus";
 
-const image = await screenshotPixels(page.locator(".search"));
-pixelAt(image, 0, 0); // "rgb(255, 255, 255)"
-countPixels(image, focusColor, { tolerance: 2 }).count; // 0: no ring inside
-countPixels(image, [], { band: 4 }).commonest?.share; // how flat the edge is
+const search = await pixels(page.locator(".search"));
+search.at(0, 0); // "rgb(255, 255, 255)"
+search.count(focusColor, { tolerance: 2 }).count; // 0: no ring inside
+search.count([], { band: 4 }).commonest?.share; // how flat the edge is
 ```
 
 ## Related

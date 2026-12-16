@@ -155,12 +155,10 @@ function channelsFor(colorType: number): number {
   throw new Error(`plautus: unsupported PNG color type ${colorType}`);
 }
 
-/**
- * Reads a PNG's width and height from its IHDR chunk, without
- * decoding pixels: the same numbers `sips -g pixelWidth` and
- * `sips -g pixelHeight` report. Throws on a non-PNG or a
- * truncated header.
- */
+// Reads a PNG's width and height from its IHDR chunk, without
+// decoding pixels: the same numbers `sips -g pixelWidth` and
+// `sips -g pixelHeight` report. Throws on a non-PNG or a
+// truncated header.
 export function pngSize(png: Uint8Array): PngSize {
   if (png.length < 24 || PNG_SIGNATURE.some((b, i) => png[i] !== b)) {
     throw new Error("plautus: not a PNG image");
@@ -356,13 +354,11 @@ function decodeWith(png: Uint8Array, unfilter: Unfilter): DecodedImage {
   };
 }
 
-/**
- * Decodes an 8-bit non-interlaced PNG to RGBA. Interlaced PNGs
- * and bit depths other than 8 fail, since screenshots are
- * neither; everything else converts to RGBA row-major. Rows
- * unfilter in the C core when it loaded (see `diffRgbaNative`),
- * else in TypeScript, to the same bytes.
- */
+// Decodes an 8-bit non-interlaced PNG to RGBA. Interlaced PNGs
+// and bit depths other than 8 fail, since screenshots are
+// neither; everything else converts to RGBA row-major. Rows
+// unfilter in the C core when it loaded (see `diffRgbaNative`),
+// else in TypeScript, to the same bytes.
 export function decodePng(png: Uint8Array): DecodedImage {
   return decodeWith(png, unfilterAny);
 }
@@ -445,7 +441,8 @@ function writeChunk(
   return at + 12 + data.length;
 }
 
-/** Encodes RGBA pixels as an 8-bit RGBA PNG, unfiltered rows. */
+// Rows go unfiltered, since only diff sheets and fixtures are encoded
+// and neither needs to be small.
 export function encodePng(
   width: number,
   height: number,
@@ -998,8 +995,8 @@ export const imageParityMatchers: {
 // rather than in a module of their own, since every module the entry
 // loads is paid at startup.
 
-/** Options for `countPixels`. */
-export interface CountPixelsOptions {
+/** Options for `Pixels.count`. */
+export interface PixelCountOptions {
   /**
    * The most each of red, green, and blue may differ from a color
    * and still count as it. Default 0, exact.
@@ -1021,8 +1018,8 @@ export interface PixelShare {
   readonly share: number;
 }
 
-/** What `countPixels` found. */
-export interface CountPixelsResult {
+/** What `Pixels.count` found. */
+export interface PixelCount {
   /** Pixels that match any of the colors. */
   readonly count: number;
   /** `count` over `total`, 0 to 1. */
@@ -1035,9 +1032,33 @@ export interface CountPixelsResult {
   readonly commonest: PixelShare | undefined;
 }
 
-/** The slice of a locator or page `screenshotPixels` needs. */
+/** The slice of a locator or page `pixels` shoots. */
 export interface PixelsTarget {
   screenshot(): Promise<Uint8Array>;
+}
+
+/**
+ * An image's pixels. `width` and `height` come from the PNG header, so
+ * reading them decodes nothing; `rgba`, `at` and `count` decode once,
+ * on first use.
+ */
+export interface Pixels extends DecodedImage {
+  /**
+   * The color at (`x`, `y`), as `rgb(r, g, b)`, or `rgba(r, g, b, a)`
+   * when it isn't opaque. Throws outside the image.
+   */
+  at(x: number, y: number): string;
+  /**
+   * Counts the pixels that match any of `colors` (CSS color strings),
+   * within `tolerance` on each of red, green and blue, with their
+   * share and a histogram of every color, commonest first. `band`
+   * counts only the pixels that many from the edge. Throws on a color
+   * that doesn't parse.
+   */
+  count(
+    colors: string | readonly string[],
+    options?: PixelCountOptions,
+  ): PixelCount;
 }
 
 function cssOf(r: number, g: number, b: number, a: number): string {
@@ -1046,11 +1067,7 @@ function cssOf(r: number, g: number, b: number, a: number): string {
     : `rgba(${r}, ${g}, ${b}, ${Number((a / 255).toFixed(3))})`;
 }
 
-/**
- * The color of the pixel at (`x`, `y`), as `rgb(r, g, b)`, or
- * `rgba(r, g, b, a)` when it isn't opaque. Throws outside the image.
- */
-export function pixelAt(image: DecodedImage, x: number, y: number): string {
+function pixelAt(image: DecodedImage, x: number, y: number): string {
   if (
     !Number.isInteger(x) ||
     !Number.isInteger(y) ||
@@ -1073,18 +1090,11 @@ export function pixelAt(image: DecodedImage, x: number, y: number): string {
   );
 }
 
-/**
- * Counts the pixels that match any of `colors` (CSS color strings),
- * within `tolerance` on each of red, green, and blue, and returns the
- * count, its share, and a histogram of every color, commonest first.
- * `band` counts only the pixels that many from the edge. Throws on a
- * color that doesn't parse.
- */
-export function countPixels(
+function countPixels(
   image: DecodedImage,
   colors: string | readonly string[],
-  options: CountPixelsOptions = {},
-): CountPixelsResult {
+  options: PixelCountOptions = {},
+): PixelCount {
   const tolerance = options.tolerance ?? 0;
   const band = options.band ?? Number.POSITIVE_INFINITY;
   const targets = [colors].flat().map((color) => {
@@ -1144,12 +1154,41 @@ export function countPixels(
   };
 }
 
+function lazyPixels(size: PngSize, decode: () => DecodedImage): Pixels {
+  let image: DecodedImage | undefined;
+  const read = (): DecodedImage => (image ??= decode());
+  return {
+    width: size.width,
+    height: size.height,
+    get rgba(): Uint8Array {
+      return read().rgba;
+    },
+    at: (x, y) => pixelAt(read(), x, y),
+    count: (colors, options) => countPixels(read(), colors, options),
+  };
+}
+
 /**
- * Screenshots a locator (or a page) and decodes it, so its pixels can
- * be read with `pixelAt` and `countPixels`.
+ * Reads an image's pixels: a locator or page is screenshotted, PNG
+ * bytes are read as they are, and a decoded image is wrapped. Colors
+ * go in and come out as CSS strings, as `getComputedStyle` writes
+ * them, so a pixel compares with a style the test read.
+ *
+ * ```ts
+ * const search = await pixels(page.locator(".search"));
+ * search.at(0, 0); // "rgb(255, 255, 255)"
+ * search.count(focusColor, { tolerance: 2 }).count; // 0: no ring inside
+ * ```
  */
-export async function screenshotPixels(
-  target: PixelsTarget,
-): Promise<DecodedImage> {
-  return decodePng(await target.screenshot());
+export async function pixels(
+  source: PixelsTarget | Uint8Array | DecodedImage,
+): Promise<Pixels> {
+  if (source instanceof Uint8Array) {
+    return lazyPixels(pngSize(source), () => decodePng(source));
+  }
+  if ("screenshot" in source) {
+    const png = await source.screenshot();
+    return lazyPixels(pngSize(png), () => decodePng(png));
+  }
+  return lazyPixels(source, () => source);
 }

@@ -33,8 +33,6 @@ export type {
 export type { WarmReport } from "./budget.ts";
 export { formatWarmReport, measureWarmRows } from "./budget.ts";
 export type { PlautusConfig, PresetConfig, RuleConfig } from "./config.ts";
-export type { DiffRgbaOptions, RgbaDiff } from "./diff-native.ts";
-export { diffNativeAvailable, diffRgba } from "./diff-native.ts";
 export type { PlautusErrorCode, PlautusErrorKind } from "./errors.ts";
 export { PlautusError } from "./errors.ts";
 export type { FixtureModeOptions } from "./fixture-mode.ts";
@@ -50,25 +48,17 @@ export type {
 } from "./freeze.ts";
 export { freeze, readLens } from "./freeze.ts";
 export type {
-  CountPixelsOptions,
-  CountPixelsResult,
   DecodedImage,
   ImageDiffReport,
   ImageMatchOptions,
   MaskRect,
+  PixelCount,
+  PixelCountOptions,
+  Pixels,
   PixelShare,
   PixelsTarget,
-  PngSize,
 } from "./image.ts";
-export {
-  compareImages,
-  countPixels,
-  decodePng,
-  encodePng,
-  pixelAt,
-  pngSize,
-  screenshotPixels,
-} from "./image.ts";
+export { compareImages, pixels } from "./image.ts";
 export type {
   LayoutCompareOptions,
   LayoutDifference,

@@ -156,14 +156,15 @@ and WebKit snapshots a page-coordinate rect.
 The browser suite proves it on a page 24,000 px tall:
 
 ```ts
-import { pngSize } from "plautus";
+import { pixels } from "plautus";
 
 const png = await page.screenshot({ fullPage: true });
-pngSize(png).height; // 24,000 for that page, on Chromium and WebKit
+(await pixels(png)).height; // 24,000 for that page, on Chromium and WebKit
 ```
 
-`pngSize(png)` reads a PNG's width and height from its header,
-the same numbers `sips -g pixelWidth` and `sips -g pixelHeight` report.
+`pixels(png)` reads the width and height from the PNG's header without
+decoding it, the same numbers `sips -g pixelWidth`
+and `sips -g pixelHeight` report.
 
 ## Host page
 
