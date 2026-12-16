@@ -69,7 +69,7 @@ test("aria tree", async ({ page }) => {
 });
 
 test("contrast", async ({ page }) => {
-  await parity(page).toHaveContrast();
+  await parity(page).toHold("contrast");
 });
 
 test("design rules", async ({ page }) => {
@@ -154,7 +154,7 @@ The pages ship in the package, under `node_modules/plautus/docs/`.
 - [Layout checks](https://github.com/metonym/plautus/blob/master/docs/layout.md):
   `[data-plautus]` nodes, snapshots, hashes, tolerance
 - [Accessibility checks](https://github.com/metonym/plautus/blob/master/docs/a11y.md):
-  contrast, axe, aria templates, emulated media
+  contrast, axe, aria templates
 - [Page capture](https://github.com/metonym/plautus/blob/master/docs/pages.md):
   settling, freezing, tall pages, host pages
 - [Performance gates](https://github.com/metonym/plautus/blob/master/docs/perf.md):

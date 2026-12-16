@@ -4,8 +4,10 @@
 // written once. It reads nothing from this module at run time, since
 // only its source reaches the page; the types are for the node side.
 
+import type { AxeSweepOptions } from "./a11y.ts";
 import type {
   AlignedOptions,
+  ContrastOptions,
   HoldStillOptions,
   PageOverflowOptions,
   PitchOptions,
@@ -56,12 +58,16 @@ export type RuleName =
   | "still"
   | "order"
   | "motion"
-  | "touch";
+  | "touch"
+  | "contrast"
+  | "axe";
 
 // The rules a page can't hold in one evaluate: a state forced through
-// DevTools, Tab pressed, or time let pass between two reads. Each runs
-// the page side in steps, and takes its marks off when done.
-export type SteppedRule = "states" | "focus" | "still" | "order" | "touch";
+// DevTools, Tab pressed, time let pass between two reads, or axe-core
+// loaded from the node side. Each runs in steps, and takes its marks
+// off when done.
+export type SteppedRule =
+  "states" | "focus" | "still" | "order" | "touch" | "axe";
 
 const STEPPED = new Set<RuleName>([
   "states",
@@ -69,6 +75,7 @@ const STEPPED = new Set<RuleName>([
   "still",
   "order",
   "touch",
+  "axe",
 ]);
 
 export function isStepped(rule: RuleName): rule is SteppedRule {
@@ -104,6 +111,15 @@ const OWN_KEYS: { readonly [R in RuleName]: readonly OwnKey<R>[] } = {
   order: ["max"],
   motion: [],
   touch: ["max"],
+  contrast: ["minRatio"],
+  axe: [
+    "tags",
+    "runOnly",
+    "include",
+    "exclude",
+    "disableRules",
+    "allowMissing",
+  ],
 };
 
 const DEFAULT_KEYS: readonly (keyof RuleDefaults)[] = [
@@ -149,7 +165,9 @@ export type AnyRuleOptions = Partial<AlignedOptions> &
   StrayScrollOptions &
   TouchOptions &
   TabOptions &
-  HoldStillOptions;
+  HoldStillOptions &
+  ContrastOptions &
+  AxeSweepOptions;
 
 // A job built from checked data, such as a parsed config entry, whose
 // rule and options the compiler can't pair.
@@ -228,6 +246,7 @@ export interface RuleRequest {
   readonly minPx?: number;
   readonly maxLineChars?: number;
   readonly maxPx?: number;
+  readonly minRatio?: number;
 }
 
 /** What one finding names: `kind` and `path` stay put across runs. */
@@ -1099,6 +1118,113 @@ export async function measureRules(
       if (!ns.display.startsWith("inline")) return null;
     }
     return null;
+  };
+
+  // Text against the background a reader sees: the element's own and
+  // its ancestors' background colors composited down to the first
+  // opaque one, or the white canvas. A background image on the way
+  // leaves the contrast unknown, which is a finding, since a pass
+  // would claim what wasn't measured.
+  const checkContrast = (): RuleResult => {
+    type Color = [number, number, number, number];
+    // The canvas turns any color the page paints into sRGB bytes, so
+    // oklch and color() need no parser here; a transparent one reads
+    // back alpha 0.
+    const ctx = document
+      .createElement("canvas")
+      .getContext("2d", { willReadFrequently: true });
+    if (!ctx) throw new Error("plautus: no 2d context to read a color");
+    const parsed = new Map<string, Color>();
+    const parse = (value: string): Color => {
+      const cached = parsed.get(value);
+      if (cached) return cached;
+      ctx.clearRect(0, 0, 1, 1);
+      ctx.fillStyle = "rgba(0, 0, 0, 0)";
+      ctx.fillStyle = value;
+      ctx.fillRect(0, 0, 1, 1);
+      const data = ctx.getImageData(0, 0, 1, 1).data;
+      let alpha = (data[3] ?? 0) / 255;
+      // The bitmap rounds alpha to 1/255 steps, so an rgba() fillStyle
+      // gives the exact one.
+      const exact = /^rgba\(.*,\s*([0-9.]+)\)$/.exec(String(ctx.fillStyle));
+      if (exact && alpha > 0) alpha = Number(exact[1]);
+      const color: Color = [data[0] ?? 0, data[1] ?? 0, data[2] ?? 0, alpha];
+      parsed.set(value, color);
+      return color;
+    };
+    const over = (top: Color, below: Color): Color => [
+      top[0] * top[3] + below[0] * (1 - top[3]),
+      top[1] * top[3] + below[1] * (1 - top[3]),
+      top[2] * top[3] + below[2] * (1 - top[3]),
+      1,
+    ];
+    const luminance = (color: Color): number => {
+      const [r = 0, g = 0, b = 0] = [color[0], color[1], color[2]].map(
+        (component) => {
+          const x = component / 255;
+          return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4;
+        },
+      );
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const hex = (color: Color): string =>
+      `#${[color[0], color[1], color[2]]
+        .map((c) => Math.round(c).toString(16).padStart(2, "0"))
+        .join("")}`;
+    const backdrop = (el: Element): Color | null => {
+      const layers: Color[] = [];
+      for (let node: Element | null = el; node; node = node.parentElement) {
+        const s = style(node);
+        if (s.backgroundImage !== "none") return null;
+        const layer = parse(s.backgroundColor);
+        if (layer[3] > 0) layers.push(layer);
+        if (layer[3] >= 1) break;
+      }
+      let base: Color = [255, 255, 255, 1];
+      for (const layer of layers.reverse()) base = over(layer, base);
+      return base;
+    };
+    const problems: RuleProblem[] = [];
+    let checked = 0;
+    for (const el of roots.flatMap((root) => all(root))) {
+      if (el.closest("svg") || skipped(el)) continue;
+      const own = union(ownLines(el));
+      if (!own || !hasArea(inView(own, el))) continue;
+      checked++;
+      const s = style(el);
+      const size = num(s.fontSize);
+      const weight = num(s.fontWeight) || 400;
+      const large = weight >= 700 ? size >= 18.66 : size >= 24;
+      const least = request.minRatio ?? (large ? 3 : 4.5);
+      const text = JSON.stringify(
+        (el.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 40),
+      );
+      const bg = backdrop(el);
+      if (bg === null) {
+        problems.push(
+          problem(
+            path(el),
+            "unknown contrast",
+            `${path(el)}: ${text} sits on a background image, so its contrast is unknown`,
+          ),
+        );
+        continue;
+      }
+      const ink = over(parse(s.color), bg);
+      const [high = 0, low = 0] = [luminance(ink), luminance(bg)].sort(
+        (a, b) => b - a,
+      );
+      const ratio = (high + 0.05) / (low + 0.05);
+      if (ratio < least)
+        problems.push(
+          problem(
+            path(el),
+            "low contrast",
+            `${path(el)}: ${text} ${hex(ink)} on ${hex(bg)} at ${ratio.toFixed(2)}:1, under ${least}:1`,
+          ),
+        );
+    }
+    return { checked, problems, summary: "text elements", hover: [] };
   };
 
   const checkMotion = (): RuleResult => {
@@ -2997,6 +3123,9 @@ export async function measureRules(
         return checkImages();
       case "motion":
         return checkMotion();
+      case "contrast":
+        return checkContrast();
+      case "axe":
       case "states":
       case "focus":
       case "still":

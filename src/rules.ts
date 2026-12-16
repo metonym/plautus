@@ -6,7 +6,12 @@
 // is one evaluate; cut-off text is then hovered, since a title set on
 // hover or a tooltip in a portal only shows the full text then.
 
-import { contrastRatio } from "./a11y.ts";
+import {
+  type AxeSweepOptions,
+  contrastRatio,
+  runAxeSweep,
+  selectorPart,
+} from "./a11y.ts";
 import type { ExpectMatcherState, MatcherReturnType } from "./matcher.ts";
 import { count, cssColor, type Failure, failureMessage } from "./message.ts";
 import {
@@ -169,6 +174,18 @@ export const RULES: Readonly<Record<RuleName, RulePrinciple>> = {
     source:
       "https://www.w3.org/WAI/WCAG22/Understanding/animation-from-interactions",
     why: "animation the user asked to reduce still moves what they cannot stop",
+  },
+  contrast: {
+    name: "Contrast",
+    principle: "WCAG 1.4.3",
+    source: "https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum",
+    why: "text too close to its background is hard to read, and unreadable with low vision",
+  },
+  axe: {
+    name: "Accessible to everyone",
+    principle: "WCAG 2",
+    source: "axe-core, through statius",
+    why: "a page a person can't operate excludes them",
   },
   touch: {
     name: "Operability",
@@ -333,6 +350,18 @@ export interface StrayScrollOptions extends RuleDefaults {
   readonly maxPx?: number;
 }
 
+/** Options for the `contrast` rule. */
+export interface ContrastOptions extends RuleDefaults {
+  /**
+   * The ratio all text must reach. Default WCAG AA: 4.5, or 3 for
+   * large text (24px, or 18.66px bold).
+   */
+  readonly minRatio?: number;
+}
+
+/** Options for the `axe` rule: the sweep's, and the defaults. */
+export interface AxeOptions extends RuleDefaults, AxeSweepOptions {}
+
 /** Options for the `touch` rule. */
 export interface TouchOptions extends RuleDefaults {
   /**
@@ -411,6 +440,8 @@ export interface RuleOptionsByName {
   readonly order: TabOptions;
   readonly motion: RuleDefaults;
   readonly touch: TouchOptions;
+  readonly contrast: ContrastOptions;
+  readonly axe: AxeOptions;
 }
 
 /**
@@ -448,7 +479,8 @@ export interface RulesLocator {
 /** The slice of a page the rules use. */
 export interface RulesPage {
   locator(selector: string): RulesLocator;
-  evaluate<R, A>(fn: (arg: A) => R, arg: A): Promise<Awaited<R>>;
+  /** A string runs as a script, as axe-core is loaded. */
+  evaluate<R, A>(fn: ((arg: A) => R) | string, arg?: A): Promise<Awaited<R>>;
   waitForFunction<R, A>(
     fn: (arg: A) => R,
     arg: A,
@@ -558,6 +590,7 @@ function request(
       ? {}
       : { maxLineChars: options.maxLineChars }),
     ...(options.maxPx === undefined ? {} : { maxPx: options.maxPx }),
+    ...(options.minRatio === undefined ? {} : { minRatio: options.minRatio }),
     hidden: settings.hidden.join(", "),
     unstableIds: settings.unstableIds?.source ?? "",
     unstableClasses: settings.unstableClasses?.source ?? "",
@@ -1367,7 +1400,43 @@ function runSteps(rule: SteppedRule, steps: Steps): Promise<RuleResult> {
       return holdStill(steps);
     case "touch":
       return workOnTouch(steps);
+    case "axe":
+      return sweepAxe(steps);
   }
+}
+
+// One finding per node, keyed by the violation and the node's target,
+// so a new node with an old violation is a new finding.
+async function sweepAxe(steps: Steps): Promise<RuleResult> {
+  const { options } = steps;
+  const report = await runAxeSweep(steps.page, {
+    ...(options.tags === undefined ? {} : { tags: options.tags }),
+    ...(options.runOnly === undefined ? {} : { runOnly: options.runOnly }),
+    ...(options.include === undefined ? {} : { include: options.include }),
+    ...(options.exclude === undefined ? {} : { exclude: options.exclude }),
+    ...(options.disableRules === undefined
+      ? {}
+      : { disableRules: options.disableRules }),
+    ...(options.allowMissing === undefined
+      ? {}
+      : { allowMissing: options.allowMissing }),
+  });
+  const problems = report.violations.flatMap((violation) =>
+    violation.nodes.map((node): RuleProblem => {
+      const at = node.target.map(selectorPart).join(" ") || "page";
+      return {
+        kind: violation.id,
+        path: at,
+        message: `${at}: ${violation.help} (${violation.id}, ${violation.impact ?? "unrated"})${violation.helpUrl ? ` ${violation.helpUrl}` : ""}`,
+      };
+    }),
+  );
+  return {
+    checked: report.passes.length + report.violations.length,
+    problems,
+    summary: report.missing ? "axe rules, axe-core not installed" : "axe rules",
+    hover: [],
+  };
 }
 
 async function appendHoverProblems(
@@ -1424,6 +1493,10 @@ async function collect(
   rule: RuleName,
   options: AnyOptions,
 ): Promise<Collected> {
+  if (rule === "axe" && !(isPage(scope) && !isLocator(scope)))
+    throw new Error(
+      "plautus: axe runs on a page; scope it with include instead",
+    );
   const settings = resolve(suite.defaults, options);
   const locator = toLocator(scope);
   const req = request(rule, options, settings);
@@ -1704,6 +1777,12 @@ function verdict(
       return `${count(n)} of ${plural(checked, "focus stop")} out of reading order`;
     case "motion":
       return `${count(n)} of ${plural(checked, "element")} animate under reduced motion`;
+    case "contrast":
+      return `${count(n)} of ${plural(checked, "text element")} too low in contrast`;
+    case "axe": {
+      const rules = new Set(findings.map((f) => f.kind)).size;
+      return `${plural(n, "node")} ${n === 1 ? "breaks" : "break"} ${plural(rules, "axe rule")}`;
+    }
   }
 }
 
@@ -1746,6 +1825,10 @@ const LEAST: Readonly<Record<RuleName, number>> = {
   order: 2,
   motion: 1,
   touch: 1,
+  contrast: 1,
+  // A sweep without axe-core, allowed by allowMissing, checks nothing
+  // and passes; one that ran checks at least a rule.
+  axe: 0,
 };
 
 function ruleFailure(

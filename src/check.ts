@@ -7,7 +7,6 @@
 import { mkdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
-import { runAxeSweep } from "./a11y.ts";
 import type { Args } from "./args.ts";
 import {
   baselinePaths,
@@ -79,17 +78,11 @@ const DEFAULT_RULES: readonly RuleName[] = [
   "clickable",
   "target",
   "readable",
+  "contrast",
   "scroll",
   "images",
   "motion",
 ];
-
-const AXE_PRINCIPLE: CheckPrinciple = {
-  name: "Accessible to everyone",
-  principle: "WCAG 2",
-  source: "axe-core, through statius",
-  why: "a page a person can't operate excludes them",
-};
 
 /** The mount-shift score the observer below accumulates on `window`. */
 declare global {
@@ -337,22 +330,18 @@ async function collectVariant(
       }
     }
     if (axe) {
-      const report = await runAxeSweep(page).catch((error: unknown) => {
+      const found = await audit(page, "axe").catch((error: unknown) => {
         const message = error instanceof Error ? error.message : String(error);
         throw new PlautusError(
           "PL_UNSUPPORTED",
-          `plautus check: the axe sweep couldn't run: ${message}`,
+          `plautus check: the axe sweep couldn't run: ${message.replace(/^plautus: /, "")}`,
           { cause: error },
         );
       });
-      for (const violation of report.violations) {
-        const target = violation.nodes[0]?.target.join(" ") ?? "page";
+      for (const finding of found) {
         findings.push({
-          rule: "axe",
-          kind: violation.id,
-          path: target,
-          message: `${violation.help} (${violation.impact ?? "no impact rated"}, ${violation.nodes.length} ${violation.nodes.length === 1 ? "node" : "nodes"})`,
-          principle: AXE_PRINCIPLE,
+          ...finding,
+          principle: principleOf("axe"),
           url,
           variant: variant.name,
         });

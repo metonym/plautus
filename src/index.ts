@@ -7,24 +7,11 @@
 export type {
   A11yPage,
   AriaNode,
-  AxeReport,
   AxeSweepOptions,
-  AxeViolation,
-  ContrastInput,
   ContrastLocator,
-  ContrastNode,
   ContrastOfOptions,
-  ContrastReport,
-  ContrastSweep,
 } from "./a11y.ts";
-export {
-  checkContrast,
-  collectContrastNodes,
-  contrastOf,
-  contrastRatio,
-  readAriaSnapshot,
-  runAxeSweep,
-} from "./a11y.ts";
+export { contrastOf, contrastRatio, readAriaSnapshot } from "./a11y.ts";
 export type {
   BaselineKind,
   BaselineOptions,
@@ -132,6 +119,8 @@ export {
 } from "./perf.ts";
 export type {
   AlignedOptions,
+  AxeOptions,
+  ContrastOptions,
   HoldStillOptions,
   PageOverflowOptions,
   PitchOptions,

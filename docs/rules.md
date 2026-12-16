@@ -61,6 +61,7 @@ since it would otherwise do nothing.
 | Gestalt: common region | `borders`   | yes              |
 | Legibility             | `fits`      | yes              |
 | Legibility             | `readable`  | yes              |
+| Legibility             | `contrast`  | yes              |
 | Robustness             | `overflow`  | yes              |
 | Robustness             | `scroll`    | yes              |
 | Operability            | `clickable` | yes              |
@@ -72,6 +73,7 @@ since it would otherwise do nothing.
 | Stability              | `states`    | yes, Chromium    |
 | Stability              | `still`     | yes              |
 | Fidelity               | `images`    | yes              |
+| Accessible to everyone | `axe`       | with `--axe`     |
 
 ## Consistency
 
