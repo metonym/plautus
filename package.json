@@ -38,6 +38,14 @@
       "types": "./native.d.ts",
       "default": "./src/native.ts"
     },
+    "./order": {
+      "types": "./order.d.ts",
+      "default": "./src/order.ts"
+    },
+    "./perf": {
+      "types": "./perf.d.ts",
+      "default": "./src/perf.ts"
+    },
     "./config": {
       "types": "./config.d.ts",
       "default": "./src/config.ts"

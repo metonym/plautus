@@ -3,6 +3,8 @@
 The request order log records requests as the page sends them
 and responses as they arrive, so a test can hold fast typing to its
 order and a page to the latest response.
+It lives in `plautus/order`, apart from the root so a suite that watches
+no requests doesn't load it.
 
 `createRequestOrderLog()` is a 512-entry ring buffer that records
 requests in send order.
@@ -11,7 +13,7 @@ once full, each push overwrites the oldest entry,
 so a long run keeps only the last 512.
 
 ```ts
-import { createRequestOrderLog, startRequestOrder } from "plautus";
+import { createRequestOrderLog, startRequestOrder } from "plautus/order";
 
 const log = createRequestOrderLog();
 log.push("http://localhost/intent?seq=1");
@@ -29,16 +31,20 @@ or the `seq` numbers 1..N.
 `extractSeq(url)` reads the integer from `?seq=N`.
 
 ```ts
-import { compareRequestOrder } from "plautus";
+import { compareRequestOrder } from "plautus/order";
 
 compareRequestOrder(log, ["/intent?seq=1", "/intent?seq=2", "/intent?seq=3"]);
 compareRequestOrder(log, [1, 2, 3]);
 ```
 
-`toRequestInOrder` holds the same order to a matcher,
-failing loudly with the actual and expected sequences:
+`toRequestInOrder`, from `orderMatchers`,
+holds the same order to a matcher, failing loudly with the actual
+and expected sequences:
 
 ```ts
+import { orderMatchers } from "plautus/order";
+
+const parityExpect = expect.extend(orderMatchers);
 parityExpect(log).toRequestInOrder([
   "/intent?seq=1",
   "/intent?seq=2",
@@ -67,7 +73,7 @@ or through your `read`.
 It passes when that seq is the highest one whose response arrived:
 
 ```ts
-import { startResponseOrder } from "plautus";
+import { startResponseOrder } from "plautus/order";
 
 const responses = startResponseOrder(page, { filter: "/intent" });
 // type, then:

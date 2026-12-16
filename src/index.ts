@@ -22,8 +22,6 @@ export type {
   BaselineOptions,
   NamedBaseline,
 } from "./baseline.ts";
-export type { WarmReport } from "./budget.ts";
-export { formatWarmReport, measureWarmRows } from "./budget.ts";
 export type { PlautusConfig, PresetConfig, RuleConfig } from "./config.ts";
 export type { PlautusErrorCode, PlautusErrorKind } from "./errors.ts";
 export { PlautusError } from "./errors.ts";
@@ -68,61 +66,6 @@ export {
   readLayout,
 } from "./layout.ts";
 export type { BaselineMatchOptions } from "./match-baseline.ts";
-export type {
-  RenderedResponseReport,
-  RenderedSeqOptions,
-  RenderedSeqPage,
-  RequestOrderEntry,
-  RequestOrderLog,
-  RequestOrderOptions,
-  RequestOrderPage,
-  RequestOrderReport,
-  ResponseOrder,
-  ResponseOrderEntry,
-  ResponseOrderLog,
-  ResponseOrderOptions,
-  ResponseOrderPage,
-  SeqReader,
-} from "./order.ts";
-export {
-  compareRenderedResponse,
-  compareRequestOrder,
-  createRequestOrderLog,
-  createResponseOrderLog,
-  extractSeq,
-  readRenderedSeq,
-  startRequestOrder,
-  startResponseOrder,
-} from "./order.ts";
-export type {
-  EventTimingEntry,
-  InteractionCdpSession,
-  InteractionOptions,
-  InteractionPage,
-  InteractionReadings,
-  InteractionReport,
-  InteractionSample,
-  InteractionStep,
-  LatencyBudget,
-  LatencySampleOptions,
-  LongFrameEntry,
-  LongFrameSummary,
-  PerfBudget,
-  PerfPage,
-  PerfReport,
-  PerfStats,
-  PerfUnavailable,
-  SampleOptions,
-  ScrollBudget,
-  ScrollSampleOptions,
-} from "./perf.ts";
-export {
-  sampleFrames,
-  sampleInteractions,
-  sampleLatency,
-  sampleScrollFrames,
-  summarizeFrames,
-} from "./perf.ts";
 export type {
   AlignedOptions,
   AxeOptions,
@@ -181,20 +124,14 @@ export type {
 } from "./sweep.ts";
 export { sweep } from "./sweep.ts";
 import { baselineMatchers as baselines } from "./match-baseline.ts";
-import { requestOrderMatchers as order } from "./order.ts";
-import { perfMatchers as perf } from "./perf.ts";
 import { ruleMatchers as rules } from "./rules.ts";
 /**
  * Every web matcher, for `expect.extend(matchers)`: the design rules,
- * baselines, perf and request order.
+ * baselines and design rules. Perf and request order matchers come
+ * from `plautus/perf` and `plautus/order`.
  * `plautus/native` has the native twin's.
  */
-export const matchers: typeof baselines &
-  typeof perf &
-  typeof order &
-  typeof rules = {
+export const matchers: typeof baselines & typeof rules = {
   ...baselines,
-  ...perf,
-  ...order,
   ...rules,
 };

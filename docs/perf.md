@@ -2,6 +2,8 @@
 
 A performance gate measures frames, scrolling and interaction latency in
 the page and fails a run that goes past its budget.
+It lives in `plautus/perf`, apart from the root so a suite that times
+nothing doesn't load it.
 
 `sampleFrames`, `sampleScrollFrames`,
 and `sampleLatency` sample in-page `requestAnimationFrame` deltas in one
@@ -9,7 +11,11 @@ evaluate, and `summarizeFrames` reports the median, the 95th percentile,
 and the long frames past 50 ms:
 
 ```ts
-import { sampleLatency, sampleScrollFrames, summarizeFrames } from "plautus";
+import {
+  sampleLatency,
+  sampleScrollFrames,
+  summarizeFrames,
+} from "plautus/perf";
 
 const frames = await sampleScrollFrames(page, { durationMs: 2_000 });
 const stats = summarizeFrames(frames);
@@ -18,12 +24,16 @@ stats.p95; // ms
 stats.longFrames; // over 50 ms
 ```
 
-`toLatency` and `toScrollFrames` hold those numbers to a budget.
+`toLatency` and `toScrollFrames`, from `perfMatchers`,
+hold those numbers to a budget.
 With no budget they hold to the defaults: median 50 ms, p95 100 ms,
 at most 5 long frames; `{}` means no caps.
 A failing budget fails loudly with the measured numbers:
 
 ```ts
+import { perfMatchers } from "plautus/perf";
+
+const parityExpect = expect.extend(perfMatchers);
 parityExpect(frames).toLatency({ maxMedian: 25, maxP95: 60 });
 parityExpect(frames).toScrollFrames({ maxP95: 60, maxLong: 40 });
 ```
@@ -47,7 +57,7 @@ It reads what the browser measured: Event Timing entries over 16 ms,
 grouped by `interactionId`, and Long Animation Frames.
 
 ```ts
-import { sampleInteractions } from "plautus";
+import { sampleInteractions } from "plautus/perf";
 
 const report = await sampleInteractions(
   page,
@@ -110,7 +120,7 @@ and times the run's measured RSS before and after,
 the test process's and the page's browser's:
 
 ```ts
-import { measureWarmRows } from "plautus";
+import { measureWarmRows } from "plautus/perf";
 
 const report = await measureWarmRows(page, urls);
 report.wallMs; // ms for the rows
