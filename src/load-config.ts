@@ -45,6 +45,7 @@ const RULE_KEYS = [
   "maxLineChars",
   "maxPx",
   "include",
+  "maxShift",
   "max",
   "ms",
   "hidden",
@@ -497,6 +498,21 @@ function parseRule(
   const ratio = options["ratio"];
   if (ratio !== undefined && !(typeof ratio === "number" && ratio > 0))
     problems.push(`${where}ratio: expected a number above 0`);
+  const maxShift = options["maxShift"];
+  if (
+    maxShift !== undefined &&
+    !(
+      typeof maxShift === "number" &&
+      Number.isFinite(maxShift) &&
+      maxShift >= 0
+    )
+  )
+    problems.push(`${where}maxShift: expected a layout shift score, 0 or more`);
+  // A layout shift scores the viewport, not an element.
+  if (ruleName === "shift" && selector !== undefined)
+    problems.push(
+      `${where}selector: shift scores the whole page's layout shift, so it takes no selector`,
+    );
   // A key the rule doesn't read would do nothing, so it fails here.
   const own = ownKeys(ruleName);
   for (const key of Object.keys(options)) {

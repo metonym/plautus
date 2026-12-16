@@ -42,7 +42,10 @@ export interface PresetConfig {
   readonly baseline?: string;
   /** Findings `check` tolerates before it fails. Default 0. */
   readonly budget?: number;
-  /** Layout shift on mount `check` tolerates before it fails. */
+  /**
+   * Layout shift on mount `check` tolerates before it fails, scored
+   * as the `shift` rule scores it.
+   */
   readonly cls?: number;
   /** An HTML experience page `check` writes for the run. */
   readonly report?: string;
@@ -68,7 +71,10 @@ export interface PlautusConfig {
   readonly baseline?: string;
   /** Findings `check` tolerates before it fails. Default 0. */
   readonly budget?: number;
-  /** Layout shift on mount `check` tolerates before it fails. */
+  /**
+   * Layout shift on mount `check` tolerates before it fails, scored
+   * as the `shift` rule scores it.
+   */
   readonly cls?: number;
   /** An HTML experience page `check` writes for the run. */
   readonly report?: string;

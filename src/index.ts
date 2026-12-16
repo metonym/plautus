@@ -85,6 +85,7 @@ export type {
   RulesPage,
   RuleSpec,
   RuleState,
+  ShiftOptions,
   SingleRingOptions,
   SpacingOptions,
   StatesOptions,

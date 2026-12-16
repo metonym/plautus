@@ -97,7 +97,9 @@ counted after any baseline settles; `summary.budget` reports the limit,
 the count, and how far over it ran.
 
 `--cls <max>` fails past that cumulative layout shift
-while a page mounts, measured from navigation to settle.
+while a page mounts, measured from navigation to settle
+and scored as the [`shift` rule](rules.md#stability) scores it:
+the largest session window, input-driven shifts left out.
 It is a budget of its own, apart from findings:
 neither `--budget` nor a baseline lets a shift through.
 `summary.cls` reports the budget, the worst shift, and `over`,
@@ -107,8 +109,10 @@ and is measured; a sweep applied after the page opens
 (`rtl`, `ltr`, `pseudo`, `cjk`, `emoji`, `bidi`, `zoom`, `spacing`,
 `nofonts`, `scrollbars`) shares the default's mount
 and moves the page itself, so it isn't.
+A `shift` entry in `rules` holds the same score as a finding,
+naming the elements that moved, on the same pages and variants.
 Chromium reports layout shift; another browser exits 2 naming that
-instead of passing unmeasured.
+instead of passing unmeasured, for `--cls` and the `shift` rule alike.
 `touch` and `states` force states through DevTools,
 and the `coarse` sweep turns on touch through it,
 so on another browser check exits 2 before it launches.

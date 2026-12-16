@@ -24,7 +24,7 @@ import {
   renderExperiencePage,
   significant,
 } from "./report.ts";
-import { isRuleJob } from "./rules-page.ts";
+import { isRuleJob, readLayoutShift } from "./rules-page.ts";
 import { audit, type RuleFinding, type RuleName, RULES } from "./rules.ts";
 import { settlePage } from "./settle.ts";
 import { didYouMean } from "./suggest.ts";
@@ -72,36 +72,6 @@ const DEFAULT_RULES: readonly RuleName[] = [
   "images",
   "motion",
 ];
-
-/** The mount-shift score the observer below accumulates on `window`. */
-declare global {
-  interface Window {
-    __plautusCls?: number;
-    __plautusClsSupported?: boolean;
-  }
-}
-
-// Installed before the first navigation, so shifts during mount
-// count instead of only those after load; it reruns on every
-// navigation, so a variant reload measures its own mount. A
-// browser without layout-shift reporting leaves the supported
-// flag false, which check names instead of passing silently.
-// observe() ignores an entry type it doesn't know rather than
-// throwing, so support is read from supportedEntryTypes.
-const CLS_INIT_SCRIPT = `
-window.__plautusCls = 0;
-window.__plautusClsSupported =
-  typeof PerformanceObserver === "function" &&
-  Array.isArray(PerformanceObserver.supportedEntryTypes) &&
-  PerformanceObserver.supportedEntryTypes.includes("layout-shift");
-if (window.__plautusClsSupported) {
-  new PerformanceObserver((list) => {
-    for (const entry of list.getEntries()) {
-      if (!entry.hadRecentInput) window.__plautusCls += entry.value;
-    }
-  }).observe({ type: "layout-shift", buffered: true });
-}
-`;
 
 function principleOf(rule: RuleName): CheckPrinciple {
   const entry = RULES[rule];
@@ -181,7 +151,6 @@ function effectiveVariants(
 interface CheckPage extends SweepPage {
   goto(url: string): Promise<unknown>;
   close(): Promise<void>;
-  addInitScript(source: string): Promise<void>;
 }
 
 /** One page and variant's layout shift on mount. */
@@ -220,31 +189,34 @@ async function collectVariant(
     if (before.length > 0) await page.goto(url);
     for (const axis of after) await axis.apply(page, start);
     await settlePage(page);
-    // Read the mount shift now, because rule probes after this
-    // point move things the observer could count as shifts. A
-    // sweep applied after the page opens (rtl, pseudo, text
-    // spacing, text zoom, container) shares the default's mount
-    // and shifts the page itself, so it isn't measured.
+    // Read the mount shift now, as the `shift` rule scores it,
+    // because rule probes after this point move things it could
+    // count. A sweep applied after the page opens (rtl, pseudo, text
+    // spacing, text zoom, container) shares the default's mount and
+    // shifts the page itself, so neither the budget nor the rule
+    // measures it.
     let cls: ClsScore | undefined;
     if (clsBudget !== undefined && after.length === 0) {
-      const read = await page.evaluate(
-        () => ({
-          score: window.__plautusCls ?? 0,
-          supported: window.__plautusClsSupported === true,
-        }),
-        undefined,
-      );
-      if (!read.supported)
+      const score = await readLayoutShift(page).catch((error: unknown) => {
+        const message = error instanceof Error ? error.message : String(error);
         throw new PlautusError(
           "PL_UNSUPPORTED",
-          "plautus check: this browser doesn't report layout shift, so --cls can't measure it: run it on chromium",
+          `plautus check: --cls can't measure ${url}: ${message.replace(/^plautus: /, "")}`,
+          { cause: error },
         );
-      cls = { url, variant: variant.name, score: read.score };
+      });
+      cls = { url, variant: variant.name, score };
     }
     // One measurement per scope: entries sharing a selector run
-    // as a batch, so a default check walks the page once.
+    // as a batch, so a default check walks the page once. `shift`
+    // leads, so the page's group runs first.
     const groups = new Map<string | undefined, RuleEntry[]>();
-    for (const entry of entries) {
+    const ordered = entries
+      .filter((entry) => entry.rule !== "shift" || after.length === 0)
+      .toSorted(
+        (a, b) => Number(b.rule === "shift") - Number(a.rule === "shift"),
+      );
+    for (const entry of ordered) {
       const group = groups.get(entry.selector) ?? [];
       group.push(entry);
       groups.set(entry.selector, group);
@@ -479,18 +451,6 @@ async function collectJob(
 ): Promise<Collected> {
   const page = await openPage();
   try {
-    if (clsBudget !== undefined) {
-      try {
-        await page.addInitScript(CLS_INIT_SCRIPT);
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        throw new PlautusError(
-          "PL_UNSUPPORTED",
-          `plautus check: couldn't install the layout-shift observer: ${message}`,
-          { cause: error },
-        );
-      }
-    }
     try {
       await page.goto(url);
     } catch (error) {
@@ -754,10 +714,11 @@ export async function runCheck(
   const variants = effectiveVariants(args, config);
   const browserName = args.browser ?? config.browser ?? "chromium";
   const clsLimit = args.cls ?? config.cls;
-  if (browserName !== "chromium" && clsLimit !== undefined)
+  const shiftRule = entries.some((entry) => entry.rule === "shift");
+  if (browserName !== "chromium" && (clsLimit !== undefined || shiftRule))
     throw new PlautusError(
       "PL_UNSUPPORTED",
-      `plautus check: ${browserName} doesn't report layout shift, so --cls can't measure it: run it on chromium`,
+      `plautus check: ${browserName} doesn't report layout shift, so ${clsLimit === undefined ? "the shift rule" : "--cls"} can't measure it: run it on chromium`,
     );
   if (browserName !== "chromium") {
     const needs = entries.filter((entry) => DEVTOOLS_RULES.has(entry.rule));

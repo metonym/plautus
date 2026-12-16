@@ -49,6 +49,7 @@ sees what this page says.
 | hold a page to the design rules | `await expect(page).toHold(["fits", "clickable"])` | a test |
 | hold some elements to a rule | `await expect(page.locator("nav a")).toHold("aligned", { edge: "baseline" })` | a test |
 | check contrast or run axe | `toHold("contrast")`, `toHold("axe", { tags: ["wcag2aa"] })` | a test |
+| keep content from jumping as the page loads, or after an action | `await expect(page).toHold("shift")`, again after the action | a test, in Chromium |
 | catch any change to pixels, layout or the aria tree since the last accepted run | `await expect(page).toMatchBaseline("home")` | a test |
 | catch layout drift without holding pixels, which font rendering shifts | `toMatchBaseline("home", { layout: true })` | a test |
 | hold the rules across widths, forced colors, dark, RTL, zoom, long text, CJK, emoji and mixed-direction text, fallback fonts, scrollbars, print and touch | `sweep(page, { name, variants: [1280, 320, "1280 forced"] })` | a test |
@@ -682,7 +683,7 @@ The config file's shape, as a user writes it.
 | `browser?` | `"chromium" \| "webkit"` | The browser to launch. Default `chromium`. |
 | `baseline?` | `string` | Baseline name `check` holds findings to. Default none. |
 | `budget?` | `number` | Findings `check` tolerates before it fails. Default 0. |
-| `cls?` | `number` | Layout shift on mount `check` tolerates before it fails. |
+| `cls?` | `number` | Layout shift on mount `check` tolerates before it fails, scored as the `shift` rule scores it. |
 | `report?` | `string` | An HTML experience page `check` writes for the run. |
 | `rules?` | `readonly RuleConfig[]` | The rules to run, replacing the page-wide defaults. A rule a `--rule` flag names joins them on the page when it isn't there. |
 | `sweeps?` | `readonly string[]` | Sweep tokens to also check each page under, one variant per token: a width in px, `pseudo`, `zoom`, `spacing`, `forced`, `dark`, `light`, `rtl`, `ltr` or `calm`. |
@@ -701,7 +702,7 @@ One named set of config fields a preset applies over the base.
 | `browser?` | `"chromium" \| "webkit"` | The browser to launch. Default `chromium`. |
 | `baseline?` | `string` | Baseline name `check` holds findings to. Default none. |
 | `budget?` | `number` | Findings `check` tolerates before it fails. Default 0. |
-| `cls?` | `number` | Layout shift on mount `check` tolerates before it fails. |
+| `cls?` | `number` | Layout shift on mount `check` tolerates before it fails, scored as the `shift` rule scores it. |
 | `report?` | `string` | An HTML experience page `check` writes for the run. |
 | `rules?` | `readonly RuleConfig[]` | The rules to run, replacing the page-wide defaults. |
 | `sweeps?` | `readonly string[]` | Sweep tokens to also check each page under. |
@@ -752,6 +753,16 @@ Options for `settle`.
 | `timeoutMs?` | `number` | Per wait cap for fonts, images, animations, and timers. Default 1,000. |
 | `timers?` | `boolean` | Also wait until no timeout `trackTimers` saw is pending, and the animations they start have ended. Throws without `trackTimers`. Default false. |
 | `finish?` | `boolean` | First finish every finite CSS and Web animation and pause every infinite one at time 0, so a shot meets one fixed frame. Default false. |
+
+### `ShiftOptions`
+
+Options for the `shift` rule.
+
+Plus every field of [`RuleDefaults`](#ruledefaults).
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `maxShift?` | `number` | The most layout shift the largest session window may score, as Core Web Vitals counts it. Default 0.1, its "good" threshold. |
 
 ### `SingleRingOptions`
 
@@ -2184,6 +2195,7 @@ It also exports, as the root does: [`AlignedOptions`](#alignedoptions),
 [`RuleFinding`](#rulefinding), `RuleJob`, `RuleName`, `RuleOptions`,
 [`RulePrinciple`](#ruleprinciple), [`RULES`](#rules), `RulesCdpSession`,
 `RuleScope`, `RulesLocator`, `RulesPage`, `RuleSpec`, `RuleState`,
+[`ShiftOptions`](#shiftoptions),
 [`SingleRingOptions`](#singleringoptions),
 [`SpacingOptions`](#spacingoptions), [`StatesOptions`](#statesoptions),
 [`StrayScrollOptions`](#strayscrolloptions),

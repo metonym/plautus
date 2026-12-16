@@ -1146,9 +1146,12 @@ async function collectSweep<P extends SweepPage>(
   );
   // A stepped rule tabs, hovers or forces states, and can leave a
   // menu open behind it, so the rules that read the page at rest run
-  // first, in the order listed, whatever the list's order.
+  // first, in the order listed, whatever the list's order. `shift`
+  // runs before them all, since a hover probe moves things too.
+  const rank = (rule: RuleName): number =>
+    rule === "shift" ? 0 : isStepped(rule) ? 2 : 1;
   const rules = [...listed, ...[...onlyNamed].map(toRule)].toSorted(
-    (a, b) => Number(isStepped(a.rule)) - Number(isStepped(b.rule)),
+    (a, b) => rank(a.rule) - rank(b.rule),
   );
   // A key a rule doesn't read fails before the page is touched, and
   // each rule gets only the defaults of the sweep's own options.
@@ -1204,7 +1207,12 @@ async function collectSweep<P extends SweepPage>(
       if (options.open) await options.open(page);
       await setAxes(variant, "after-open");
       await settle(page);
+      // An axis set after the page opened moves the page itself, which
+      // `shift` would charge to the page, so it waits for a variant
+      // without one.
+      const moved = variant.axes.some((axis) => axis.when === "after-open");
       for (const [index, entry] of rules.entries()) {
+        if (moved && entry.rule === "shift") continue;
         const seen = ran[index];
         const key = signature(variant, entry.rule);
         const runs = variant.rules

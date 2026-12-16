@@ -16,6 +16,8 @@ import type {
   RuleDefaults,
   RuleJob,
   RuleOptionsByName,
+  RulesPage,
+  ShiftOptions,
   SingleRingOptions,
   SpacingOptions,
   StatesOptions,
@@ -57,6 +59,7 @@ export type RuleName =
   | "images"
   | "focus"
   | "still"
+  | "shift"
   | "order"
   | "motion"
   | "touch"
@@ -82,6 +85,24 @@ const STEPPED = new Set<RuleName>([
 
 export function isStepped(rule: RuleName): rule is SteppedRule {
   return STEPPED.has(rule);
+}
+
+// `plautus check`'s `--cls` budget: the score the `shift` rule holds a
+// page to, read without moving its mark, so a `shift` rule in the same
+// run still measures the load.
+export async function readLayoutShift(page: RulesPage): Promise<number> {
+  const result: RuleResult = await page
+    .locator(":root")
+    .evaluateAll(measureRules, {
+      rule: "shift",
+      tolerance: 0.5,
+      hidden: "",
+      unstableIds: "",
+      unstableClasses: "",
+      tooltipTriggers: "",
+      peek: true,
+    });
+  return result.score ?? 0;
 }
 
 type OwnKey<R extends RuleName> = Exclude<
@@ -110,6 +131,7 @@ const OWN_KEYS: { readonly [R in RuleName]: readonly OwnKey<R>[] } = {
   images: [],
   focus: ["max"],
   still: ["ms"],
+  shift: ["maxShift"],
   order: ["max"],
   motion: [],
   touch: ["max"],
@@ -171,6 +193,7 @@ export type AnyRuleOptions = Partial<AlignedOptions> &
   HoldStillOptions &
   ContrastOptions &
   TabularOptions &
+  ShiftOptions &
   AxeSweepOptions;
 
 // A job built from checked data, such as a parsed config entry, whose
@@ -252,6 +275,10 @@ export interface RuleRequest {
   readonly maxPx?: number;
   readonly minRatio?: number;
   readonly include?: string;
+  readonly maxShift?: number;
+  // `shift` reads without moving its mark, for `plautus check`'s
+  // budget, so a `shift` rule in the same run measures the same load.
+  readonly peek?: boolean;
 }
 
 /** What one finding names: `kind` and `path` stay put across runs. */
@@ -282,6 +309,8 @@ export interface RuleResult {
   readonly active?: RuleActive | null;
   /** How many elements past `max` went unchecked. */
   readonly past?: number;
+  /** `shift`: the largest session window's layout shift score. */
+  readonly score?: number;
   /** In a batch, each job's own count, in job order. */
   readonly outcomes?: readonly {
     readonly checked: number;
@@ -1299,6 +1328,180 @@ export async function measureRules(
       );
     }
     return { checked, problems, summary: "numbers", hover: [] };
+  };
+
+  // Layout shift as Core Web Vitals scores it: the `layout-shift`
+  // entries since the navigation, or since the last one an earlier
+  // hold read, less those within 500 ms of input, grouped into
+  // session windows of at most 5 s with gaps under 1 s; the largest
+  // window's sum is the score. The mark is that last entry's time,
+  // not the clock's, so a frozen clock can't move it.
+  const checkShift = async (): Promise<RuleResult> => {
+    const supported: readonly string[] =
+      typeof PerformanceObserver === "function"
+        ? (PerformanceObserver.supportedEntryTypes ?? [])
+        : [];
+    if (!supported.includes("layout-shift"))
+      throw new Error(
+        'plautus: this browser has no Layout Instability API (PerformanceObserver.supportedEntryTypes lacks "layout-shift"), so it can\'t measure layout shift: hold shift on Chromium',
+      );
+    const MARK = Symbol.for("plautus.shift");
+    const marked: unknown = Reflect.get(window, MARK);
+    const since = typeof marked === "number" ? marked : -1;
+    const entries: PerformanceEntry[] = [];
+    const observer = new PerformanceObserver((list) => {
+      entries.push(...list.getEntries());
+    });
+    observer.observe({ type: "layout-shift", buffered: true });
+    // A frozen page's clock holds requestAnimationFrame, so a frame
+    // waits on the one freeze kept, and on a timer when frames stop.
+    const kept: unknown = Reflect.get(window, "__plautusTimers");
+    const keep = (name: string): unknown =>
+      typeof kept === "object" && kept !== null
+        ? Reflect.get(kept, name)
+        : undefined;
+    const keptFrame = keep("requestAnimationFrame");
+    const keptTimeout = keep("setTimeout");
+    const tick = (): Promise<void> =>
+      new Promise((done) => {
+        const next = (): void => done();
+        if (typeof keptFrame === "function")
+          Reflect.apply(keptFrame, undefined, [next]);
+        else requestAnimationFrame(next);
+        if (typeof keptTimeout === "function")
+          Reflect.apply(keptTimeout, undefined, [next, 100]);
+        else setTimeout(next, 100);
+      });
+    // Two frames in a row with no new entry, so a shift the last
+    // frame drew is in; a page that never stops shifting is read
+    // after about 2 s of frames.
+    let seen = -1;
+    let quiet = 0;
+    for (let frames = 0; quiet < 2 && frames < 120; frames++) {
+      await tick();
+      entries.push(...observer.takeRecords());
+      quiet = entries.length === seen ? quiet + 1 : 0;
+      seen = entries.length;
+    }
+    entries.push(...observer.takeRecords());
+    observer.disconnect();
+    const num = (from: unknown, key: string): number => {
+      const value: unknown = Reflect.get(Object(from), key);
+      return typeof value === "number" ? value : 0;
+    };
+    const counted = entries
+      .filter(
+        (entry) =>
+          entry.startTime > since &&
+          Reflect.get(entry, "hadRecentInput") !== true,
+      )
+      .toSorted((a, b) => a.startTime - b.startTime);
+    if (request.peek !== true)
+      Reflect.set(
+        window,
+        MARK,
+        entries.reduce((last, entry) => Math.max(last, entry.startTime), since),
+      );
+    let best: PerformanceEntry[] = [];
+    let bestScore = 0;
+    let current: PerformanceEntry[] = [];
+    let currentScore = 0;
+    for (const entry of counted) {
+      const first = current[0];
+      const last = current.at(-1);
+      if (
+        first &&
+        last &&
+        entry.startTime - last.startTime < 1000 &&
+        entry.startTime - first.startTime < 5000
+      ) {
+        current.push(entry);
+        currentScore += num(entry, "value");
+      } else {
+        current = [entry];
+        currentScore = num(entry, "value");
+      }
+      if (currentScore > bestScore) {
+        bestScore = currentScore;
+        best = [...current];
+      }
+    }
+    const score = Math.round(bestScore * 10_000) / 10_000;
+    const summary =
+      counted.length === 0
+        ? "layout shifts"
+        : `layout shifts, ${score} the largest window`;
+    const maxShift = request.maxShift ?? 0.1;
+    if (bestScore <= maxShift)
+      return {
+        checked: counted.length,
+        problems: [],
+        summary,
+        hover: [],
+        score,
+      };
+    // Each element's first place in the window and its last, so two
+    // shifts that move it read as one move.
+    const moves = new Map<
+      Element,
+      { from: DOMRectReadOnly; to: DOMRectReadOnly }
+    >();
+    for (const entry of best) {
+      const sources: unknown = Reflect.get(entry, "sources");
+      if (!Array.isArray(sources)) continue;
+      for (const source of sources) {
+        const node: unknown = Reflect.get(Object(source), "node");
+        const from: unknown = Reflect.get(Object(source), "previousRect");
+        const to: unknown = Reflect.get(Object(source), "currentRect");
+        if (
+          !(node instanceof Node) ||
+          !(from instanceof DOMRectReadOnly) ||
+          !(to instanceof DOMRectReadOnly)
+        )
+          continue;
+        const el = isElementNode(node) ? node : node.parentElement;
+        if (!el) continue;
+        const was = moves.get(el);
+        moves.set(el, { from: was?.from ?? from, to });
+      }
+    }
+    const far = (move: { from: DOMRectReadOnly; to: DOMRectReadOnly }) =>
+      Math.hypot(move.to.x - move.from.x, move.to.y - move.from.y);
+    const ranked = [...moves].toSorted(([, a], [, b]) => far(b) - far(a));
+    const firstAt = Math.round(best[0]?.startTime ?? 0);
+    const lastAt = Math.round(best.at(-1)?.startTime ?? 0);
+    const when =
+      best.length === 1
+        ? `one shift at ${firstAt} ms`
+        : `${best.length} shifts from ${firstAt} ms to ${lastAt} ms`;
+    const problems: RuleProblem[] = [
+      problem(
+        "page",
+        "layout shift",
+        `page: layout shift ${score} past ${maxShift}, its largest window ${when} after navigation, moving ${ranked.length === 1 ? "1 element" : `${ranked.length} elements`}`,
+      ),
+    ];
+    for (const [el, { from, to }] of ranked.slice(0, 5)) {
+      const dx = to.x - from.x;
+      const dy = to.y - from.y;
+      const ways = [
+        Math.abs(dx) > tolerance
+          ? `${px(Math.abs(dx))} ${dx > 0 ? "right" : "left"}`
+          : "",
+        Math.abs(dy) > tolerance
+          ? `${px(Math.abs(dy))} ${dy > 0 ? "down" : "up"}`
+          : "",
+      ].filter(Boolean);
+      const at = path(el);
+      problems.push(
+        problem(
+          at,
+          "shifted",
+          `${at}: moved ${ways.length > 0 ? ways.join(" and ") : "and came back"}, from (${px(from.x)}, ${px(from.y)}) to (${px(to.x)}, ${px(to.y)})`,
+        ),
+      );
+    }
+    return { checked: counted.length, problems, summary, hover: [], score };
   };
 
   const checkMotion = (): RuleResult => {
@@ -3201,6 +3404,8 @@ export async function measureRules(
         return checkContrast();
       case "tabular":
         return checkTabular();
+      case "shift":
+        return checkShift();
       case "axe":
       case "states":
       case "focus":

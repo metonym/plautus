@@ -157,9 +157,16 @@ export const RULES: Readonly<Record<RuleName, RulePrinciple>> = {
   },
   still: {
     name: "Stability",
-    principle: "CLS",
+    principle: "nothing moves at rest",
     source: "https://web.dev/articles/cls",
-    why: "content that moves once shown loses the reader's place, or takes the wrong click",
+    why: "content that keeps moving once shown loses the reader's place, or takes the wrong click",
+  },
+  shift: {
+    name: "Stability",
+    principle: "CLS, WCAG 3.2",
+    source:
+      "https://web.dev/articles/cls, https://www.w3.org/WAI/WCAG22/Understanding/predictable",
+    why: "content that jumps as the page loads or after an action moves what the reader was reading, or what they were about to click",
   },
   order: {
     name: "Meaningful sequence",
@@ -400,6 +407,15 @@ export interface HoldStillOptions extends RuleDefaults {
   readonly ms?: number;
 }
 
+/** Options for the `shift` rule. */
+export interface ShiftOptions extends RuleDefaults {
+  /**
+   * The most layout shift the largest session window may score, as
+   * Core Web Vitals counts it. Default 0.1, its "good" threshold.
+   */
+  readonly maxShift?: number;
+}
+
 /** Options for the `aligned` rule. */
 export interface AlignedOptions extends RuleDefaults {
   /** The edge the elements share. */
@@ -454,6 +470,7 @@ export interface RuleOptionsByName {
   readonly images: RuleDefaults;
   readonly focus: TabOptions;
   readonly still: HoldStillOptions;
+  readonly shift: ShiftOptions;
   readonly order: TabOptions;
   readonly motion: RuleDefaults;
   readonly touch: TouchOptions;
@@ -556,6 +573,10 @@ function isScope(value: unknown): value is RuleScope {
   );
 }
 
+// invariant: Core Web Vitals' "good" layout shift, the `shift` rule's
+// default most.
+const GOOD_SHIFT = 0.1;
+
 // Tokens cross into the page as CSS values, since only the page can
 // compute them: a bare number is px for a font size and a ratio for a
 // line height, as CSS reads one.
@@ -591,6 +612,13 @@ function request(
     throw new Error(
       `plautus: ${rule}: ratio is how many times wider the gap between groups must be, so it is above 0, not ${options.ratio}`,
     );
+  if (
+    options.maxShift !== undefined &&
+    !(Number.isFinite(options.maxShift) && options.maxShift >= 0)
+  )
+    throw new Error(
+      `plautus: ${rule}: maxShift is a layout shift score, 0 or more, not ${options.maxShift}`,
+    );
   return {
     rule,
     tolerance: settings.tolerance,
@@ -614,6 +642,7 @@ function request(
     ...(rule === "tabular" && options.include !== undefined
       ? { include: [options.include].flat().join(", ") }
       : {}),
+    ...(rule === "shift" ? { maxShift: options.maxShift ?? GOOD_SHIFT } : {}),
     hidden: settings.hidden.join(", "),
     unstableIds: settings.unstableIds?.source ?? "",
     unstableClasses: settings.unstableClasses?.source ?? "",
@@ -787,6 +816,8 @@ interface Collected {
   readonly findings: readonly RuleFinding[];
   /** How many past `max` went unchecked. */
   readonly past: number;
+  /** `shift`'s score. */
+  readonly score?: number;
 }
 
 function toLocator(scope: RuleScope): RulesLocator {
@@ -1551,6 +1582,7 @@ async function collect(
     summary: result.summary,
     findings,
     past: result.past ?? 0,
+    ...(result.score === undefined ? {} : { score: result.score }),
   };
 }
 
@@ -1614,10 +1646,24 @@ async function collectMany(
 ): Promise<{ outcomes: Collected[]; findings: RuleFinding[] }> {
   const outcomes = new Map<number, Collected>();
   const findings: RuleFinding[] = [];
+  // A layout shift scores the viewport, not an element, so `shift`
+  // holds a page; it runs first, since the hovers, Tab presses and
+  // forced states of the rest move things it would count.
+  for (const [index, job] of jobs.entries()) {
+    if (job.rule !== "shift") continue;
+    if (!(isPage(scope) && !isLocator(scope)))
+      throw new Error(
+        "plautus: shift scores the whole page's layout shift; hold the page",
+      );
+    const outcome = await collect(scope, job.rule, job.options);
+    outcomes.set(index, outcome);
+    findings.push(...outcome.findings);
+  }
   const named = new Set<RuleName>();
   const batch: number[] = [];
   for (const [index, job] of jobs.entries()) {
-    if (isStepped(job.rule) || named.has(job.rule)) continue;
+    if (isStepped(job.rule) || job.rule === "shift" || named.has(job.rule))
+      continue;
     named.add(job.rule);
     batch.push(index);
   }
@@ -1797,6 +1843,8 @@ function verdict(
       return `${count(paths(findings))} of ${plural(checked, "focus stop")} hard to see`;
     case "still":
       return `${count(n)} of ${plural(checked, "element")} moved in ${options.ms ?? 300}ms`;
+    case "shift":
+      return `Layout shift ${outcome.score ?? 0} past ${options.maxShift ?? GOOD_SHIFT}`;
     case "order":
       return `${count(n)} of ${plural(checked, "focus stop")} out of reading order`;
     case "motion":
@@ -1848,6 +1896,8 @@ const LEAST: Readonly<Record<RuleName, number>> = {
   images: 1,
   focus: 1,
   still: 1,
+  // A page that never shifted has no entry to count, and holds.
+  shift: 0,
   order: 2,
   motion: 1,
   touch: 1,

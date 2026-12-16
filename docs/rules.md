@@ -7,7 +7,7 @@ values from the design tokens, edges that line up, groups set apart,
 rows at one pitch, text that fits and reads, numbers that line up,
 content that survives longer text and larger type,
 controls nothing covers, focus a keyboard user can see,
-boxes that hold still, and sharp images.
+boxes that hold still, a layout that doesn't jump, and sharp images.
 Each rule measures geometry and computed styles in the page,
 and a failure names each element by a short CSS path with the numbers
 it measured.
@@ -73,6 +73,7 @@ since it would otherwise do nothing.
 | Operability            | `touch`     | yes, Chromium    |
 | Stability              | `states`    | yes, Chromium    |
 | Stability              | `still`     | yes              |
+| Stability              | `shift`     | opt-in, Chromium |
 | Fidelity               | `images`    | yes              |
 | Accessible to everyone | `axe`       | with `--axe`     |
 
@@ -548,6 +549,46 @@ An infinite animation counts, since it moves.
 await expect(page.locator("main")).toHold("still");
 ```
 
+`still` holds a page at rest; `shift` holds what moves while it loads
+or after an action, which no one asked to move.
+Sources: [Cumulative Layout Shift](https://web.dev/articles/cls),
+[WCAG 3.2 Predictable](https://www.w3.org/WAI/WCAG22/Understanding/predictable).
+`toHold("shift", { maxShift })` reads the page's `layout-shift` entries,
+buffered, so those from before the call count,
+from the navigation or from the last `shift` hold on the same document,
+and scores them as Core Web Vitals scores layout shift:
+a shift within 500 ms of a click, tap or key press is left out,
+since the user asked for it, and the rest fall into session windows of
+at most 5 s with gaps under 1 s, the largest window's sum the score.
+It waits first until two frames pass with no new shift,
+for about 2 s of frames at most.
+Past `maxShift` (default 0.1, Core Web Vitals' "good") it fails,
+naming the score and the window (`layout shift`),
+and up to five elements that moved furthest in it, with how far,
+from where to where (`shifted`).
+It holds the page, not a locator, since a shift scores the viewport,
+and it runs before the other rules in one call,
+whose probes move things.
+WebKit has no Layout Instability API,
+so there it fails saying it can't measure.
+
+```ts
+await expect(page).toHold("shift");
+await page.getByRole("button", { name: "Load more" }).click();
+await page.getByRole("listitem").nth(20).waitFor();
+await expect(page).toHold("shift");
+```
+
+```text
+✗ Layout shift 0.2129 past 0.1
+
+  page: layout shift 0.2129 past 0.1, its largest window 2 shifts from 6 ms to 7 ms after navigation, moving 1 element
+  p[data-testid="shift-text"]: moved 320px down, from (16px, 16px) to (16px, 336px)
+
+  content that jumps as the page loads or after an action moves what the reader was reading, or what they were about to click
+  Stability (CLS, WCAG 3.2)
+```
+
 `toHold("motion")` names what still animates while reduced motion is
 requested: emulate the setting first
 (`page.emulateMedia({ reducedMotion: "reduce" })`, or the `calm` sweep
@@ -593,6 +634,7 @@ The rules run on Chromium and WebKit, the browsers statius launches.
 | every rule not below | yes      | yes                                                                                |
 | `focus`, `order`     | yes      | yes: Tab, then Alt+Tab where Tab skips a control, since WebKit tabs only to fields |
 | `states`, `touch`    | yes      | no: they force states through DevTools, and fail saying so                         |
+| `shift`              | yes      | no: WebKit has no Layout Instability API, and it fails saying so                   |
 
 A sweep's baseline is per browser, and its axes are tested on Chromium;
 `nofonts`, `scrollbars`, `print`, `cjk`,
@@ -715,7 +757,7 @@ The rules default to `overflow`, `borders`, `fits`, `ring`, `clickable`,
 `target`, `readable`, `scroll`, `images` and `motion`;
 `ring` counts each composite widget (a listbox, grid, tablist or menu)
 on its own.
-`tokens`, `spacing`, `tabular`, `focus`, `touch`, `states`,
+`tokens`, `spacing`, `tabular`, `shift`, `focus`, `touch`, `states`,
 `still` and `order` run when listed,
 in the sweep's `rules` or a variant's,
 `tokens` with its tokens in the rule's `options`,
@@ -724,6 +766,10 @@ Those that drive the page between reads
 (`focus`, `touch`, `states`, `still`, `order`) run after the rest,
 whatever the listed order, so a menu one leaves open can't change what
 the others find.
+`shift` runs before all of them, once: no token lists it,
+since a setting applied to a settled page moves the page itself,
+and it waits for the first variant that sets nothing after the
+page opens.
 `ignore` leaves out findings that come and go, each with a reason;
 its `variant`, `kind` and `path` each take a string to equal
 or a `RegExp` to find in the finding's,
