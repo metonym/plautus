@@ -2023,12 +2023,12 @@ function toHaveA11yMedia(
     }));
 }
 
-/**
- * The a11y matchers for `expect.extend`. Extend
- * `statius`'s `expect` with them to get
- * `toHaveContrast`, `toHaveNoAxeViolations`,
- * `toMatchAriaTemplate`, and `toHaveA11yMedia`.
- */
+// index.ts spreads these into `matchers`, so a test extends with one
+// object.
+// The a11y matchers for `expect.extend`. Extend
+// `statius`'s `expect` with them to get
+// `toHaveContrast`, `toHaveNoAxeViolations`,
+// `toMatchAriaTemplate`, and `toHaveA11yMedia`.
 export const a11yMatchers: {
   readonly toHaveContrast: typeof toHaveContrast;
   readonly toHaveNoAxeViolations: typeof toHaveNoAxeViolations;

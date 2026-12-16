@@ -1321,13 +1321,13 @@ function toScrollFrames(
   });
 }
 
-/**
- * The perf matchers for `expect.extend`. Extend `statius`'s
- * `expect` with them to get `toLatency` and `toScrollFrames`:
- * a page, samples, or a summary against median, p95, and
- * long budgets. `toLatency` also takes `sampleInteractions`'
- * report, and names the slowest interactions when it fails.
- */
+// index.ts spreads these into `matchers`, so a test extends with one
+// object.
+// The perf matchers for `expect.extend`. Extend `statius`'s
+// `expect` with them to get `toLatency` and `toScrollFrames`:
+// a page, samples, or a summary against median, p95, and
+// long budgets. `toLatency` also takes `sampleInteractions`'
+// report, and names the slowest interactions when it fails.
 export const perfMatchers: {
   readonly toLatency: typeof toLatency;
   readonly toScrollFrames: typeof toScrollFrames;

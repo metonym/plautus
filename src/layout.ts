@@ -1019,15 +1019,15 @@ function toMatchLayoutHash(
   };
 }
 
-/**
- * The layout matchers for `expect.extend`. Extend
- * `statius`'s `expect` with them to get
- * `toMatchLayoutHash`: a page or snapshot against an
- * expected hash, snapshot, or `{ name }` baseline on disk.
- * A hash holds to identity; a snapshot holds each rect
- * within `tolerancePx` and each style exactly, and its
- * message names every differing node and property.
- */
+// index.ts spreads these into `matchers`, so a test extends with one
+// object.
+// The layout matchers for `expect.extend`. Extend
+// `statius`'s `expect` with them to get
+// `toMatchLayoutHash`: a page or snapshot against an
+// expected hash, snapshot, or `{ name }` baseline on disk.
+// A hash holds to identity; a snapshot holds each rect
+// within `tolerancePx` and each style exactly, and its
+// message names every differing node and property.
 export const layoutMatchers: {
   readonly toMatchLayoutHash: typeof toMatchLayoutHash;
 } = { toMatchLayoutHash };

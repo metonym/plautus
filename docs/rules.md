@@ -16,10 +16,10 @@ The first rules started as the layout checks
 of carbon-components-svelte.
 
 ```ts
-import { ruleMatchers } from "plautus";
+import { matchers } from "plautus";
 import { expect } from "statius";
 
-const rulesExpect = expect.extend(ruleMatchers);
+const rulesExpect = expect.extend(matchers);
 await rulesExpect(page.getByRole("row")).toKeepPitch();
 ```
 

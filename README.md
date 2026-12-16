@@ -47,9 +47,9 @@ as `<article data-parity="card">`, then:
 ```ts
 // tests/home.spec.ts
 import { expect, test } from "statius/test";
-import { parityMatchers, settlePage } from "plautus";
+import { matchers, settlePage } from "plautus";
 
-const parity = expect.extend(parityMatchers);
+const parity = expect.extend(matchers);
 
 test.beforeEach(async ({ page }) => {
   await page.goto("/");

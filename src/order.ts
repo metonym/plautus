@@ -1116,14 +1116,14 @@ function toRequestInOrder(
   };
 }
 
-/**
- * The request order matchers for `expect.extend`. Extend
- * `statius`'s `expect` with them to get `toRequestInOrder`,
- * a log, entries, or URLs against an expected order, and
- * `toRenderLatestResponse`, a page or its rendered sequence
- * against the responses in arrival order, each failing loudly
- * with the sequences it read.
- */
+// index.ts spreads these into `matchers`, so a test extends with one
+// object.
+// The request order matchers for `expect.extend`. Extend
+// `statius`'s `expect` with them to get `toRequestInOrder`,
+// a log, entries, or URLs against an expected order, and
+// `toRenderLatestResponse`, a page or its rendered sequence
+// against the responses in arrival order, each failing loudly
+// with the sequences it read.
 export const requestOrderMatchers: {
   readonly toRequestInOrder: typeof toRequestInOrder;
   readonly toRenderLatestResponse: typeof toRenderLatestResponse;

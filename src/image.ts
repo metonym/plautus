@@ -986,13 +986,13 @@ function pixelsChanged(
     : `${percent(report.share)} of pixels changed`;
 }
 
-/**
- * The image matchers for `expect.extend`. Extend `statius`'s
- * `expect` with them to get `toMatchImage`: PNG bytes against PNG
- * bytes, or against a named baseline on disk, compared with options;
- * and `toMatchScreenshot`, the same on a page or locator it
- * shoots, awaited.
- */
+// index.ts spreads these into `matchers`, so a test extends with one
+// object.
+// The image matchers for `expect.extend`. Extend `statius`'s
+// `expect` with them to get `toMatchImage`: PNG bytes against PNG
+// bytes, or against a named baseline on disk, compared with options;
+// and `toMatchScreenshot`, the same on a page or locator it
+// shoots, awaited.
 export const imageParityMatchers: {
   readonly toMatchImage: typeof toMatchImage;
   readonly toMatchScreenshot: typeof toMatchScreenshot;

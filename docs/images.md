@@ -8,9 +8,9 @@ and a diff sheet to open.
 
 ```ts
 import { expect } from "statius";
-import { parityMatchers } from "plautus";
+import { matchers } from "plautus";
 
-const parityExpect = expect.extend(parityMatchers);
+const parityExpect = expect.extend(matchers);
 parityExpect(actualPng).toMatchImage(expectedPng);
 ```
 

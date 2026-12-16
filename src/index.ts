@@ -36,7 +36,6 @@ export type {
   ContrastSweep,
 } from "./a11y.ts";
 export {
-  a11yMatchers,
   checkContrast,
   collectContrastNodes,
   CONTRAST_LARGE_BOLD_FONT_PX,
@@ -126,7 +125,6 @@ export {
   pngSize,
   screenshotPixels,
 } from "./image.ts";
-export { imageParityMatchers } from "./image.ts";
 export type {
   LayoutCompareOptions,
   LayoutDifference,
@@ -144,7 +142,6 @@ export {
   LAYOUT_HASH_PROPERTIES,
   LAYOUT_HASH_ROUND_TO,
   LAYOUT_TOLERANCE_PX,
-  layoutMatchers,
   readLayout,
 } from "./layout.ts";
 export type {
@@ -156,7 +153,6 @@ export type {
 export {
   compareNativeWeb,
   NATIVE_WEB_MAX_DIFFS_PERCENT,
-  nativeWebMatchers,
   nativeWebMessage,
 } from "./native-web.ts";
 export type {
@@ -217,7 +213,6 @@ export {
   readRenderedSeq,
   RENDERED_SEQ_ATTRIBUTE,
   REQUEST_ORDER_CAPACITY,
-  requestOrderMatchers,
   startRequestOrder,
   startResponseOrder,
 } from "./order.ts";
@@ -256,7 +251,6 @@ export {
   PERF_EVENT_THRESHOLD_MS,
   PERF_FLUSH_TIMEOUT_MS,
   PERF_LONG_FRAME_MS,
-  perfMatchers,
   sampleFrames,
   sampleInteractions,
   sampleLatency,
@@ -297,7 +291,6 @@ export {
   findRuleProblems,
   findRuleProblemsMany,
   RULE_PRINCIPLES,
-  ruleMatchers,
   setRuleDefaults,
 } from "./rules.ts";
 export type {
@@ -345,8 +338,11 @@ import { nativeWebMatchers as nativeWeb } from "./native-web.ts";
 import { requestOrderMatchers as order } from "./order.ts";
 import { perfMatchers as perf } from "./perf.ts";
 import { ruleMatchers as rules } from "./rules.ts";
-/** Every matcher together: pass them all to `expect.extend`. */
-export const parityMatchers: typeof imageMatchers &
+/**
+ * Every matcher plautus has, for `expect.extend(matchers)`: the design
+ * rules, screenshots, layout hashes, a11y, perf and request order.
+ */
+export const matchers: typeof imageMatchers &
   typeof perf &
   typeof layout &
   typeof a11y &

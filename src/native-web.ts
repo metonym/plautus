@@ -324,11 +324,11 @@ async function matchNative(
   };
 }
 
-/**
- * The native matcher for `expect.extend`: `await
- * expect(page).toMatchNative(row, options)` passes when the page's
- * web twin of the row matches the native render within tolerance.
- */
+// index.ts spreads these into `matchers`, so a test extends with one
+// object.
+// The native matcher for `expect.extend`: `await
+// expect(page).toMatchNative(row, options)` passes when the page's
+// web twin of the row matches the native render within tolerance.
 export const nativeWebMatchers: {
   readonly toMatchNative: typeof matchNative;
 } = { toMatchNative: matchNative };

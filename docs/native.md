@@ -68,9 +68,9 @@ and open the page at device scale 2, as the render is:
 
 ```ts
 import { expect, test } from "statius/test";
-import { parityMatchers, renderNativeRows } from "plautus";
+import { matchers, renderNativeRows } from "plautus";
 
-const parityExpect = expect.extend(parityMatchers);
+const parityExpect = expect.extend(matchers);
 test.use({ deviceScaleFactor: 2 });
 
 test("the card matches native", async ({ page }) => {
