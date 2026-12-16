@@ -82,7 +82,10 @@ export interface SweepVariant {
   readonly axes: readonly SweepAxis[];
   /** The name findings carry. Default: the axes' names joined by `-`. */
   readonly name?: string;
-  /** The rules to run here. Default: those this variant can change. */
+  /**
+   * The rules to run here, the sweep's `rules` or not. Default: those
+   * this variant can change.
+   */
   readonly rules?: readonly RuleName[];
 }
 
@@ -112,7 +115,10 @@ export interface SweepOptions<P extends SweepPage = SweepPage>
   extends BaselineOptions, RuleDefaults {
   /** The baseline's name, one per page: `checkout`. */
   readonly name: string;
-  /** Default `overflow`, `borders`, `fits` and `ring`. */
+  /**
+   * Default `overflow`, `borders`, `fits`, `ring`, `occluded`, `target`,
+   * `readable`, `scroll`, `images` and `motion`.
+   */
   readonly rules?: readonly (RuleName | SweepRule)[];
   /**
    * The variants, in order; an axis alone is a variant of one axis.
@@ -665,8 +671,16 @@ async function collectSweep<P extends SweepPage>(
   page: P,
   options: SweepOptions<P>,
 ): Promise<Map<string, SweepEntry>> {
-  const rules = (options.rules ?? DEFAULT_RULES).map(toRule);
   const variants = (options.variants ?? [{ axes: [] }]).map(toVariant);
+  const listed = (options.rules ?? DEFAULT_RULES).map(toRule);
+  // A rule a variant names runs there even when the sweep's list lacks
+  // it, and only on the variants that name it.
+  const onlyNamed = new Set(
+    variants
+      .flatMap((variant) => variant.rules ?? [])
+      .filter((rule) => !listed.some((entry) => entry.rule === rule)),
+  );
+  const rules = [...listed, ...[...onlyNamed].map(toRule)];
   const ignore = options.ignore ?? [];
   const settle = options.settle ?? defaultSettle;
   const start: SweepStart = { viewport: page.viewportSize() };
@@ -713,7 +727,7 @@ async function collectSweep<P extends SweepPage>(
         const key = signature(variant, entry.rule);
         const runs = variant.rules
           ? variant.rules.includes(entry.rule)
-          : seen !== undefined && !seen.has(key);
+          : !onlyNamed.has(entry.rule) && seen !== undefined && !seen.has(key);
         seen?.add(key);
         if (runs) await runRule(variant, entry);
       }

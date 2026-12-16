@@ -608,18 +608,20 @@ and a variant reruns a rule only when it sets one of those axes
 differently from every variant that ran the rule before:
 above, `1280-forced` reruns nested edges, rings and tokens,
 not overflow or text fit.
-A variant's `rules` lists them outright.
+A variant's `rules` lists them outright,
+and runs them there even when the sweep's `rules` leaves them out.
 Every axis's reset puts the page back as it found it: text, attributes,
 styles and scroll.
 `open` loads the page again after the axes are set,
 so a component that measures itself on mount sees the variant.
 
 The rules default to `overflow`, `borders`, `fits`, `ring`, `occluded`,
-`target`, `readable`, `scroll` and `images`;
+`target`, `readable`, `scroll`, `images` and `motion`;
 `ring` counts each composite widget (a listbox, grid, tablist or menu)
 on its own.
-`tokens`, `spacing`, `focus`, `states`,
+`tokens`, `spacing`, `focus`, `touch`, `states`,
 `still` and `order` run when listed,
+in the sweep's `rules` or a variant's,
 `tokens` with its tokens in the rule's `options`.
 `ignore` leaves out findings that come and go, each with a reason.
 An entry is `{ variant, rule, kind, path, message }`,
