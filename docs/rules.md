@@ -626,6 +626,7 @@ several to a string:
 | Token                | Sets                                                                                                                                         |
 | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
 | `320`, or a number   | the window's width in px                                                                                                                     |
+| `1280x400`           | the window's width and height in px, for a short screen where a dialog's buttons fall below the fold                                       |
 | `forced`             | forced colors, as Windows high contrast paints                                                                                               |
 | `dark`, `light`      | the color scheme                                                                                                                             |
 | `rtl`, `ltr`         | the root's direction                                                                                                                         |

@@ -1193,7 +1193,7 @@ One combination of axis settings the sweep checks the page under.
 | `SweepPage` | The slice of a page a sweep drives. |
 | `SweepRule` | A rule a sweep runs, on the page or on what a selector matches, with that rule's own options: `{ rule: "target", options: { min: 44 } }`. |
 | `SweepSetting` | One axis of a variant: a token, a width in px, a container, or an axis. |
-| `SweepToken` | A setting by its token, as `plautus check --sweep` takes it: a width in px (`"320"`), `zoom` (twice the root font size) or `zoom=1.5`, `pseudo` (longer accented text), `spacing` (WCAG 1.4.12), `forced`, `dark`, `light`, `rtl`, `ltr`, `calm` (reduced motion), or `default`, the page as it is. A string of several, space-separated, sets each: `"1280 forced"`. |
+| `SweepToken` | A setting by its token, as `plautus check --sweep` takes it: a width in px (`"320"`), a viewport size (`"1280x400"`, for a short screen), `zoom` (twice the root font size) or `zoom=1.5`, `pseudo` (longer accented text), `spacing` (WCAG 1.4.12), `forced`, `dark`, `light`, `rtl`, `ltr`, `calm` (reduced motion), or `default`, the page as it is. A string of several, space-separated, sets each: `"1280 forced"`. |
 | `TrackTimersPage` | The slice of a page `trackTimers` needs. |
 
 ## `plautus/perf`

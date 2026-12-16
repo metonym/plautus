@@ -84,14 +84,18 @@ export interface SweepAxis {
 
 /**
  * A setting by its token, as `plautus check --sweep` takes it: a width
- * in px (`"320"`), `zoom` (twice the root font size) or `zoom=1.5`,
+ * in px (`"320"`), a viewport size (`"1280x400"`, for a short
+ * screen), `zoom` (twice the root font size) or `zoom=1.5`,
  * `pseudo` (longer accented text), `spacing` (WCAG 1.4.12), `forced`,
  * `dark`, `light`, `rtl`, `ltr`, `calm` (reduced motion), or `default`,
  * the page as it is. A string of several, space-separated, sets
  * each: `"1280 forced"`.
  */
 export type SweepToken =
-  (typeof SWEEP_TOKENS)[number] | `${number}` | `zoom=${number}`;
+  | (typeof SWEEP_TOKENS)[number]
+  | `${number}`
+  | `${number}x${number}`
+  | `zoom=${number}`;
 
 /** A container's width, as a container query or a resizable pane sees it. */
 export interface SweepContainer {
@@ -278,7 +282,10 @@ function sweepWidth(
 ): SweepAxis {
   return {
     axis: "width",
-    name: String(width),
+    name:
+      options.height === undefined
+        ? String(width)
+        : `${width}x${options.height}`,
     rules: LAYOUT_RULES,
     apply: (page, start) =>
       page.setViewportSize({
@@ -606,6 +613,8 @@ const SWEEP_TOKENS = [
 // One token's axes: none for `default`, since it is the page as it is.
 export function axesOfToken(token: string): SweepAxis[] {
   if (/^\d+$/.test(token)) return [sweepWidth(Number(token))];
+  const size = /^(\d+)x(\d+)$/.exec(token);
+  if (size) return [sweepWidth(Number(size[1]), { height: Number(size[2]) })];
   const zoom = /^zoom=(\d+(?:\.\d+)?)$/.exec(token);
   if (zoom) return [sweepTextZoom(Number(zoom[1]))];
   switch (token) {
@@ -631,7 +640,7 @@ export function axesOfToken(token: string): SweepAxis[] {
       return [sweepReducedMotion()];
     default:
       throw new Error(
-        `plautus: a sweep setting is a width in px, zoom=<factor>, or one of ${SWEEP_TOKENS.join(", ")}, not ${JSON.stringify(token)}${didYouMean(token, [...SWEEP_TOKENS])}`,
+        `plautus: a sweep setting is a width in px, a size as <width>x<height>, zoom=<factor>, or one of ${SWEEP_TOKENS.join(", ")}, not ${JSON.stringify(token)}${didYouMean(token, [...SWEEP_TOKENS])}`,
       );
   }
 }
