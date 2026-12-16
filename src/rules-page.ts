@@ -61,7 +61,8 @@ export function isStepped(rule: RuleName): rule is SteppedRule {
 // the first, `rects` reads one and its siblings, `active` reads the
 // focused one, `boxes` reads every box, `shown` reads one element's
 // visibility and `focusShown` reads it after focusing the element,
-// and `clear` takes the marks off.
+// `frame` reads a frame with each other stop it holds focused, and
+// `clear` takes the marks off.
 export type RuleStep =
   | "mark"
   | "focus"
@@ -70,6 +71,7 @@ export type RuleStep =
   | "boxes"
   | "shown"
   | "focusShown"
+  | "frame"
   | "clear";
 
 // The design tokens `toUseTokens` allows, as CSS values; `null` leaves
@@ -99,6 +101,7 @@ export interface RuleRequest {
   readonly step?: RuleStep;
   readonly jobs?: readonly RuleRequest[];
   readonly id?: number;
+  readonly mark?: number;
   readonly max?: number;
   readonly tokens?: RuleTokens;
   readonly scale?: readonly number[];
@@ -138,6 +141,8 @@ export interface RuleResult {
   readonly active?: RuleActive | null;
   /** How many elements past `max` went unchecked. */
   readonly past?: number;
+  /** `frame`: the frame's look with each other stop it holds focused. */
+  readonly looks?: readonly RuleLook[];
 }
 
 export interface Box {
@@ -180,6 +185,9 @@ export interface RuleLook {
 interface RuleLookPart {
   readonly who: string;
   readonly look: RuleLook;
+  // A wrapper that holds other stops too, by its number, whose ring
+  // counts only once no other stop it holds is seen to draw it.
+  readonly frame?: number;
 }
 
 // An element a stepped rule holds, by its mark, so the node side can
@@ -2457,6 +2465,14 @@ export async function measureRules(
   // reads the same ones even when it shows a stop inside them, as an
   // editor's toolbar does.
   const WRAPS = "data-plautus-wraps";
+  const FRAME = "data-plautus-frame";
+  const frameOf = (el: Element): number => {
+    const known = el.getAttribute(FRAME);
+    if (known !== null) return Number(known);
+    const id = document.querySelectorAll(`[${FRAME}]`).length;
+    el.setAttribute(FRAME, String(id));
+    return id;
+  };
   const focusLookOf = (el: Element): RuleLook => {
     const parts = pseudoParts(el, "its ");
     const kept = el.getAttribute(WRAPS);
@@ -2473,6 +2489,17 @@ export async function measureRules(
       wrapper = up(wrapper);
     }
     if (kept === null) el.setAttribute(WRAPS, String(depth - 1));
+    // invariant: the wrappers past the last kept one, up to the fourth,
+    // hold other stops, so they are frames.
+    for (let at = 1; depth <= 4 && wrapper && !isPage(wrapper); depth++) {
+      parts.push({
+        who: at === 1 ? "its frame" : `its frame ${at}`,
+        look: lookOf(wrapper),
+        frame: frameOf(wrapper),
+      });
+      at++;
+      wrapper = up(wrapper);
+    }
     // Capped, since a focusable grid can hold thousands of cells.
     const children = [...el.querySelectorAll("*")].slice(0, 20);
     for (const [at, child] of children.entries())
@@ -2638,6 +2665,8 @@ export async function measureRules(
       hover: [],
     };
     switch (now) {
+      case "frame":
+        return empty;
       case "mark":
         return markAll();
       case "focus": {
@@ -2729,7 +2758,7 @@ export async function measureRules(
       }
       case "clear":
         for (const el of all(document.body))
-          for (const name of ["data-plautus-mark", WRAPS])
+          for (const name of ["data-plautus-mark", WRAPS, FRAME])
             if (el.hasAttribute(name)) el.removeAttribute(name);
         if (
           (request.rule === "focus" || request.rule === "order") &&
@@ -2741,6 +2770,48 @@ export async function measureRules(
     }
   };
 
+  // Focuses up to 3 other stops a frame holds, each as a keyboard
+  // would, and reads the frame, so `focus` can tell a ring of one
+  // stop's from a frame around several.
+  const frameLooks = async (): Promise<RuleResult> => {
+    const result: RuleResult = {
+      checked: 0,
+      problems: [],
+      summary: "",
+      hover: [],
+    };
+    const frame = all(document.body).find(
+      (node) => node.getAttribute(FRAME) === String(request.id ?? -1),
+    );
+    const own = marked(request.mark ?? -1);
+    if (!frame || !own) return { ...result, looks: [] };
+    const others = [...frame.querySelectorAll(TAB_STOPS)]
+      .filter(
+        (other): other is HTMLElement | SVGElement =>
+          other !== own &&
+          !own.contains(other) &&
+          (other instanceof HTMLElement || other instanceof SVGElement) &&
+          other.tabIndex >= 0 &&
+          !other.matches(NO_FOCUS) &&
+          usable(other),
+      )
+      .slice(0, 3);
+    const looks: RuleLook[] = [];
+    for (const other of others) {
+      other.focus({ focusVisible: true });
+      // A framework sets a focused class on its next update.
+      await new Promise((done) =>
+        requestAnimationFrame(() => requestAnimationFrame(done)),
+      );
+      finishTransitions();
+      looks.push(lookOf(frame));
+      other.blur();
+    }
+    finishTransitions();
+    return { ...result, looks };
+  };
+
+  if (request.step === "frame") return frameLooks();
   if (request.step) return runStep(request.step);
 
   const runResting = async (rule: RuleName): Promise<RuleResult> => {

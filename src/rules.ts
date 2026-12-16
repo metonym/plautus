@@ -820,6 +820,7 @@ function stepOf(
   steps: Steps,
   step: RuleStep,
   id?: number,
+  mark?: number,
 ): Promise<RuleResult> {
   const scoped = step === "mark" || step === "boxes";
   const on = scoped ? steps.locator : steps.page.locator(":root");
@@ -827,6 +828,7 @@ function stepOf(
     ...steps.request,
     step,
     ...(id === undefined ? {} : { id }),
+    ...(mark === undefined ? {} : { mark }),
   });
 }
 
@@ -1002,11 +1004,13 @@ function statesMoved(
 // Tabs through the marked elements from the first, as a keyboard user
 // arrives: focused by script, then Shift+Tab and Tab, so the browser
 // shows focus as it does for keys. Stops when every mark was reached,
-// focus leaves the page, or a mark comes round again. Resolves with
-// how many stops past `max` went unmarked.
+// focus leaves the page, or a mark comes round again, then runs
+// `beforeClear` while the marks are on. Resolves with how many stops
+// past `max` went unmarked.
 async function tabThrough(
   steps: Steps,
   visit: (active: NonNullable<RuleResult["active"]>, mark: RuleMark) => void,
+  beforeClear?: () => Promise<void>,
 ): Promise<number> {
   const keyboard = steps.page.keyboard;
   if (!keyboard)
@@ -1037,6 +1041,7 @@ async function tabThrough(
       }
       await keyboard.press(key);
     }
+    await beforeClear?.();
   } finally {
     await stepOf(steps, "clear");
   }
@@ -1155,13 +1160,15 @@ function focusChange(
 // can draw its ring. A part with no look at rest, as a ::before given
 // content only on focus, is held to what showed there before: the
 // element's own fill and backdrop.
-function focusShown(
-  rest: RuleLook,
-  on: RuleLook,
-): { readonly ratio: number; readonly what: string } | null {
-  let best = focusChange(rest, on);
-  for (const part of on.parts ?? []) {
-    const was = rest.parts?.find((other) => other.who === part.who)?.look ?? {
+interface Shown {
+  readonly ratio: number;
+  readonly what: string;
+}
+
+// invariant: a part with no look at rest is held to a blank one.
+function restOf(rest: RuleLook, part: NonNullable<RuleLook["parts"]>[number]) {
+  return (
+    rest.parts?.find((other) => other.who === part.who)?.look ?? {
       outline: { style: "none", width: 0, color: "transparent", offset: 0 },
       shadows: [],
       borders: part.look.borders.map(() => ({
@@ -1170,45 +1177,134 @@ function focusShown(
       })),
       fill: part.look.backdrop,
       backdrop: part.look.backdrop,
-    };
-    const change = focusChange(was, part.look);
+    }
+  );
+}
+
+// The strongest change focus makes on the element or on any part that
+// can draw its ring, frames left out: a frame's ring counts only once
+// no other stop in it is seen to draw it. A part with no look at rest,
+// as a ::before given content only on focus, is held to what showed
+// there before: the element's own fill and backdrop.
+function focusShown(rest: RuleLook, on: RuleLook): Shown | null {
+  let best = focusChange(rest, on);
+  for (const part of on.parts ?? []) {
+    if (part.frame !== undefined) continue;
+    const change = focusChange(restOf(rest, part), part.look);
     if (change && (!best || change.ratio > best.ratio))
       best = { ratio: change.ratio, what: `${change.what} on ${part.who}` };
   }
   return best;
 }
 
+// The frames focus changes, strongest first, each with its look at
+// rest, so a probe can ask whether another stop changes it too.
+function framesShown(
+  rest: RuleLook,
+  on: RuleLook,
+): (Shown & { readonly frame: number; readonly rest: RuleLook })[] {
+  return (on.parts ?? [])
+    .flatMap((part) => {
+      if (part.frame === undefined) return [];
+      const was = restOf(rest, part);
+      const change = focusChange(was, part.look);
+      return change
+        ? [
+            {
+              ratio: change.ratio,
+              what: `${change.what} on ${part.who}`,
+              frame: part.frame,
+              rest: was,
+            },
+          ]
+        : [];
+    })
+    .toSorted((a, b) => b.ratio - a.ratio);
+}
+
 // invariant: WCAG 1.4.11's ratio for the parts of a focus indicator.
 const FOCUS_RATIO = 3;
 
-async function showFocus(steps: Steps): Promise<RuleResult> {
-  const problems: RuleProblem[] = [];
-  let reached = 0;
-  const past = await tabThrough(steps, (active, mark) => {
-    reached++;
-    const change = mark.look ? focusShown(mark.look, active.look) : null;
-    if (!change)
-      problems.push({
+function shownProblem(path: string, change: Shown | null): RuleProblem[] {
+  if (!change)
+    return [
+      {
         kind: "no focus change",
-        path: active.path,
-        message: `${active.path}: focus changes no outline, box-shadow, border, background or icon, on it or on a part that fits it`,
-      });
-    else if (change.ratio < FOCUS_RATIO)
-      problems.push({
+        path,
+        message: `${path}: focus changes no outline, box-shadow, border, background or icon, on it or on a part that fits it`,
+      },
+    ];
+  if (change.ratio < FOCUS_RATIO)
+    return [
+      {
         kind: "faint focus",
-        path: active.path,
-        message: `${active.path}: focus shows ${change.what}, ${change.ratio.toFixed(2)}:1, under ${FOCUS_RATIO}:1`,
-      });
-    if (active.coveredBy)
-      problems.push({
-        kind: "focus covered",
-        path: active.path,
-        message: `${active.path}: focused, and ${active.coveredBy} covers all of it`,
-      });
-  });
+        path,
+        message: `${path}: focus shows ${change.what}, ${change.ratio.toFixed(2)}:1, under ${FOCUS_RATIO}:1`,
+      },
+    ];
+  return [];
+}
+
+async function showFocus(steps: Steps): Promise<RuleResult> {
+  // One row of problems per stop, in Tab order, so a stop whose frame
+  // is probed after the pass keeps its place.
+  const rows: RuleProblem[][] = [];
+  const probes: {
+    readonly row: number;
+    readonly path: string;
+    readonly mark: number;
+    readonly change: Shown | null;
+    readonly frames: ReturnType<typeof framesShown>;
+  }[] = [];
+  const past = await tabThrough(
+    steps,
+    (active, mark) => {
+      const change = mark.look ? focusShown(mark.look, active.look) : null;
+      const frames = mark.look ? framesShown(mark.look, active.look) : [];
+      const short = !change || change.ratio < FOCUS_RATIO;
+      const row: RuleProblem[] = [];
+      if (short && frames.some((f) => !change || f.ratio > change.ratio))
+        probes.push({
+          row: rows.length,
+          path: active.path,
+          mark: mark.id,
+          change,
+          frames,
+        });
+      else row.push(...shownProblem(active.path, change));
+      if (active.coveredBy)
+        row.push({
+          kind: "focus covered",
+          path: active.path,
+          message: `${active.path}: focused, and ${active.coveredBy} covers all of it`,
+        });
+      rows.push(row);
+    },
+    async () => {
+      // A frame draws this stop's ring when no other stop it holds
+      // changes it; one that changes for another stop too marks the
+      // group, not the stop.
+      for (const probe of probes) {
+        let best = probe.change;
+        for (const frame of probe.frames) {
+          if (best && frame.ratio <= best.ratio) continue;
+          const { looks = [] } = await stepOf(
+            steps,
+            "frame",
+            frame.frame,
+            probe.mark,
+          );
+          if (looks.some((look) => focusChange(frame.rest, look) !== null))
+            continue;
+          best = frame;
+        }
+        rows[probe.row]?.unshift(...shownProblem(probe.path, best));
+      }
+    },
+  );
   return {
-    checked: reached,
-    problems,
+    checked: rows.length,
+    problems: rows.flat(),
     summary: "focus stops",
     hover: [],
     past,
