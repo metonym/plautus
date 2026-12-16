@@ -21,7 +21,7 @@ import {
 import { processEnv } from "./env.ts";
 import { finishAnimations } from "./freeze.ts";
 import { count, failureMessage } from "./message.ts";
-import { isStepped } from "./rules-page.ts";
+import { defaultsOf, isStepped, unreadKey } from "./rules-page.ts";
 import {
   findRuleProblems,
   principleLine,
@@ -90,16 +90,21 @@ export interface SweepVariant {
   readonly rules?: readonly RuleName[];
 }
 
-/** A rule a sweep runs, on the page or on what a selector matches. */
-export interface SweepRule {
-  readonly rule: RuleName;
-  /**
-   * What to check, one group per match. Default the page, and for
-   * `ring` each composite widget (listbox, grid, tablist, menu…).
-   */
-  readonly scope?: string;
-  readonly options?: RuleOptions;
-}
+/**
+ * A rule a sweep runs, on the page or on what a selector matches, with
+ * that rule's own options: `{ rule: "target", options: { min: 44 } }`.
+ */
+export type SweepRule = {
+  readonly [R in RuleName]: {
+    readonly rule: R;
+    /**
+     * What to check, one group per match. Default the page, and for
+     * `ring` each composite widget (listbox, grid, tablist, menu…).
+     */
+    readonly scope?: string;
+    readonly options?: RuleOptions<R>;
+  };
+}[RuleName];
 
 /** A finding left out of the sweep and its baseline, with the reason. */
 export interface SweepIgnore {
@@ -687,6 +692,13 @@ async function collectSweep<P extends SweepPage>(
   const rules = [...listed, ...[...onlyNamed].map(toRule)].toSorted(
     (a, b) => Number(isStepped(a.rule)) - Number(isStepped(b.rule)),
   );
+  // A key a rule doesn't read fails before the page is touched, and
+  // each rule gets only the defaults of the sweep's own options.
+  for (const entry of rules) {
+    const unread = unreadKey(entry.rule, entry.options ?? {});
+    if (unread !== undefined) throw new Error(`plautus: sweepRules: ${unread}`);
+  }
+  const defaults = defaultsOf(options);
   const ignore = options.ignore ?? [];
   const settle = options.settle ?? defaultSettle;
   const start: SweepStart = { viewport: page.viewportSize() };
@@ -713,7 +725,7 @@ async function collectSweep<P extends SweepPage>(
     const findings = await findRuleProblems(
       scope === undefined ? page : page.locator(scope),
       entry.rule,
-      { ...options, ...entry.options },
+      { ...defaults, ...entry.options },
     );
     for (const finding of findings) {
       const named: SweepEntry = { variant: variant.name, ...finding };

@@ -10,6 +10,7 @@ import { contrastRatio } from "./a11y.ts";
 import type { ExpectMatcherState, MatcherReturnType } from "./matcher.ts";
 import { count, cssColor, type Failure, failureMessage } from "./message.ts";
 import {
+  type AnyRuleOptions,
   type Box,
   isStepped,
   measureRules,
@@ -24,6 +25,7 @@ import {
   type RuleStep,
   type RuleTokens,
   type SteppedRule,
+  unreadKey,
 } from "./rules-page.ts";
 import { settlePage } from "./settle.ts";
 
@@ -285,63 +287,6 @@ export function setRuleDefaults(defaults: RuleDefaults): void {
   suite.defaults = resolve(BUILT_IN, defaults);
 }
 
-/** A rule's own options, beside the defaults any call may override. */
-export interface RuleOptions extends RuleDefaults {
-  /** `toBeAligned`: the edge the elements share. */
-  readonly edge?: RuleEdge;
-  /**
-   * `toBeAligned`: `true` measures the text and icons, `false` the
-   * border box. Default: the text of an element with its own text on
-   * an inline edge, else the box.
-   */
-  readonly ink?: boolean;
-  /** `toKeepPitch`: the grid the pitch is a multiple of. Default 4. */
-  readonly grid?: number;
-  /**
-   * `toKeepPitch`: rows to leave out. `toHaveSingleRing`: child
-   * components whose rings the scope doesn't own.
-   */
-  readonly skip?: string;
-  /** `toHaveNoPageOverflow`: a page taller than the window fails too. */
-  readonly vertical?: boolean;
-  /** `toHoldBoxAcrossStates`: the states to force. */
-  readonly states?: readonly RuleState[];
-  /** `toUseTokens`: the colors allowed. */
-  readonly colors?: readonly string[];
-  /** `toUseTokens`: the font sizes allowed, in px or as CSS lengths. */
-  readonly fontSizes?: readonly (number | string)[];
-  /** `toUseTokens`: the line heights allowed: a ratio, or a CSS length. */
-  readonly lineHeights?: readonly (number | string)[];
-  /** `toUseTokens`: the font weights allowed. */
-  readonly fontWeights?: readonly number[];
-  /** `toUseTokens`: the root's custom properties are tokens too. */
-  readonly fromRoot?: boolean;
-  /** `toFollowSpacingScale`: the steps, in CSS px. */
-  readonly scale?: readonly number[];
-  /** `toGroupByProximity`: the items in each group. */
-  readonly items?: string;
-  /**
-   * `toGroupByProximity`: how many times wider the gap between
-   * groups must be than the widest gap inside either. Default 2.
-   */
-  readonly ratio?: number;
-  /** `toHaveTargetSize`: the least width and height, in CSS px. */
-  readonly min?: number;
-  /** `toHaveReadableText`: the smallest text, in CSS px. */
-  readonly minPx?: number;
-  /** `toHaveReadableText`: the longest line, in characters; 0 is off. */
-  readonly maxLineChars?: number;
-  /** `toHaveNoStrayScroll`: the most a stray scroll moves, in CSS px. */
-  readonly maxPx?: number;
-  /**
-   * `toShowFocus`, `toFollowReadingOrder`: the most focus stops;
-   * `toWorkOnTouch`: the most hidden controls probed.
-   */
-  readonly max?: number;
-  /** `toHoldStill`: how long the page holds still, in ms. */
-  readonly ms?: number;
-}
-
 /** A state `toHoldBoxAcrossStates` forces on an element. */
 export type RuleState =
   "hover" | "focus" | "active" | "focus-visible" | "focus-within";
@@ -463,6 +408,41 @@ export interface SingleRingOptions extends RuleDefaults {
   readonly skip?: string;
 }
 
+/**
+ * Each rule's options by its name. Every rule also reads the defaults,
+ * which each options interface extends.
+ */
+export interface RuleOptionsByName {
+  readonly aligned: AlignedOptions;
+  readonly pitch: PitchOptions;
+  readonly fits: RuleDefaults;
+  readonly borders: RuleDefaults;
+  readonly overflow: PageOverflowOptions;
+  readonly ring: SingleRingOptions;
+  readonly clickable: RuleDefaults;
+  readonly states: StatesOptions;
+  readonly tokens: TokensOptions;
+  readonly spacing: SpacingOptions;
+  readonly proximity: ProximityOptions;
+  readonly target: TargetSizeOptions;
+  readonly readable: ReadableOptions;
+  readonly scroll: StrayScrollOptions;
+  readonly images: RuleDefaults;
+  readonly focus: TabOptions;
+  readonly still: HoldStillOptions;
+  readonly order: TabOptions;
+  readonly motion: RuleDefaults;
+  readonly touch: TouchOptions;
+}
+
+/**
+ * The options rule `R` reads: `RuleOptions<"target">` takes `min` and
+ * the defaults. A key the rule doesn't read fails when it runs.
+ */
+export type RuleOptions<R extends RuleName = RuleName> = RuleOptionsByName[R];
+
+type AnyOptions = AnyRuleOptions;
+
 /** One problem a rule found; `kind` and `path` stay put across runs. */
 export interface RuleFinding {
   readonly rule: RuleName;
@@ -549,7 +529,7 @@ function isScope(value: unknown): value is RuleScope {
 // Tokens cross into the page as CSS values, since only the page can
 // compute them: a bare number is px for a font size and a ratio for a
 // line height, as CSS reads one.
-function tokensOf(options: RuleOptions): RuleTokens {
+function tokensOf(options: AnyOptions): RuleTokens {
   const css = (
     values: readonly (number | string)[] | undefined,
     unit: string,
@@ -570,9 +550,11 @@ function tokensOf(options: RuleOptions): RuleTokens {
 
 function request(
   rule: RuleName,
-  options: RuleOptions,
+  options: AnyOptions,
   settings: ResolvedDefaults,
 ): RuleRequest {
+  const unread = unreadKey(rule, options);
+  if (unread !== undefined) throw new Error(`plautus: ${unread}`);
   // The page treats a ratio of 0 or less as unset, so a bad one would
   // pass as the default instead of failing where it was written.
   if (options.ratio !== undefined && !(options.ratio > 0))
@@ -811,7 +793,7 @@ interface Steps {
   readonly page: RulesPage;
   readonly locator: RulesLocator;
   readonly request: RuleRequest;
-  readonly options: RuleOptions;
+  readonly options: AnyOptions;
 }
 
 // The steps that read the scope run on its locator; the rest need only
@@ -1462,7 +1444,7 @@ async function appendHoverProblemsByRule(
 async function collect(
   scope: RuleScope,
   rule: RuleName,
-  options: RuleOptions,
+  options: AnyOptions,
 ): Promise<Collected> {
   const settings = resolve(suite.defaults, options);
   const locator = toLocator(scope);
@@ -1503,20 +1485,22 @@ async function collect(
  * failing, so a sweep can report every finding at once. A scope with
  * nothing to check returns none.
  */
-export async function findRuleProblems(
+export async function findRuleProblems<R extends RuleName>(
   scope: RuleScope,
-  rule: RuleName,
-  options: RuleOptions = {},
+  rule: R,
+  options?: RuleOptions<R>,
 ): Promise<RuleFinding[]> {
-  const { findings } = await collect(scope, rule, options);
+  const { findings } = await collect(scope, rule, options ?? {});
   return [...findings];
 }
 
 /** One rule in a batch: its name and the options it is held to. */
-export interface RuleJob {
-  readonly rule: RuleName;
-  readonly options?: RuleOptions;
-}
+export type RuleJob = {
+  readonly [R in RuleName]: {
+    readonly rule: R;
+    readonly options?: RuleOptions<R>;
+  };
+}[RuleName];
 
 /**
  * Runs several rules on a scope in one page measurement where
@@ -1597,7 +1581,7 @@ const plural = (n: number, one: string, many = `${one}s`): string =>
 function verdict(
   rule: RuleName,
   outcome: Collected,
-  options: RuleOptions,
+  options: AnyOptions,
 ): string {
   const { findings, checked } = outcome;
   const n = findings.length;
@@ -1720,7 +1704,7 @@ const LEAST: Readonly<Record<RuleName, number>> = {
 function ruleFailure(
   rule: RuleName,
   outcome: Collected,
-  options: RuleOptions,
+  options: AnyOptions,
 ): { readonly pass: boolean; readonly failure: Failure } {
   const least = LEAST[rule];
   const entry = RULES[rule];
@@ -1767,7 +1751,7 @@ function matchRule(
   state: ExpectMatcherState,
   received: unknown,
   rule: RuleName,
-  options: RuleOptions,
+  options: AnyOptions,
   expected = "",
 ): MatcherReturnType | Promise<MatcherReturnType> {
   const name = RULES[rule].matcher;

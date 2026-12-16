@@ -1,8 +1,9 @@
 import { existsSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 
-import type { PlautusConfig, RuleConfig } from "./config.ts";
+import type { PlautusConfig } from "./config.ts";
 import { PlautusError } from "./errors.ts";
+import { type AnyRuleOptions, isDefaultKey, ownKeys } from "./rules-page.ts";
 import { type RuleName, RULES } from "./rules.ts";
 import { didYouMean } from "./suggest.ts";
 
@@ -56,7 +57,16 @@ const RULE_KEYS = [
 ];
 const BROWSERS = ["chromium", "webkit"] as const;
 
-export interface ResolvedConfig extends PlautusConfig {
+// A rule entry once parsed: its keys were checked against its rule,
+// so the shape is one bag the compiler no longer pairs with the name.
+export type RuleEntry = AnyRuleOptions & {
+  readonly rule: RuleName;
+  readonly selector?: string;
+  readonly tokensFile?: string;
+};
+
+export interface ResolvedConfig extends Omit<PlautusConfig, "rules"> {
+  readonly rules?: readonly RuleEntry[];
   // Where it came from, relative to the working directory; undefined
   // when no file was found, so everything is a default.
   readonly file: string | undefined;
@@ -445,25 +455,12 @@ function isRuleValue(value: unknown): boolean {
   );
 }
 
-// Options only some rules read. Set on another rule they would do
-// nothing, so they fail where they're written instead.
-const RULE_ONLY: Readonly<Record<string, readonly string[]>> = {
-  ratio: ["proximity"],
-  items: ["proximity"],
-  tokensFile: ["tokens"],
-  colors: ["tokens"],
-  fontSizes: ["tokens"],
-  lineHeights: ["tokens"],
-  fontWeights: ["tokens"],
-  fromRoot: ["tokens"],
-};
-
 function parseRule(
   entry: unknown,
   i: number,
   problems: string[],
   prefix = "",
-): RuleConfig | undefined {
+): RuleEntry | undefined {
   const where = `${prefix}rules[${i}].`;
   if (!isRecord(entry)) {
     problems.push(`${prefix}rules[${i}]: expected { rule, ...options }`);
@@ -499,12 +496,16 @@ function parseRule(
   const ratio = options["ratio"];
   if (ratio !== undefined && !(typeof ratio === "number" && ratio > 0))
     problems.push(`${where}ratio: expected a number above 0`);
+  // A key the rule doesn't read would do nothing, so it fails here.
+  const own = ownKeys(ruleName);
   for (const key of Object.keys(options)) {
-    const readers = RULE_ONLY[key];
-    if (readers !== undefined && !readers.includes(ruleName))
-      problems.push(
-        `${where}${key}: ${ruleName} doesn't read it; only ${readers.join(", ")} does`,
-      );
+    if (key === "tokensFile" ? ruleName === "tokens" : own.includes(key))
+      continue;
+    if (isDefaultKey(key)) continue;
+    const reads = ruleName === "tokens" ? [...own, "tokensFile"] : own;
+    problems.push(
+      `${where}${key}: ${ruleName} doesn't read it; it reads ${reads.length > 0 ? reads.join(", ") : "only the defaults"}`,
+    );
   }
   return {
     ...options,
@@ -650,7 +651,7 @@ function resolveFields(
 
   const report = optionalString(config, "report", where, problems);
 
-  const rules: RuleConfig[] = [];
+  const rules: RuleEntry[] = [];
   if (config.rules !== undefined) {
     if (Array.isArray(config.rules)) {
       for (const [i, entry] of config.rules.entries()) {
@@ -745,7 +746,7 @@ export async function loadConfig(
         ? undefined
         : [...new Set([...fromFile, ...(config.urls ?? [])])];
   }
-  const rules: RuleConfig[] = [];
+  const rules: RuleEntry[] = [];
   for (const rule of listed ?? []) {
     if (rule.tokensFile === undefined) {
       rules.push(rule);

@@ -4,6 +4,26 @@
 // written once. It reads nothing from this module at run time, since
 // only its source reaches the page; the types are for the node side.
 
+import type {
+  AlignedOptions,
+  HoldStillOptions,
+  PageOverflowOptions,
+  PitchOptions,
+  ProximityOptions,
+  ReadableOptions,
+  RuleDefaults,
+  RuleJob,
+  RuleOptionsByName,
+  SingleRingOptions,
+  SpacingOptions,
+  StatesOptions,
+  StrayScrollOptions,
+  TabOptions,
+  TargetSizeOptions,
+  TokensOptions,
+  TouchOptions,
+} from "./rules.ts";
+
 /** An edge `toBeAligned` holds elements to. */
 export type RuleEdge =
   | "inline-start"
@@ -53,6 +73,103 @@ const STEPPED = new Set<RuleName>([
 
 export function isStepped(rule: RuleName): rule is SteppedRule {
   return STEPPED.has(rule);
+}
+
+type OwnKey<R extends RuleName> = Exclude<
+  keyof RuleOptionsByName[R],
+  keyof RuleDefaults
+>;
+
+// The options each rule reads beyond the defaults. A key set on a rule
+// that doesn't read it would do nothing, so it fails where it's
+// written; the type holds each list to the rule's options interface.
+const OWN_KEYS: { readonly [R in RuleName]: readonly OwnKey<R>[] } = {
+  aligned: ["edge", "ink"],
+  pitch: ["grid", "skip"],
+  fits: [],
+  borders: [],
+  overflow: ["vertical"],
+  ring: ["skip"],
+  clickable: [],
+  states: ["states"],
+  tokens: ["colors", "fontSizes", "lineHeights", "fontWeights", "fromRoot"],
+  spacing: ["scale"],
+  proximity: ["items", "ratio"],
+  target: ["min"],
+  readable: ["minPx", "maxLineChars"],
+  scroll: ["maxPx"],
+  images: [],
+  focus: ["max"],
+  still: ["ms"],
+  order: ["max"],
+  motion: [],
+  touch: ["max"],
+};
+
+const DEFAULT_KEYS: readonly (keyof RuleDefaults)[] = [
+  "hidden",
+  "tolerance",
+  "unstableIds",
+  "unstableClasses",
+  "tooltips",
+  "tooltipTriggers",
+  "hoverTimeoutMs",
+  "hoverBudgetMs",
+];
+
+export function ownKeys(rule: RuleName): readonly string[] {
+  return OWN_KEYS[rule];
+}
+
+export function isDefaultKey(key: string): boolean {
+  const keys: readonly string[] = DEFAULT_KEYS;
+  return keys.includes(key);
+}
+
+// The defaults out of a bag that holds other fields too, such as a
+// sweep's options, so only what every rule reads passes on.
+export function defaultsOf(options: RuleDefaults): RuleDefaults {
+  return Object.fromEntries(
+    Object.entries(options).filter(([key]) => isDefaultKey(key)),
+  );
+}
+
+// invariant: read by key only after `unreadKey` held the call to its
+// rule's keys, so one bag serves the shared steps and the config.
+export type AnyRuleOptions = Partial<AlignedOptions> &
+  PitchOptions &
+  PageOverflowOptions &
+  SingleRingOptions &
+  StatesOptions &
+  TokensOptions &
+  SpacingOptions &
+  ProximityOptions &
+  TargetSizeOptions &
+  ReadableOptions &
+  StrayScrollOptions &
+  TouchOptions &
+  TabOptions &
+  HoldStillOptions;
+
+// A job built from checked data, such as a parsed config entry, whose
+// rule and options the compiler can't pair.
+export function isRuleJob(job: {
+  readonly rule: RuleName;
+  readonly options?: object;
+}): job is RuleJob {
+  return unreadKey(job.rule, job.options ?? {}) === undefined;
+}
+
+// Why `options` can't go to `rule`, or undefined when every key is one
+// it reads.
+export function unreadKey(rule: RuleName, options: object): string | undefined {
+  const own = ownKeys(rule);
+  const key = Object.keys(options).find(
+    (name) => !own.includes(name) && !isDefaultKey(name),
+  );
+  if (key === undefined) return undefined;
+  const reads = own.length > 0 ? own.join(", ") : "no options of its own";
+  return `${rule} doesn't read ${key}; it reads ${reads}, beside the defaults every rule reads`;
 }
 
 // The steps of a rule the node side drives between evaluates, since

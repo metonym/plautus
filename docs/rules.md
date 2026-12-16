@@ -41,6 +41,10 @@ and returns its findings instead of failing:
 across runs and machines.
 `RULES` maps each rule's name to its matcher, principle,
 source and reason.
+Each rule reads its own options and the defaults,
+typed by its name as `RuleOptions<"target">`;
+a key the rule doesn't read fails, naming the keys it does,
+since it would otherwise do nothing.
 
 | Principle | Matcher | Rule | Page-wide |
 | --- | --- | --- | --- |
@@ -643,7 +647,8 @@ on its own.
 `tokens`, `spacing`, `focus`, `touch`, `states`,
 `still` and `order` run when listed,
 in the sweep's `rules` or a variant's,
-`tokens` with its tokens in the rule's `options`.
+`tokens` with its tokens in the rule's `options`,
+as `{ rule: "tokens", options: { colors } }`.
 Those that drive the page between reads
 (`focus`, `touch`, `states`, `still`, `order`) run after the rest,
 whatever the listed order, so a menu one leaves open can't change what

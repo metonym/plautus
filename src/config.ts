@@ -4,18 +4,27 @@ import type { RuleName, RuleOptions } from "./rules.ts";
 // check, the browser, and the rules beyond the page-wide defaults.
 // A flag overrides the matching field; a bad key fails before work.
 
-/** One rule a config entry runs, on the page or on a selector. */
-export interface RuleConfig extends RuleOptions {
-  /** The rule's short name, as `why` takes: `aligned`, `tokens`. */
-  readonly rule: RuleName;
-  /** What to check, one group per match. Default the page. */
-  readonly selector?: string;
-  /**
-   * `tokens`: a token file to read the allowed values from, as CSS
-   * custom properties or JSON; listed sets join what it gives.
-   */
-  readonly tokensFile?: string;
-}
+/**
+ * One rule a config entry runs, its own options beside its name:
+ * `{ rule: "target", min: 44 }`. A key the rule doesn't read fails
+ * when the config loads.
+ */
+export type RuleConfig = {
+  readonly [R in RuleName]: RuleOptions<R> & {
+    /** The rule's short name, as `why` takes: `aligned`, `tokens`. */
+    readonly rule: R;
+    /** What to check, one group per match. Default the page. */
+    readonly selector?: string;
+  } & (R extends "tokens"
+      ? {
+          /**
+           * A token file to read the allowed values from, as CSS
+           * custom properties or JSON; listed sets join what it gives.
+           */
+          readonly tokensFile?: string;
+        }
+      : unknown);
+}[RuleName];
 
 /** One named set of config fields a preset applies over the base. */
 export interface PresetConfig {

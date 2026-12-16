@@ -15,10 +15,9 @@ import {
   shownPath,
   writeFileAtomic,
 } from "./baseline.ts";
-import type { RuleConfig } from "./config.ts";
 import { PlautusError } from "./errors.ts";
 import { type Outcome, SCHEMA_VERSION } from "./format.ts";
-import type { ResolvedConfig } from "./load-config.ts";
+import type { ResolvedConfig, RuleEntry } from "./load-config.ts";
 import {
   type CheckVerdict,
   checkVerdict,
@@ -26,6 +25,7 @@ import {
   renderExperiencePage,
   significant,
 } from "./report.ts";
+import { isRuleJob } from "./rules-page.ts";
 import {
   findRuleProblemsMany,
   type RuleFinding,
@@ -187,8 +187,8 @@ function axisFor(token: string): SweepAxis {
 function effectiveRules(
   args: Args,
   config: ResolvedConfig,
-): readonly RuleConfig[] {
-  const entries: RuleConfig[] = [...(config.rules ?? [])];
+): readonly RuleEntry[] {
+  const entries: RuleEntry[] = [...(config.rules ?? [])];
   for (const name of args.rules) {
     if (!isRuleName(name)) {
       throw usage(
@@ -265,7 +265,7 @@ async function collectVariant(
   page: CheckPage,
   url: string,
   variant: Variant,
-  entries: readonly RuleConfig[],
+  entries: readonly RuleEntry[],
   axe: boolean,
   clsBudget: number | undefined,
 ): Promise<Collected> {
@@ -301,7 +301,7 @@ async function collectVariant(
     }
     // One measurement per scope: entries sharing a selector run
     // as a batch, so a default check walks the page once.
-    const groups = new Map<string | undefined, RuleConfig[]>();
+    const groups = new Map<string | undefined, RuleEntry[]>();
     for (const entry of entries) {
       const group = groups.get(entry.selector) ?? [];
       group.push(entry);
@@ -310,8 +310,12 @@ async function collectVariant(
     for (const [selector, group] of groups) {
       const scope = selector === undefined ? page : page.locator(selector);
       const jobs = group.map((entry) => {
-        const { rule, selector: _selector, ...options } = entry;
-        return { rule, options };
+        const { rule, selector: _s, tokensFile: _t, ...options } = entry;
+        const job = { rule, options };
+        // invariant: the config's loader checked each key against its
+        // rule, and `--rule` adds none.
+        if (!isRuleJob(job)) throw new Error(`plautus: ${rule}: bad options`);
+        return job;
       });
       let found: RuleFinding[];
       try {
@@ -384,7 +388,7 @@ function humanText(
   inputs: RunInputs,
   findings: readonly CheckFinding[],
   urls: readonly string[],
-  entries: readonly RuleConfig[],
+  entries: readonly RuleEntry[],
   browserName: string,
   elapsedS: string,
   baseline?: BaselineOutcome,
@@ -454,7 +458,7 @@ function agentText(
   inputs: RunInputs,
   findings: readonly CheckFinding[],
   urls: readonly string[],
-  entries: readonly RuleConfig[],
+  entries: readonly RuleEntry[],
   variants: readonly string[],
   browserName: string,
   baseline?: BaselineOutcome,
@@ -531,7 +535,7 @@ async function collectJob(
   openPage: () => Promise<CheckPage>,
   url: string,
   variant: Variant,
-  entries: readonly RuleConfig[],
+  entries: readonly RuleEntry[],
   axe: boolean,
   clsBudget: number | undefined,
 ): Promise<Collected> {
@@ -571,7 +575,7 @@ async function collectAll(
   openPage: () => Promise<CheckPage>,
   urls: readonly string[],
   variants: readonly Variant[],
-  entries: readonly RuleConfig[],
+  entries: readonly RuleEntry[],
   axe: boolean,
   clsBudget: number | undefined,
 ): Promise<CollectedAll> {
