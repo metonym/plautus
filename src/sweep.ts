@@ -106,12 +106,17 @@ export type SweepRule = {
   };
 }[RuleName];
 
-/** A finding left out of the sweep and its baseline, with the reason. */
+/**
+ * The findings left out of the sweep and its baseline, with the
+ * reason. Each field set narrows it; a string must equal the
+ * finding's, and a `RegExp` must match somewhere in it, as
+ * `/edit-in-place__text-input/` matches the input wherever it sits.
+ */
 export interface SweepIgnore {
-  readonly variant?: string;
+  readonly variant?: string | RegExp;
   readonly rule?: RuleName;
-  readonly kind?: string;
-  readonly path?: string;
+  readonly kind?: string | RegExp;
+  readonly path?: string | RegExp;
   /** Why it's left out: it comes and goes, or differs by platform. */
   readonly reason: string;
 }
@@ -598,13 +603,19 @@ function signature(variant: Variant, rule: RuleName): string {
 const keyOf = (entry: Omit<SweepEntry, "message">): string =>
   [entry.variant, entry.rule, entry.kind, entry.path].join(" | ");
 
+// `search` ignores a RegExp's `lastIndex`, so a `g` flag can't make
+// every other finding slip past.
+const matches = (want: string | RegExp | undefined, value: string): boolean =>
+  want === undefined ||
+  (typeof want === "string" ? want === value : value.search(want) !== -1);
+
 function ignored(entry: SweepEntry, ignore: readonly SweepIgnore[]): boolean {
   return ignore.some(
     (match) =>
-      (match.variant === undefined || match.variant === entry.variant) &&
-      (match.rule === undefined || match.rule === entry.rule) &&
-      (match.kind === undefined || match.kind === entry.kind) &&
-      (match.path === undefined || match.path === entry.path),
+      matches(match.variant, entry.variant) &&
+      matches(match.rule, entry.rule) &&
+      matches(match.kind, entry.kind) &&
+      matches(match.path, entry.path),
   );
 }
 

@@ -653,7 +653,10 @@ Those that drive the page between reads
 (`focus`, `touch`, `states`, `still`, `order`) run after the rest,
 whatever the listed order, so a menu one leaves open can't change what
 the others find.
-`ignore` leaves out findings that come and go, each with a reason.
+`ignore` leaves out findings that come and go, each with a reason;
+its `variant`, `kind` and `path` each take a string to equal
+or a `RegExp` to find in the finding's,
+as `{ rule: "focus", path: /edit-in-place__input/, reason }`.
 An entry is `{ variant, rule, kind, path, message }`,
 named by all but the message, which is kept for the reader.
 
