@@ -904,12 +904,18 @@ async function holdStates(steps: Steps): Promise<RuleResult> {
 // which only Chromium has, and names the controls that only that
 // hover shows and a real focus does not: touch gets no tap target
 // until something is hovered, and neither does the keyboard.
+// The most DevTools commands one session has in flight: a chain of
+// ancestors is rarely longer, and the socket queues the rest.
+const CDP_IN_FLIGHT = 32;
+
 async function workOnTouch(steps: Steps): Promise<RuleResult> {
   const { page } = steps;
   if (!page.context)
     throw new Error(
       "plautus: toWorkOnTouch forces hover through the page's DevTools session, and this page has no context()",
     );
+  // Only touch maps commands, so the rest of rules.ts loads without it.
+  const { mapLimit } = await import("./bounded.ts");
   const session = await page.context().newCDPSession(page);
   const { marks = [] } = await stepOf(steps, "mark");
   const problems: RuleProblem[] = [];
@@ -950,27 +956,24 @@ async function workOnTouch(steps: Steps): Promise<RuleResult> {
       if (mark.ancestors === undefined) continue;
       checked++;
       if (mark.shown) continue;
-      const chain: number[] = [];
-      for (const id of [mark.id, ...mark.ancestors]) {
-        const nodeId = await nodeIdOf(id);
-        if (nodeId !== undefined) chain.push(nodeId);
-      }
+      // DevTools runs a session's commands in order, so a chain's are
+      // sent together rather than waiting out a round trip each.
+      const chain = (
+        await mapLimit([mark.id, ...mark.ancestors], CDP_IN_FLIGHT, nodeIdOf)
+      ).filter((nodeId) => nodeId !== undefined);
+      const force = (classes: string[]) =>
+        mapLimit(chain, CDP_IN_FLIGHT, (nodeId) =>
+          session.send("CSS.forcePseudoState", {
+            nodeId,
+            forcedPseudoClasses: classes,
+          }),
+        );
       let hoverShown = false;
       try {
-        for (const nodeId of chain)
-          await session.send("CSS.forcePseudoState", {
-            nodeId,
-            forcedPseudoClasses: ["hover"],
-          });
+        await force(["hover"]);
         hoverShown = await shownAfter(mark.id, "shown");
       } finally {
-        for (const nodeId of chain)
-          await session
-            .send("CSS.forcePseudoState", {
-              nodeId,
-              forcedPseudoClasses: [],
-            })
-            .catch(() => undefined);
+        await force([]).catch(() => undefined);
       }
       if (!hoverShown) continue;
       if (await shownAfter(mark.id, "focusShown")) continue;
