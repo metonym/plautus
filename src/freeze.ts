@@ -19,10 +19,9 @@ export const FREEZE_VIEWPORT: Readonly<{ width: number; height: number }> = {
   height: 720,
 };
 
-/** The instant the frozen clock reads: 2025-01-01T00:00:00Z. */
+// 2025-01-01T00:00:00Z, so every run reads the same date.
 export const FREEZE_TIME = 1_735_689_600_000;
 
-/** The default seed for the page's `Math.random`. */
 export const FREEZE_SEED = 1;
 
 const FONT_CONTENT_TYPES: Readonly<Record<string, string>> = {
@@ -35,7 +34,7 @@ const FONT_CONTENT_TYPES: Readonly<Record<string, string>> = {
 const CARET_CSS =
   "*, *::before, *::after { caret-color: transparent !important; }";
 
-/** The slice of a page `freezePage` needs. */
+/** The slice of a page `freeze` needs. */
 export interface FreezePage extends SettlePage {
   route(
     url: string | RegExp,
@@ -60,7 +59,7 @@ export interface FreezePage extends SettlePage {
   };
 }
 
-/** The slice of a route `freezePage` answers. */
+/** The slice of a route `freeze` answers. */
 export interface FreezeRoute {
   request(): { readonly url: () => string };
   fulfill(options: {
@@ -89,7 +88,7 @@ export interface LensReadback {
   readonly rgba: Uint8Array;
 }
 
-/** A pinned route stub `freezePage` fulfills. */
+/** A pinned route stub `freeze` fulfills. */
 export interface FreezeStub {
   readonly body: string | Uint8Array;
   readonly contentType?: string;
@@ -104,7 +103,7 @@ export interface FreezeFont {
   readonly path: string;
 }
 
-/** Options for `freezePage`. */
+/** Options for `freeze`. */
 export interface FreezeOptions {
   /** Color scheme to emulate. Default `"light"`. */
   readonly theme?: "light" | "dark";
@@ -150,11 +149,9 @@ export function hashBytes(bytes: Uint8Array): string {
   return createHash("sha256").update(bytes).digest("hex");
 }
 
-/**
- * Pins media so a frozen run sees the same scheme and motion on every
- * launch: the theme (light unless asked), reduced motion, no forced
- * colors, no extra contrast. sRGB color itself is the launch flag.
- */
+// Pins media so a frozen run sees the same scheme and motion on every
+// launch: the theme (light unless asked), reduced motion, no forced
+// colors, no extra contrast. sRGB color itself is the launch flag.
 export async function freezeMedia(
   page: FreezePage,
   options: Pick<FreezeOptions, "theme"> = {},
@@ -167,10 +164,8 @@ export async function freezeMedia(
   });
 }
 
-/**
- * Pins the viewport so every lens row lays out on the same box. The
- * context holds the scale factor, this holds the box.
- */
+// Pins the viewport so every lens row lays out on the same box. The
+// context holds the scale factor, this holds the box.
 export async function freezeViewport(page: FreezePage): Promise<void> {
   await page.setViewportSize({
     width: FREEZE_VIEWPORT.width,
@@ -183,12 +178,10 @@ function fontContentType(path: string): string {
   return FONT_CONTENT_TYPES[ext] ?? "application/octet-stream";
 }
 
-/**
- * Answers each mapped font request with the bytes of its local file,
- * read once here, so a font never depends on a CDN or on what is
- * newest that day. Fonts nobody mapped load as the page asks.
- */
-export async function freezeFonts(
+// Answers each mapped font request with the bytes of its local file,
+// read once here, so a font never depends on a CDN or on what is
+// newest that day. Fonts nobody mapped load as the page asks.
+async function freezeFonts(
   page: FreezePage,
   fonts: readonly FreezeFont[] = [],
 ): Promise<void> {
@@ -212,13 +205,11 @@ function originOf(url: string): string | null {
   return origin === undefined || origin === "null" ? null : origin;
 }
 
-/**
- * Lets the page reach its own origin and the `allow` list alone:
- * every other origin is aborted, or answered 204 empty with
- * `external: "empty"`. Mapped fonts and `routes` stubs are added after
- * the allowlist, so they answer first, as statius matches the last
- * route first.
- */
+// Lets the page reach its own origin and the `allow` list alone:
+// every other origin is aborted, or answered 204 empty with
+// `external: "empty"`. Mapped fonts and `routes` stubs are added after
+// the allowlist, so they answer first, as statius matches the last
+// route first.
 export async function freezeNetwork(
   page: FreezePage,
   options: FreezeOptions = {},
@@ -305,13 +296,12 @@ function pageScript<A>(fn: (arg: A) => void, arg: A): string {
   return `(${fn.toString()})(${JSON.stringify(arg) ?? "undefined"});`;
 }
 
-/**
- * Seeds `Math.random` (mulberry32, `seed` default `FREEZE_SEED`),
- * hides the caret on every element, and keeps the real timers for
- * `settlePage`, in every document from now on and in the current one.
- * `freezePage` calls it before it installs the clock.
- */
-export async function freezeInitScript(
+// Seeds `Math.random` (mulberry32, `seed` default `FREEZE_SEED`),
+// hides the caret on every element, and keeps the real timers for
+// `settlePage`, in every document from now on and in the current one.
+// `freeze` calls it before it installs the clock, since it must keep
+// the real timers before the clock replaces them.
+async function freezeInitScript(
   page: FreezePage,
   options: Pick<FreezeOptions, "seed"> = {},
 ): Promise<void> {
@@ -323,12 +313,10 @@ export async function freezeInitScript(
   await page.evaluate(source);
 }
 
-/**
- * Installs statius's clock at `time` (default `FREEZE_TIME`): `Date`,
- * `performance.now`, timers, and frames then move only when the test
- * runs the clock with `page.clock.runFor(ms)`.
- */
-export async function freezeClock(
+// Installs statius's clock at `time` (default `FREEZE_TIME`): `Date`,
+// `performance.now`, timers, and frames then move only when the test
+// runs the clock with `page.clock.runFor(ms)`.
+async function freezeClock(
   page: FreezePage,
   options: Pick<FreezeOptions, "time"> = {},
 ): Promise<void> {
@@ -344,7 +332,7 @@ export async function freezeClock(
  * network allowlist with any mapped fonts. Call it before navigating
  * so the first document already meets all of it.
  */
-export async function freezePage(
+export async function freeze(
   page: FreezePage,
   options: FreezeOptions = {},
 ): Promise<void> {
@@ -354,37 +342,6 @@ export async function freezePage(
   await freezeInitScript(page, options);
   await freezeClock(page, options);
   await freezeNetwork(page, options);
-}
-
-// Page side. An infinite animation has no end to jump to, so it stops
-// at its start instead: either way the shot meets one fixed frame.
-function finishInPage(): number {
-  const animations = document.getAnimations();
-  for (const animation of animations) {
-    const end = animation.effect?.getComputedTiming().endTime;
-    if (typeof end === "number" && Number.isFinite(end)) {
-      try {
-        animation.finish();
-        continue;
-      } catch {
-        // A zero playback rate can't finish; it stops below.
-      }
-    }
-    // Pause first: a pending pause sets its hold time when it lands,
-    // which would undo a time set before it.
-    animation.pause();
-    animation.currentTime = 0;
-  }
-  return animations.length;
-}
-
-/**
- * Finishes every finite CSS and Web animation and pauses every
- * infinite one at time 0, so a shot sees each at the same point on
- * every run. Returns how many animations it touched.
- */
-export async function finishAnimations(page: SettlePage): Promise<number> {
-  return page.evaluate(finishInPage);
 }
 
 /**
@@ -397,10 +354,7 @@ export async function readLens(
   page: SettlePage,
   options: LensOptions = {},
 ): Promise<LensReadback> {
-  if (options.settle !== false) {
-    await finishAnimations(page);
-    await settlePage(page);
-  }
+  if (options.settle !== false) await settlePage(page, { finish: true });
   const result = await page.evaluate(
     (
       selector: string,

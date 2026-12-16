@@ -193,9 +193,9 @@ export function checkContrast(
 
 /** A text node the collector measured. */
 export interface ContrastNode {
-  /** The node's `data-parity` value, else its tag name. */
+  /** The node's `data-plautus` value, else its tag name. */
   readonly id: string;
-  /** The node's `data-parity` value, when it has one. */
+  /** The node's `data-plautus` value, when it has one. */
   readonly parity?: string;
   readonly text: string;
   readonly fg: string;
@@ -233,10 +233,6 @@ export interface A11yPage {
   ariaSnapshot?(options?: { readonly timeout?: number }): Promise<string>;
 }
 
-/**
- * Pins reduced motion and contrast for an a11y run.
- * Pass null to clear one feature.
- */
 export async function emulateA11yMedia(
   page: A11yPage,
   state: A11yMediaState,
@@ -249,10 +245,6 @@ export async function emulateA11yMedia(
   });
 }
 
-/**
- * Reads the page's media matches after emulation.
- * The text is the feature state the page reports.
- */
 export async function readA11yMedia(page: A11yPage): Promise<{
   readonly reducedMotion: "reduce" | "no-preference";
   readonly contrast: "more" | "no-preference";
@@ -426,7 +418,7 @@ export async function collectContrastNodes(
         const large =
           fontWeight >= 700 ? fontSizePx >= 18.66 : fontSizePx >= 24;
         const threshold = large ? 3 : 4.5;
-        const parity = element.getAttribute("data-parity");
+        const parity = element.getAttribute("data-plautus");
         const id = parity ?? element.tagName.toLowerCase();
         const fg = style.color;
         const bg = background(element);
@@ -1107,7 +1099,7 @@ const PAGE_FAILURES_SHOWN = 10;
 // 80 columns.
 const NAME_WIDTH = 28;
 
-// Its `data-parity` name when it has one; otherwise its own text, since
+// Its `data-plautus` name when it has one; otherwise its own text, since
 // a tag name like `p` doesn't say which paragraph failed.
 function nodeName(node: ContrastNode): string {
   if (node.parity !== undefined) return truncateWords(node.parity, NAME_WIDTH);

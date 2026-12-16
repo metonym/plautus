@@ -62,7 +62,8 @@ the page, with the `seq` its URL names
 and counts the matching requests still in flight.
 `toRenderLatestResponse` waits for those bodies, two frames,
 then reads the seq the page rendered from the first element with a
-`data-parity-seq` attribute (`readRenderedSeq`), or through your `read`.
+`data-plautus-seq` attribute (`readRenderedSeq`),
+or through your `read`.
 It passes when that seq is the highest one whose response arrived:
 
 ```ts
@@ -77,7 +78,7 @@ await parityExpect(page).toRenderLatestResponse(responses, {
 responses.stop();
 ```
 
-The page renders `<output data-parity-seq="12">`;
+The page renders `<output data-plautus-seq="12">`;
 set the attribute wherever it writes a response.
 A stale response fails with the arrival order,
 the rendered seq and the latest seq:

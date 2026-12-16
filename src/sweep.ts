@@ -19,7 +19,6 @@ import {
   writeFileAtomic,
 } from "./baseline.ts";
 import { processEnv } from "./env.ts";
-import { finishAnimations } from "./freeze.ts";
 import { count, failureMessage } from "./message.ts";
 import { defaultsOf, isStepped, unreadKey } from "./rules-page.ts";
 import {
@@ -620,8 +619,7 @@ function ignored(entry: SweepEntry, ignore: readonly SweepIgnore[]): boolean {
 }
 
 async function defaultSettle(page: SweepPage): Promise<void> {
-  await finishAnimations(page);
-  await settlePage(page);
+  await settlePage(page, { finish: true });
 }
 
 // Every rule's name is a key of RULES, which the compiler

@@ -18,14 +18,14 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { buildCacheDir, buildOnce } from "./build-cache.ts";
-import type { DecodedImage, ParityMaskRect } from "./image.ts";
+import type { DecodedImage, MaskRect } from "./image.ts";
 
 /** Options for the pixel loop, as `compareImages` takes them. */
 export interface DiffRgbaOptions {
   /** Per-channel threshold; above it a pixel differs. Default 40. */
   readonly tolerance?: number;
   /** Rectangles excluded from the counts. */
-  readonly mask?: readonly ParityMaskRect[];
+  readonly mask?: readonly MaskRect[];
   /** Border pixels excluded on every side. Default 0. */
   readonly trim?: number;
   /**
@@ -89,11 +89,7 @@ function over(c: number, a: number, bg: number): number {
   return Math.floor((c * a + bg * (255 - a) + 127) / 255);
 }
 
-function isMasked(
-  mask: readonly ParityMaskRect[],
-  x: number,
-  y: number,
-): boolean {
+function isMasked(mask: readonly MaskRect[], x: number, y: number): boolean {
   return mask.some(
     (rect) =>
       x >= rect.x &&
@@ -362,7 +358,7 @@ function checkDecoded(image: DecodedImage): void {
   }
 }
 
-function maskBytes(mask: readonly ParityMaskRect[]): Float64Array {
+function maskBytes(mask: readonly MaskRect[]): Float64Array {
   const out = new Float64Array(mask.length * 4);
   for (let i = 0; i < mask.length; i++) {
     const rect = mask[i];

@@ -52,7 +52,7 @@ export interface NativeWebOptions
     NativeRenderOptions {
   /**
    * The web twin: a selector or a locator.
-   * Default `[data-parity="<view>"]`.
+   * Default `[data-plautus="<view>"]`.
    */
   readonly twin?: string | NativeTwinLocator;
   /**
@@ -147,7 +147,7 @@ export async function compareNativeWeb(
       },
     );
   }
-  const twin = options.twin ?? `[data-parity="${row.view}"]`;
+  const twin = options.twin ?? `[data-plautus="${row.view}"]`;
   const locator = isLocator(twin) ? twin : page.locator(twin);
   const box = await locator.boundingBox();
   if (box === null) {
@@ -156,7 +156,7 @@ export async function compareNativeWeb(
       {
         verdict: `No visible web twin for ${row.view}`,
         qualifier: `at ${twinLabel(twin)}`,
-        footer: `mark it data-parity="${row.view}", or pass twin`,
+        footer: `mark it data-plautus="${row.view}", or pass twin`,
       },
     );
   }

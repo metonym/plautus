@@ -1,4 +1,4 @@
-// Parity host page: the mode a parity file runs on. A thin
+// Fixture host page: the mode a fixture test runs on. A thin
 // wrapper over `hostMode` with the parity fixture mapper;
 // it loads `hostMode` lazily so importing the package
 // needs no browser. The host and mode shapes are declared
@@ -38,7 +38,7 @@ export interface Mode {
   dispose(): Promise<void>;
 }
 
-export interface ParityOptions {
+export interface FixtureModeOptions {
   readonly page?: string;
   readonly fixture?: (url: string) => HostFixture | null;
 }
@@ -54,7 +54,7 @@ function defaultFixture(url: string): HostFixture | null {
  * Returns a mode for `createTest` that runs the file's tests on
  * one host page, mounting the parity fixture `goto` names.
  */
-export function parityMode(options: ParityOptions = {}): Mode {
+export function fixtureMode(options: FixtureModeOptions = {}): Mode {
   const hostOptions: HostOptions = {
     page: options.page ?? "/parity.html",
     fixture: options.fixture ?? defaultFixture,

@@ -372,7 +372,7 @@ export interface EventTimingEntry {
   readonly duration: number;
   readonly processingStart: number;
   readonly processingEnd: number;
-  /** The target as `tag#id`, `tag[data-parity=…]`, or `tag`. */
+  /** The target as `tag#id`, `tag[data-plautus=…]`, or `tag`. */
   readonly target: string;
 }
 
@@ -597,8 +597,8 @@ function installInteractionObservers(threshold: number): void {
     if (!(node instanceof Element)) return "";
     const tag = node.tagName.toLowerCase();
     if (node.id) return `${tag}#${node.id}`;
-    const parity = node.getAttribute("data-parity");
-    if (parity) return `${tag}[data-parity="${parity}"]`;
+    const parity = node.getAttribute("data-plautus");
+    if (parity) return `${tag}[data-plautus="${parity}"]`;
     return tag;
   };
   const supported: readonly string[] =
@@ -701,7 +701,7 @@ function installInteractionObservers(threshold: number): void {
 // quiet, capped at the timeout), then stops the observers and
 // returns the readings. Runs in the page, so it is self-contained.
 // A frozen page's clock holds requestAnimationFrame, so it waits
-// on the one freezePage kept, as settlePage does.
+// on the one freeze kept, as settlePage does.
 async function collectInteractionReadings(timeout: number): Promise<unknown> {
   const key = "__plautusInteractions";
   const state: unknown = Reflect.get(window, key);

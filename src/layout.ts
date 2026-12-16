@@ -1,5 +1,5 @@
 // Parity layout hash: rects plus curated computed styles
-// per [data-parity] node, hashed so token drift is caught
+// per [data-plautus] node, hashed so token drift is caught
 // without a PNG decode. A spacing or color token that
 // moves a box changes its rect or its computed color,
 // and the hash moves with it. One evaluate collects every
@@ -88,7 +88,7 @@ export interface LayoutRect {
   readonly height: number;
 }
 
-/** What one `[data-parity]` node reports for the hash. */
+/** What one `[data-plautus]` node reports for the hash. */
 export interface LayoutNodeSnapshot {
   readonly id: string;
   readonly rect: LayoutRect;
@@ -207,7 +207,7 @@ function assertUniqueIds(snapshot: LayoutSnapshot): void {
   for (const node of snapshot.nodes) {
     if (seen.has(node.id))
       throw new Error(
-        `plautus: two [data-parity] nodes share the id ${JSON.stringify(node.id)}`,
+        `plautus: two [data-plautus] nodes share the id ${JSON.stringify(node.id)}`,
       );
     seen.add(node.id);
   }
@@ -361,7 +361,7 @@ interface RawLayoutNode {
 }
 
 /**
- * Reads every `[data-parity]` node's rect and curated
+ * Reads every `[data-plautus]` node's rect and curated
  * styles in one evaluate, then hashes them. `measuredMs`
  * is the wall time from the evaluate to the hash, printed
  * by callers so the cost is measured, not guessed.
@@ -374,14 +374,14 @@ export async function readLayout(
   const properties = options.properties ?? LAYOUT_HASH_PROPERTIES;
   const raw = await page.evaluate(
     (props: readonly string[]): RawLayoutNode[] => {
-      const elements = Array.from(document.querySelectorAll("[data-parity]"));
+      const elements = Array.from(document.querySelectorAll("[data-plautus]"));
       elements.sort((a, b) =>
-        (a.getAttribute("data-parity") ?? "").localeCompare(
-          b.getAttribute("data-parity") ?? "",
+        (a.getAttribute("data-plautus") ?? "").localeCompare(
+          b.getAttribute("data-plautus") ?? "",
         ),
       );
       return elements.map((element) => {
-        const id = element.getAttribute("data-parity") ?? "";
+        const id = element.getAttribute("data-plautus") ?? "";
         // Page coordinates: the viewport rect plus the scroll, so a
         // scrolled page hashes the same as an unscrolled one.
         const rect = element.getBoundingClientRect();
@@ -718,18 +718,18 @@ function layoutError(hint: string, reason: string): string {
   });
 }
 
-// A page with no [data-parity] node would hold an empty layout to an
+// A page with no [data-plautus] node would hold an empty layout to an
 // empty one and pass by checking nothing.
 function emptyLayout(hint: string, received: unknown): MatcherReturnType {
   return {
     pass: false,
     name: "toMatchLayoutHash",
     actual: received,
-    expected: "[data-parity] nodes",
+    expected: "[data-plautus] nodes",
     message: () =>
       failureMessage(hint, {
-        verdict: "No [data-parity] nodes on the page",
-        footer: 'mark what to hold: <article data-parity="card">',
+        verdict: "No [data-plautus] nodes on the page",
+        footer: 'mark what to hold: <article data-plautus="card">',
       }),
   };
 }

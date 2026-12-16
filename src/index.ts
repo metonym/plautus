@@ -5,7 +5,6 @@
 // `plautus/native`; defaults are documented, not exported.
 
 export type {
-  A11yMediaState,
   A11yPage,
   AriaNode,
   AxeReport,
@@ -23,8 +22,6 @@ export {
   collectContrastNodes,
   contrastOf,
   contrastRatio,
-  emulateA11yMedia,
-  readA11yMedia,
   readAriaSnapshot,
   runAxeSweep,
 } from "./a11y.ts";
@@ -40,6 +37,8 @@ export type { DiffRgbaOptions, RgbaDiff } from "./diff-native.ts";
 export { diffNativeAvailable, diffRgba } from "./diff-native.ts";
 export type { PlautusErrorCode, PlautusErrorKind } from "./errors.ts";
 export { PlautusError } from "./errors.ts";
+export type { FixtureModeOptions } from "./fixture-mode.ts";
+export { fixtureMode } from "./fixture-mode.ts";
 export type {
   FreezeFont,
   FreezeOptions,
@@ -49,26 +48,14 @@ export type {
   LensOptions,
   LensReadback,
 } from "./freeze.ts";
-export {
-  finishAnimations,
-  FREEZE_SEED,
-  FREEZE_TIME,
-  freezeClock,
-  freezeFonts,
-  freezeInitScript,
-  freezeMedia,
-  freezeNetwork,
-  freezePage,
-  freezeViewport,
-  readLens,
-} from "./freeze.ts";
+export { freeze, readLens } from "./freeze.ts";
 export type {
   CountPixelsOptions,
   CountPixelsResult,
   DecodedImage,
   ImageDiffReport,
   ImageMatchOptions,
-  ParityMaskRect,
+  MaskRect,
   PixelShare,
   PixelsTarget,
   PngSize,
@@ -124,8 +111,6 @@ export {
   startRequestOrder,
   startResponseOrder,
 } from "./order.ts";
-export type { ParityOptions } from "./parity-mode.ts";
-export { parityMode } from "./parity-mode.ts";
 export type {
   EventTimingEntry,
   InteractionCdpSession,
@@ -182,17 +167,16 @@ export type {
   TokensOptions,
   TouchOptions,
 } from "./rules.ts";
-export { findRuleProblems, RULES, setRuleDefaults } from "./rules.ts";
+export { configure, findRuleProblems, RULES } from "./rules.ts";
 export type {
   SettleLocator,
   SettleOptions,
   SettlePage,
+  SettleTargetPage,
   TrackTimersOptions,
   TrackTimersPage,
 } from "./settle.ts";
-export { settlePage, settleScroll, trackTimers } from "./settle.ts";
-export type { ShootOptions, ShootPage } from "./shoot.ts";
-export { shootPage, shootRows } from "./shoot.ts";
+export { settle, trackTimers } from "./settle.ts";
 export type {
   SweepAxis,
   SweepEntry,

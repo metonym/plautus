@@ -41,11 +41,11 @@ bun add -d plautus statius
 bunx statius install chromium
 ```
 
-Mark each node a layout check holds with `data-parity`,
-as `<article data-parity="card">`, then:
+Mark each node a layout check holds with `data-plautus`,
+as `<article data-plautus="card">`, then:
 
 ```ts
-import { matchers, settlePage } from "plautus";
+import { matchers, settle } from "plautus";
 // tests/home.spec.ts
 import { expect, test } from "statius/test";
 
@@ -53,7 +53,7 @@ const parity = expect.extend(matchers);
 
 test.beforeEach(async ({ page }) => {
   await page.goto("/");
-  await settlePage(page);
+  await settle(page);
 });
 
 test("pixels", async ({ page }) => {
@@ -154,7 +154,7 @@ The pages ship in the package, under `node_modules/plautus/docs/`.
 - [Baselines on disk](https://github.com/metonym/plautus/blob/master/docs/baselines.md):
   where they live, CI, updates
 - [Layout checks](https://github.com/metonym/plautus/blob/master/docs/layout.md):
-  `[data-parity]` nodes, snapshots, hashes, tolerance
+  `[data-plautus]` nodes, snapshots, hashes, tolerance
 - [Accessibility checks](https://github.com/metonym/plautus/blob/master/docs/a11y.md):
   contrast, axe, aria templates, emulated media
 - [Page capture](https://github.com/metonym/plautus/blob/master/docs/pages.md):

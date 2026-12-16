@@ -1,10 +1,10 @@
 # Layout checks
 
-A layout check reads every `[data-parity]` node's box
+A layout check reads every `[data-plautus]` node's box
 and computed styles and holds them to a hash, a snapshot or a baseline,
 so a design-token change fails naming the node and what it did.
 
-`readLayout(page)` collects every `[data-parity]` node's rect
+`readLayout(page)` collects every `[data-plautus]` node's rect
 and curated computed styles in one evaluate,
 then hashes them with SHA-256.
 The hash is stable across runs and catches spacing
@@ -16,7 +16,7 @@ import { hashLayoutSnapshot, readLayout } from "plautus";
 const read = await readLayout(page);
 read.hash; // hex names the layout
 read.measuredMs; // ms from evaluate to hash
-read.nodes.length; // [data-parity] nodes read
+read.nodes.length; // [data-plautus] nodes read
 ```
 
 `hashLayoutSnapshot(snapshot)` hashes a snapshot without a page,
@@ -51,7 +51,7 @@ The message says what each node did, one change a line:
   header  moved 1 px right
 ```
 
-A page with no `[data-parity]` node fails,
+A page with no `[data-plautus]` node fails,
 since an empty layout would hold to an empty one.
 
 `compareLayoutSnapshots` returns the same list as `differences`.

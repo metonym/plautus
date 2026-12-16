@@ -15,8 +15,8 @@ await parityExpect(page).toMatchAriaTemplate({ name: "home" });
 
 For `tests/home.test.ts` they live under
 `tests/__plautus__/home.test.ts/`: `home.chromium-darwin.png`,
-`home.chromium-darwin.layout.json` (the `[data-parity]` nodes, sorted by
-id), and `home.aria.yml`
+`home.chromium-darwin.layout.json` (the `[data-plautus]` nodes, sorted
+by id), and `home.aria.yml`
 (the aria snapshot, used as a template, so a regex name or fewer
 children written by hand still holds).
 `toMatchImage` also takes `{ name }`;

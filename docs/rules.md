@@ -490,7 +490,7 @@ await rulesExpect(page.getByRole("button")).toHoldBoxAcrossStates();
 ```
 
 `toHoldStill({ ms })` waits for the page to settle,
-reads every `[data-parity]` node's box in scope,
+reads every `[data-plautus]` node's box in scope,
 or every element's when there is none, waits `ms` (default 300),
 and reads them again: anything that moved more than the tolerance
 fails (`moves`).
@@ -566,13 +566,13 @@ No rule checks content hidden on purpose:
 anything under `clip` or `clip-path`, a box with no area in view,
 and what the `hidden` selectors match, by default `[hidden]`,
 `.sr-only` and `.visually-hidden`.
-`setRuleDefaults` sets them once for a suite, with the other defaults;
+`configure` sets them once for a suite, with the other defaults;
 a matcher's own options win over it.
 
 ```ts
-import { setRuleDefaults } from "plautus";
+import { configure } from "plautus";
 
-setRuleDefaults({
+configure({
   hidden: [".bx--visually-hidden", ".bx--tooltip--hidden .bx--assistive-text"],
   tooltips: '[role="tooltip"], .bx--tooltip-portal__content',
   unstableIds: /(^|-)(ccs|ctag)-/,

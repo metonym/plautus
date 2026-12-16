@@ -201,7 +201,7 @@ export const RULES: Readonly<Record<RuleName, RulePrinciple>> = {
   },
 };
 
-/** What every rule reads, settable once per suite with `setRuleDefaults`. */
+/** What every rule reads, settable once per suite with `configure`. */
 export interface RuleDefaults {
   /**
    * Content hidden on purpose, which no rule checks: screen reader
@@ -283,7 +283,7 @@ function resolve(base: ResolvedDefaults, over: RuleDefaults): ResolvedDefaults {
  * built-in defaults: call it once in a suite's setup. A call replaces
  * the last one, and options passed to a matcher win over both.
  */
-export function setRuleDefaults(defaults: RuleDefaults): void {
+export function configure(defaults: RuleDefaults): void {
   suite.defaults = resolve(BUILT_IN, defaults);
 }
 

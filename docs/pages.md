@@ -6,15 +6,15 @@ every run.
 
 ## Settle
 
-`settlePage(page)` ends fixed sleeps before a shot: it waits fonts,
+`settle(page)` ends fixed sleeps before a shot: it waits fonts,
 finite animations, and two animation frames in one evaluate,
 then the shot repeats across runs.
 
 ```ts
-import { settlePage } from "plautus";
+import { settle } from "plautus";
 
 await page.goto("/card.html");
-await settlePage(page);
+await settle(page);
 const png = await page.screenshot();
 ```
 
@@ -24,7 +24,7 @@ is skipped, and each wait caps at 1,000 ms,
 so a slow font cannot hang the suite.
 
 ```ts
-await settlePage(page, { timeoutMs: 2_000 });
+await settle(page, { timeoutMs: 2_000 });
 ```
 
 A hover or close delay is a `setTimeout`, not an animation,
@@ -32,27 +32,26 @@ so a settled page can still have a tooltip about to open.
 `trackTimers(page)` tracks the page's pending timeouts,
 in this document and every one after it;
 call it before the action whose delays count.
-`settlePage(page, { timers: true })` then also waits
-until none is pending and the animations they start have ended,
-up to the same cap.
+`settle(page, { timers: true })` then also waits until none is pending
+and the animations they start have ended, up to the same cap.
 Timeouts of 0 ms and those over `maxDelayMs` (default 1,000, the cap)
 aren't tracked: a longer one is a cache or a poll,
 not a delay to wait out.
 Without `trackTimers`, `timers: true` throws.
 
 ```ts
-import { settlePage, trackTimers } from "plautus";
+import { settle, trackTimers } from "plautus";
 
 await trackTimers(page);
 await page.hover(".tooltip-trigger");
-await settlePage(page, { timers: true });
+await settle(page, { timers: true });
 ```
 
-Under `freezePage`, in either order with `trackTimers`,
+Under `freeze`, in either order with `trackTimers`,
 the clock's timers aren't tracked: they fire only when the test runs the
-clock, so `settlePage` doesn't wait on them.
+clock, so `settle` doesn't wait on them.
 
-`settleScroll(locator)` waits until a scroller holds still:
+Given a locator, `settle(scroller)` waits until it holds still:
 its scroll offsets, its scroll size,
 and the box of everything in it read the same for two frames in a row.
 A scroll event lands a frame after the scroll,
@@ -61,7 +60,7 @@ after that.
 
 ```ts
 await list.evaluate((element) => element.scrollTo({ top: 2_000 }));
-await settleScroll(list);
+await settle(list);
 ```
 
 `screenshot` after a settle replaces the old pattern:
@@ -71,21 +70,19 @@ await page.waitForTimeout(1_800); // fixed sleep
 const png = await page.screenshot();
 ```
 
-`shootPage(page, url)` navigates, settles, and shoots in one call,
-and `shootRows(page, urls)` shoots each row in order.
 Fifty six rows each sleeping 1,800 ms take 100.8 seconds;
 the same rows settling take about a quarter of that.
 
 ## Deterministic freeze
 
-`freezePage(page, options)` pins a parity run so the same page reads,
-draws, and shoots the same bytes on every run.
+`freeze(page, options)` pins a parity run so the same page reads, draws,
+and shoots the same bytes on every run.
 Call it before the first `goto`.
 
 ```ts
-import { freezePage, readLens } from "plautus";
+import { freeze, readLens } from "plautus";
 
-await freezePage(page, { theme: "dark" });
+await freeze(page, { theme: "dark" });
 await page.goto("/lens.html"); // a page with <canvas id="lens">
 const read = await readLens(page);
 read.hash; // same hex on every run
@@ -95,14 +92,14 @@ It pins:
 
 - **The clock.**
   statius's `page.clock` is installed at `time`
-  (default `FREEZE_TIME`, 2025-01-01T00:00:00Z), so `Date.now()`,
-  `new Date()`, and `performance.now()` read the same on every run.
+  (default 2025-01-01T00:00:00Z), so `Date.now()`, `new Date()`,
+  and `performance.now()` read the same on every run.
   `performance.now()` counts from the install, at 0.
   Timers, frames, and idle callbacks fire only when the test runs the
   clock: `await page.clock.runFor(1000)`.
 - **Randomness.**
-  `Math.random` is mulberry32 seeded with `seed`
-  (default `FREEZE_SEED`), the same sequence in every document.
+  `Math.random` is mulberry32 seeded with `seed` (default 1),
+  the same sequence in every document.
 - **The caret.**
   Every element gets `caret-color: transparent`,
   so a focused input looks the same whenever the shot lands.
@@ -134,11 +131,11 @@ The clock leaves a few things real: calling `Date()` without `new`,
 `performance.timeOrigin`, and `Event#timeStamp`.
 Workers keep their own clocks.
 
-`finishAnimations(page)` jumps every finite CSS and Web animation to its
-end and pauses every infinite one at time 0.
-`readLens` runs it and `settlePage` before reading;
-call it yourself before a `page.screenshot()`.
-`settlePage` waits on the real timers under a frozen clock,
+`settle(page, { finish: true })` first jumps every finite CSS
+and Web animation to its end and pauses every infinite one at time 0;
+`readLens` settles so before reading,
+and a frozen `page.screenshot()` wants it too.
+`settle` waits on the real timers under a frozen clock,
 so it never waits on the clock's held ones.
 
 `readLens(page, { selector })` reads the canvas the page drew
@@ -149,10 +146,6 @@ Run with `STATIUS_FREEZE=1` so statius launches Chromium on its
 `FREEZE_CHROME_ARGS`: WebGL on SwiftShader, autoplay, sRGB,
 font rendering, and the compositor.
 The flags live in statius alone, so there's no second copy to drift.
-
-Each step is its own export too: `freezeMedia`, `freezeViewport`,
-`freezeInitScript` (seed and caret), `freezeClock`, `freezeNetwork`,
-and `freezeFonts`.
 
 ## Tall pages
 
@@ -175,13 +168,13 @@ the same numbers `sips -g pixelWidth` and `sips -g pixelHeight` report.
 ## Host page
 
 ```ts
-import { parityMode } from "plautus";
+import { fixtureMode } from "plautus";
 import { createTest } from "statius";
 
-export const test = createTest(parityMode());
+export const test = createTest(fixtureMode());
 ```
 
-`parityMode()` keeps one page for the file and remounts the named
+`fixtureMode()` keeps one page for the file and remounts the named
 fixture in place on `goto`, as host-page mode does.
 
 ## Related

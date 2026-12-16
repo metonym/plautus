@@ -2886,7 +2886,7 @@ export async function measureRules(
       case "boxes": {
         // The nodes a layout snapshot holds, else every element.
         const parity = roots.flatMap((root) =>
-          all(root).filter((node) => node.hasAttribute("data-parity")),
+          all(root).filter((node) => node.hasAttribute("data-plautus")),
         );
         const els = (
           parity.length > 0 ? parity : roots.flatMap((root) => all(root))

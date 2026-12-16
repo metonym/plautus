@@ -26,11 +26,9 @@ export interface ShootPage extends SettlePage {
   }): Promise<void>;
 }
 
-/**
- * Navigates to `url`, settles the page, and returns its
- * screenshot bytes. The settle, not a fixed sleep, is
- * what makes the bytes repeatable across runs.
- */
+// Navigates to `url`, settles, and screenshots, since a
+// settle, not a fixed sleep, makes the bytes repeat
+// across runs.
 export async function shootPage(
   page: ShootPage,
   url: string,
@@ -44,11 +42,9 @@ export async function shootPage(
   return page.screenshot(options.fullPage ? { fullPage: true } : {});
 }
 
-/**
- * Shoots each URL in order, settling before each shot.
- * Rows run one at a time on one page, in suite order,
- * so the suite wall time is the sum of settle waits.
- */
+// Shoots each URL in order, settling before each shot.
+// Rows run one at a time on one page, in suite order,
+// so the suite wall time is the sum of settle waits.
 export async function shootRows(
   page: ShootPage,
   urls: readonly string[],

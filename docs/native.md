@@ -60,7 +60,7 @@ and the native suites skip.
 `compareNativeWeb(page, row, options)` holds a view's web twin to its
 native render.
 It shoots the twin
-(`[data-parity="<view>"]` by default, or the `twin` selector or locator
+(`[data-plautus="<view>"]` by default, or the `twin` selector or locator
 you pass), renders the row (or takes a `native` render made earlier),
 and compares the two with `compareImages` over the row's background.
 Size the twin to the view's points in CSS pixels,

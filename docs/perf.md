@@ -104,8 +104,9 @@ or gate on Chromium.
 
 ## Memory and warm parity
 
-`measureWarmRows(page, urls)` shoots each URL on one warm page through
-`shootPage` and times the run's measured RSS before and after,
+`measureWarmRows(page, urls)` navigates,
+settles and shoots each URL on one warm page
+and times the run's measured RSS before and after,
 the test process's and the page's browser's:
 
 ```ts

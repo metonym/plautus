@@ -538,7 +538,7 @@ export function startResponseOrder(
   };
 }
 
-export const RENDERED_SEQ_ATTRIBUTE = "data-parity-seq";
+export const RENDERED_SEQ_ATTRIBUTE = "data-plautus-seq";
 
 /** The slice of a page that reading a rendered sequence needs. */
 export interface RenderedSeqPage {
@@ -552,7 +552,7 @@ export interface RenderedSeqPage {
 export interface RenderedSeqOptions {
   /**
    * Reads the sequence the page rendered, after two frames.
-   * Default `readRenderedSeq`: the first `[data-parity-seq]`.
+   * Default `readRenderedSeq`: the first `[data-plautus-seq]`.
    */
   readonly read?: (
     page: RenderedSeqPage,
@@ -573,7 +573,7 @@ function parseSeq(value: unknown): number | undefined {
 
 /**
  * Reads the sequence the page rendered from the first element
- * with a `data-parity-seq` attribute, after two animation
+ * with a `data-plautus-seq` attribute, after two animation
  * frames so a render queued by the last response lands first.
  * Undefined when no element names an integer.
  */

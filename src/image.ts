@@ -40,7 +40,7 @@ export const BASELINE_MAX_DIFFS_PERCENT = 0;
 export const PARITY_DIFF_GAP = 24;
 
 /** A rectangle to exclude from a comparison, in pixels. */
-export interface ParityMaskRect {
+export interface MaskRect {
   readonly x: number;
   readonly y: number;
   readonly width: number;
@@ -52,7 +52,7 @@ export interface ImageMatchOptions {
   /** Per-channel threshold; above it a pixel differs. Default 40. */
   readonly tolerance?: number;
   /** Rectangles excluded from the share and the mean. */
-  readonly mask?: readonly ParityMaskRect[];
+  readonly mask?: readonly MaskRect[];
   /** Border pixels excluded on every side. Default 0. */
   readonly trim?: number;
   /**
@@ -487,7 +487,7 @@ function excluded(
   width: number,
   height: number,
   trim: number,
-  mask: readonly ParityMaskRect[],
+  mask: readonly MaskRect[],
 ): boolean {
   const x0 = trim ? Math.min(trim, Math.max(0, Math.floor(width / 2))) : 0;
   const y0 = trim ? Math.min(trim, Math.max(0, Math.floor(height / 2))) : 0;
@@ -508,7 +508,7 @@ function diffSheet(
   height: number,
   tolerance: number,
   trim: number,
-  mask: readonly ParityMaskRect[],
+  mask: readonly MaskRect[],
 ): Uint8Array {
   const gap = PARITY_DIFF_GAP;
   const sheetWidth = width * 3 + gap * 2;
