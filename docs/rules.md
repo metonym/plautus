@@ -403,8 +403,11 @@ and so are those of each part that can draw its ring:
 its `::before` and `::after`, each wrapper up to the first that holds
 another Tab stop (a `:focus-within` frame), and its children (up to 20).
 A wrapper past that, up to the fourth, is a frame:
-its ring counts only when focusing each other stop it holds (up to 3)
-leaves it as at rest, as a tag field's frame is lit by its input alone.
+its ring counts unless another stop it holds (up to 3) lights it too
+and shows no ring of its own.
+A tag field's frame, lit by its input alone, counts,
+and so does a search field's, lit also by a clear button with its own
+ring; a frame around two buttons without rings marks neither.
 The strongest change counts: the change must reach 3:1 WCAG contrast
 between the new color and what those pixels showed before
 (`faint focus`), or there is none (`no focus change`).

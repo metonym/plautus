@@ -141,8 +141,15 @@ export interface RuleResult {
   readonly active?: RuleActive | null;
   /** How many elements past `max` went unchecked. */
   readonly past?: number;
-  /** `frame`: the frame's look with each other stop it holds focused. */
-  readonly looks?: readonly RuleLook[];
+  /**
+   * `frame`: with each other stop the frame holds focused, the frame's
+   * look, and that stop's own at rest and focused.
+   */
+  readonly looks?: readonly {
+    readonly frame: RuleLook;
+    readonly rest: RuleLook;
+    readonly on: RuleLook;
+  }[];
 }
 
 export interface Box {
@@ -2791,8 +2798,8 @@ export async function measureRules(
   };
 
   // Focuses up to 3 other stops a frame holds, each as a keyboard
-  // would, and reads the frame, so `focus` can tell a ring of one
-  // stop's from a frame around several.
+  // would, and reads the frame and the stop, so `focus` can tell a
+  // ring of one stop's from a frame around several.
   const frameLooks = async (): Promise<RuleResult> => {
     const result: RuleResult = {
       checked: 0,
@@ -2816,15 +2823,16 @@ export async function measureRules(
           usable(other),
       )
       .slice(0, 3);
-    const looks: RuleLook[] = [];
+    const looks: { frame: RuleLook; rest: RuleLook; on: RuleLook }[] = [];
     for (const other of others) {
+      const rest = lookOf(other);
       other.focus({ focusVisible: true });
       // A framework sets a focused class on its next update.
       await new Promise((done) =>
         requestAnimationFrame(() => requestAnimationFrame(done)),
       );
       finishTransitions();
-      looks.push(lookOf(frame));
+      looks.push({ frame: lookOf(frame), rest, on: lookOf(other) });
       other.blur();
     }
     finishTransitions();

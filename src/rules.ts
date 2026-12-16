@@ -1281,8 +1281,8 @@ async function showFocus(steps: Steps): Promise<RuleResult> {
       rows.push(row);
     },
     async () => {
-      // A frame draws this stop's ring when no other stop it holds
-      // changes it; one that changes for another stop too marks the
+      // A frame draws this stop's ring unless another stop it holds
+      // lights it too with no ring of its own: then it marks the
       // group, not the stop.
       for (const probe of probes) {
         let best = probe.change;
@@ -1294,8 +1294,15 @@ async function showFocus(steps: Steps): Promise<RuleResult> {
             frame.frame,
             probe.mark,
           );
-          if (looks.some((look) => focusChange(frame.rest, look) !== null))
-            continue;
+          // Another stop that lights the frame too leaves it this
+          // stop's ring only when it shows a ring of its own, as a
+          // field's clear button does.
+          const shared = looks.some(
+            (look) =>
+              focusChange(frame.rest, look.frame) !== null &&
+              (focusChange(look.rest, look.on)?.ratio ?? 0) < FOCUS_RATIO,
+          );
+          if (shared) continue;
           best = frame;
         }
         rows[probe.row]?.unshift(...shownProblem(probe.path, best));
