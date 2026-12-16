@@ -74,7 +74,9 @@ export interface FreezeRoute {
 
 /** A lens readback: the bytes the page drew and their hash. */
 export interface LensReadback {
+  /** The canvas's `width` attribute, in canvas pixels. */
   readonly width: number;
+  /** The canvas's `height` attribute, in canvas pixels. */
   readonly height: number;
   /** The canvas PNG as a data URL. */
   readonly dataUrl: string;
@@ -90,8 +92,11 @@ export interface LensReadback {
 
 /** A pinned route stub `freeze` fulfills. */
 export interface FreezeStub {
+  /** The response body. */
   readonly body: string | Uint8Array;
+  /** The response's content type. Default `"application/octet-stream"`. */
   readonly contentType?: string;
+  /** The response's HTTP status. Default 200. */
   readonly status?: number;
 }
 
@@ -107,9 +112,9 @@ export interface FreezeFont {
 export interface FreezeOptions {
   /** Color scheme to emulate. Default `"light"`. */
   readonly theme?: "light" | "dark";
-  /** The instant the clock is installed at. Default `FREEZE_TIME`. */
+  /** The instant the clock is installed at. Default 2025-01-01T00:00:00Z. */
   readonly time?: number | string | Date;
-  /** Seed for the page's `Math.random`. Default `FREEZE_SEED`. */
+  /** Seed for the page's `Math.random`. Default 1. */
   readonly seed?: number;
   /** Font requests answered from local files, matched first. */
   readonly fonts?: readonly FreezeFont[];

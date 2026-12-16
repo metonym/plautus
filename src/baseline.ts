@@ -25,11 +25,6 @@ import { basename, dirname, join, relative } from "node:path";
 import { processEnv } from "./env.ts";
 import { type Failure, messagePaint } from "./message.ts";
 
-/** A stored expectation named instead of passed inline. */
-export interface NamedBaseline {
-  readonly name: string;
-}
-
 /** Where a named baseline lives and when it is written. */
 export interface BaselineOptions {
   /**
@@ -79,7 +74,7 @@ const BASELINE_KINDS: {
   sweep: { baseline: ".sweep.json", artifact: ".received.sweep.json" },
 };
 
-export type BaselineKind = keyof typeof BASELINE_KINDS;
+type BaselineKind = keyof typeof BASELINE_KINDS;
 
 /** A baseline's path and the path its failure artifact takes. */
 interface BaselinePaths {
@@ -110,16 +105,6 @@ const NAME = /^[\w-][\w.-]*$/;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
-}
-
-// A layout snapshot has `nodes`, so a `{ name }` beside them would
-// still be a snapshot, not a name.
-export function isNamedBaseline(value: unknown): value is NamedBaseline {
-  return (
-    isRecord(value) &&
-    typeof value["name"] === "string" &&
-    !Array.isArray(value["nodes"])
-  );
 }
 
 function truthy(value: string | undefined): boolean {

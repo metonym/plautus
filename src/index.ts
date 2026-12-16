@@ -17,11 +17,7 @@ export {
   matchesAriaTemplate,
   readAriaSnapshot,
 } from "./a11y.ts";
-export type {
-  BaselineKind,
-  BaselineOptions,
-  NamedBaseline,
-} from "./baseline.ts";
+export type { BaselineOptions } from "./baseline.ts";
 export type { PlautusConfig, PresetConfig, RuleConfig } from "./config.ts";
 export type { PlautusErrorCode, PlautusErrorKind } from "./errors.ts";
 export { PlautusError } from "./errors.ts";
@@ -126,10 +122,10 @@ export { sweep } from "./sweep.ts";
 import { baselineMatchers as baselines } from "./match-baseline.ts";
 import { ruleMatchers as rules } from "./rules.ts";
 /**
- * Every web matcher, for `expect.extend(matchers)`: the design rules,
- * baselines and design rules. Perf and request order matchers come
- * from `plautus/perf` and `plautus/order`.
- * `plautus/native` has the native twin's.
+ * Every web matcher, for `expect.extend(matchers)`: `toHold` for the
+ * design rules and `toMatchBaseline` for baselines. Perf and request order
+ * matchers come from `plautus/perf` and `plautus/order`. `plautus/native`
+ * has the native twin's.
  */
 export const matchers: typeof baselines & typeof rules = {
   ...baselines,

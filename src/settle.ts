@@ -28,7 +28,7 @@ export interface SettleOptions {
   readonly finish?: boolean;
 }
 
-/** The slice of a page `settlePage` needs: one evaluate. */
+/** The slice of a page `settle` and `readLens` need: one evaluate. */
 export interface SettlePage {
   evaluate<R, A = undefined>(
     fn: ((arg: A) => R) | string,
@@ -51,7 +51,7 @@ export interface TrackTimersOptions {
   readonly maxDelayMs?: number;
 }
 
-/** The slice of a locator `settleScroll` needs: one evaluate. */
+/** The slice of a locator `settle` needs: one evaluate. */
 export interface SettleLocator {
   evaluate<R, A>(
     fn: (element: Element, arg: A) => R,
@@ -135,7 +135,7 @@ function trackTimersInPage(maxDelayMs: number): void {
 
 /**
  * Tracks the page's pending timeouts, in this document and every one
- * after it, so `settlePage(page, { timers: true })` can wait them out.
+ * after it, so `settle(page, { timers: true })` can wait them out.
  * Call it before the action whose delays count: a timeout set before
  * it isn't seen. Timeouts of 0 ms and those over `maxDelayMs` (default
  * 1,000) aren't tracked. Under statius's clock its timers aren't

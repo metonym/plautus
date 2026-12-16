@@ -120,7 +120,7 @@ export interface A11yPage {
   ariaSnapshot?(options?: { readonly timeout?: number }): Promise<string>;
 }
 
-/** Options for `contrastOf`, and for `toHaveContrast` on a locator. */
+/** Options for `contrastOf`. */
 export interface ContrastOfOptions {
   /**
    * The color property to read, such as `fill`, `stroke`,
@@ -352,7 +352,7 @@ interface AxeReport {
   readonly missing: boolean;
 }
 
-/** Options for a sweep. */
+/** What an axe run checks, in `AxeBuilder`'s terms. */
 export interface AxeSweepOptions {
   /** Run only rules with these tags, such as `wcag2aa`. */
   readonly tags?: readonly string[];
@@ -434,9 +434,13 @@ export async function runAxeSweep(
 
 /** One aria YAML node. */
 export interface AriaNode {
+  /** The line's role, such as `button`; empty when it has none. */
   readonly role: string;
+  /** The line's accessible name, quotes removed; empty when it has none. */
   readonly name: string;
+  /** Each `[key=value]` on the line, `true` for a bare `[key]`. */
   readonly attrs: Readonly<Record<string, string | true>>;
+  /** The lines nested under it, a `text:` line as its string. */
   readonly children: readonly (AriaNode | string)[];
 }
 

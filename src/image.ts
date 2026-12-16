@@ -14,8 +14,6 @@ import {
   baselineFailure,
   type BaselineOptions,
   type BaselineState,
-  isNamedBaseline,
-  type NamedBaseline,
   settleBaseline,
   shownPath,
 } from "./baseline.ts";
@@ -78,14 +76,23 @@ export interface ImageMatchOptions {
 
 /** What a pixel comparison found. */
 export interface ImageDiffReport {
+  /** The actual image's width in pixels. */
   readonly actualWidth: number;
+  /** The actual image's height in pixels. */
   readonly actualHeight: number;
+  /** The expected image's width in pixels. */
   readonly expectedWidth: number;
+  /** The expected image's height in pixels. */
   readonly expectedHeight: number;
+  /** Width of the compared top-left overlap, the smaller of the two. */
   readonly width: number;
+  /** Height of the compared top-left overlap, the smaller of the two. */
   readonly height: number;
+  /** Pixels in the overlap left after `trim` and `mask`. */
   readonly pixelsCompared: number;
+  /** Compared pixels whose largest channel difference passed the tolerance. */
   readonly pixelsDiffering: number;
+  /** Pixels in the overlap left out by `trim` or `mask`. */
   readonly pixelsMasked: number;
   /** Whether the two images differ in width or height. */
   readonly sizeMismatch: boolean;
@@ -95,7 +102,15 @@ export interface ImageDiffReport {
   readonly mean: number;
   /** The mean as a fraction, mean divided by 255. */
   readonly meanNormalized: number;
+  /**
+   * Whether `share` is at most `maxDiffsPercent` and the sizes match,
+   * or `sizes` is `"overlap"`.
+   */
   readonly pass: boolean;
+  /**
+   * Where the diff sheet was written; unset when no path was given, or
+   * the PNG bytes were equal and passed.
+   */
   readonly diffPath?: string;
 }
 
@@ -107,8 +122,11 @@ export interface PngSize {
 
 /** Decoded PNG pixels, row-major RGBA, 8 bits per channel. */
 export interface DecodedImage {
+  /** Width in pixels. */
   readonly width: number;
+  /** Height in pixels. */
   readonly height: number;
+  /** Four bytes per pixel, red, green, blue, alpha, rows top down. */
   readonly rgba: Uint8Array;
 }
 
@@ -878,15 +896,10 @@ export function matchImage(
   hint: string,
   received: unknown,
   actualBytes: Uint8Array | undefined,
-  expected: Uint8Array | string | NamedBaseline,
+  expected: Uint8Array | string,
   options: ImageMatchOptions & BaselineOptions,
 ): MatcherReturnType {
-  const name =
-    typeof expected === "string"
-      ? expected
-      : isNamedBaseline(expected)
-        ? expected.name
-        : undefined;
+  const name = typeof expected === "string" ? expected : undefined;
   if (actualBytes !== undefined && name !== undefined) {
     return matchNamedImage(hint, received, actualBytes, name, options);
   }
@@ -962,6 +975,7 @@ export interface PixelCountOptions {
 export interface PixelShare {
   /** `rgb(r, g, b)`, or `rgba(r, g, b, a)` when not opaque. */
   readonly color: string;
+  /** Counted pixels of exactly this color. */
   readonly count: number;
   /** `count` over the pixels counted, 0 to 1. */
   readonly share: number;

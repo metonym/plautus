@@ -13,7 +13,6 @@ export type {
   InteractionReport,
   InteractionSample,
   InteractionStep,
-  LatencyBudget,
   LatencySampleOptions,
   LongFrameEntry,
   LongFrameSummary,
@@ -23,7 +22,6 @@ export type {
   PerfStats,
   PerfUnavailable,
   SampleOptions,
-  ScrollBudget,
   ScrollSampleOptions,
 } from "./perf-sample.ts";
 export {
@@ -34,3 +32,4 @@ export {
   summarizeFrames,
 } from "./perf-sample.ts";
 export { perfMatchers } from "./perf-sample.ts";
+export type { WarmOptions, WarmPage } from "./shoot.ts";

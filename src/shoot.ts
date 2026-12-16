@@ -7,8 +7,8 @@ import type { SettlePage } from "./settle.ts";
 import { settlePage } from "./settle.ts";
 
 /** Options for `shootPage` and `shootRows`. */
-export interface ShootOptions {
-  /** Per wait cap inside `settlePage`. Default 1,000. */
+export interface WarmOptions {
+  /** Each settle wait's cap, in ms. Default 1,000. */
   readonly timeoutMs?: number;
   /** Viewport to set before navigating, when given. */
   readonly viewport?: { readonly width: number; readonly height: number };
@@ -16,8 +16,8 @@ export interface ShootOptions {
   readonly fullPage?: boolean;
 }
 
-/** The slice of a page `shootPage` needs. */
-export interface ShootPage extends SettlePage {
+/** The slice of a page `measureWarmRows` drives. */
+export interface WarmPage extends SettlePage {
   goto(url: string, options?: { readonly timeout?: number }): Promise<unknown>;
   screenshot(options?: { readonly fullPage?: boolean }): Promise<Buffer>;
   setViewportSize(size: {
@@ -30,9 +30,9 @@ export interface ShootPage extends SettlePage {
 // settle, not a fixed sleep, makes the bytes repeat
 // across runs.
 export async function shootPage(
-  page: ShootPage,
+  page: WarmPage,
   url: string,
-  options: ShootOptions = {},
+  options: WarmOptions = {},
 ): Promise<Buffer> {
   if (options.viewport) {
     await page.setViewportSize(options.viewport);
@@ -46,9 +46,9 @@ export async function shootPage(
 // Rows run one at a time on one page, in suite order,
 // so the suite wall time is the sum of settle waits.
 export async function shootRows(
-  page: ShootPage,
+  page: WarmPage,
   urls: readonly string[],
-  options: ShootOptions = {},
+  options: WarmOptions = {},
 ): Promise<Buffer[]> {
   const out: Buffer[] = [];
   for (const url of urls) {

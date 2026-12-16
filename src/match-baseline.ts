@@ -31,8 +31,11 @@ import { failureMessage } from "./message.ts";
  */
 export interface BaselineMatchOptions
   extends BaselineOptions, ImageMatchOptions, LayoutCompareOptions {
+  /** Hold the pixels, `<name>.<variant>.png`. */
   readonly pixels?: boolean;
+  /** Hold the `data-plautus` nodes' layout, `<name>.<variant>.layout.json`. */
   readonly layout?: boolean;
+  /** Hold the aria tree, `<name>.aria.yml`. */
   readonly aria?: boolean;
 }
 
@@ -209,5 +212,19 @@ async function matchBaseline(
 // index.ts spreads these into `matchers`, so a test extends with
 // one object.
 export const baselineMatchers: {
+  /**
+   * Holds a page to the baselines stored under `name`: its pixels, its
+   * aria tree, and the layout of its `data-plautus` nodes when it has
+   * some or a layout baseline exists. A page that breaks two fails
+   * once, naming both. A locator or PNG bytes hold pixels alone, a
+   * layout snapshot its layout, an aria snapshot string its tree; PNG
+   * bytes as `name` compare inline, with no file. The first run writes
+   * each baseline and passes; with `CI` set, a missing one fails.
+   *
+   * ```ts
+   * await expect(page).toMatchBaseline("home");
+   * await expect(page).toMatchBaseline("home", { pixels: false });
+   * ```
+   */
   readonly toMatchBaseline: typeof holdBaseline;
 } = { toMatchBaseline: holdBaseline };

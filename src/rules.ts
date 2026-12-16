@@ -454,7 +454,9 @@ type AnyOptions = AnyRuleOptions;
 
 /** One problem a rule found; `kind` and `path` stay put across runs. */
 export interface RuleFinding {
+  /** The rule that found it. */
   readonly rule: RuleName;
+  /** What went wrong, in the rule's words: `out of order`, `faint focus`. */
   readonly kind: string;
   /** A short CSS path to the element, or `page`. */
   readonly path: string;
@@ -1687,8 +1689,9 @@ export async function audit(
 }
 
 /**
- * The principle as one line, so every matcher ends its message with
- * the same footer a reader learns to look for.
+ * A rule's principle as the line every failure ends with,
+ * `Alignment (Gestalt continuity)`, for a report built from
+ * `audit`'s findings.
  */
 export function principleLine(rule: RuleName): string {
   const entry = RULES[rule];
@@ -1991,11 +1994,22 @@ function toHold(
 }
 
 /**
- * The design rule matcher for `expect.extend`: `toHold(rule, options)`
- * or `toHold(rules)` holds a page, a locator, or locators to rules, and
- * a failure names each broken rule's principle, each offending element
- * by a short CSS path, and what was measured. A scope with nothing to
- * measure fails. `RULES` lists every rule; `docs/rules.md` what each
- * measures and reads.
+ * `toHold`, for `expect.extend(ruleMatchers)` where the rules are all
+ * a suite needs; the root's `matchers` includes it. A scope with
+ * nothing to measure fails.
  */
-export const ruleMatchers: { readonly toHold: typeof toHold } = { toHold };
+export const ruleMatchers: {
+  /**
+   * Holds a page, a locator, or locators to one rule or several, and
+   * fails naming each broken rule's principle, each offending element
+   * by a short CSS path, and what was measured. Options passed with a
+   * rule win over `configure`'s.
+   *
+   * ```ts
+   * await expect(page).toHold(["fits", "clickable", "target"]);
+   * const links = page.locator("nav a");
+   * await expect(links).toHold("aligned", { edge: "baseline" });
+   * ```
+   */
+  readonly toHold: typeof toHold;
+} = { toHold };

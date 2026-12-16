@@ -1,4 +1,4 @@
-// Warm parity budgets: shooting rows on one warm page, timed with
+// Warm budgets: shooting rows on one warm page, timed with
 // the run's measured RSS, so a report names rows per minute and the
 // memory a warm run holds. The test process's RSS comes from
 // `process.memoryUsage`, the browser's from its process tree, and
@@ -6,26 +6,42 @@
 // The measurers are statius's own, loaded when a warm run starts,
 // so importing this package doesn't load statius.
 
-import type { ShootOptions, ShootPage } from "./shoot.ts";
+import type { WarmOptions, WarmPage } from "./shoot.ts";
 import { shootPage } from "./shoot.ts";
 
 const MS_PER_MIN = 60_000;
 
 /** What a warm run measured. */
 export interface WarmReport {
+  /** The URLs shot, one row each. */
   readonly rows: number;
+  /** Wall time in ms to shoot every row, at least 1. */
   readonly wallMs: number;
+  /** Rows per minute of `wallMs`, to one decimal. */
   readonly rowsPerMin: number;
+  /** The test process's RSS in MiB before the first row. */
   readonly rssBeforeMb: number;
+  /** The test process's RSS in MiB after the last row. */
   readonly rssAfterMb: number;
+  /** `rssAfterMb` minus `rssBeforeMb`, in MiB to two decimals. */
   readonly rssDeltaMb: number;
+  /** The test process's heap in use, in MiB, before the first row. */
   readonly heapBeforeMb: number;
+  /** The test process's heap in use, in MiB, after the last row. */
   readonly heapAfterMb: number;
   /** The page's browser's process tree RSS; null when unmeasured. */
   readonly browserBeforeMb: number | null;
+  /**
+   * The browser's process tree RSS in MiB after the last row; null
+   * when unmeasured.
+   */
   readonly browserAfterMb: number | null;
   /** Why a browser number is null, or null when both were measured. */
   readonly browserReason: string | null;
+  /**
+   * Free disk in MiB at the filesystem root after the run; null when
+   * the filesystem reports none.
+   */
   readonly diskFreeMb: number | null;
 }
 
@@ -35,9 +51,9 @@ export interface WarmReport {
  * minute come from the wall time, the same number a report prints.
  */
 export async function measureWarmRows(
-  page: ShootPage,
+  page: WarmPage,
   urls: readonly string[],
-  options: ShootOptions = {},
+  options: WarmOptions = {},
 ): Promise<WarmReport> {
   const { freeDiskMb, measureBrowserMb, measureHeapMb, measureRssMb } =
     await import("statius");

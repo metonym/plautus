@@ -88,13 +88,17 @@ export interface LayoutRect {
 
 /** What one `[data-plautus]` node reports for the hash. */
 export interface LayoutNodeSnapshot {
+  /** The node's `data-plautus` attribute value. */
   readonly id: string;
+  /** The node's box in page coordinates, in CSS px. */
   readonly rect: LayoutRect;
+  /** Each hashed property's computed value, by property name. */
   readonly styles: Readonly<Record<string, string>>;
 }
 
 /** Every node's snapshot for one page. */
 export interface LayoutSnapshot {
+  /** One snapshot per `[data-plautus]` node. */
   readonly nodes: readonly LayoutNodeSnapshot[];
 }
 
@@ -118,13 +122,20 @@ export interface LayoutCompareOptions extends LayoutHashOptions {
 
 /** One property of one node that differs past tolerance. */
 export interface LayoutDifference {
+  /** The node's `data-plautus` id. */
   readonly id: string;
   /**
    * `rect.x`, `rect.y`, `rect.width`, `rect.height`, a
    * style name, or `node` when one side lacks the node.
    */
   readonly property: string;
+  /**
+   * The expected side's value: CSS px at the hash's rounding for a
+   * rect, the computed value for a style, `present` or `absent`
+   * for `node`.
+   */
   readonly expected: string;
+  /** The received side's value, written as `expected` is. */
   readonly received: string;
   /** Received minus expected, in CSS px, for a rect. */
   readonly delta?: number;
@@ -132,22 +143,31 @@ export interface LayoutDifference {
 
 /** A layout readback: the hash, the nodes, and the time. */
 export interface LayoutReadback {
+  /** SHA-256 hex of the nodes, as `hashLayoutSnapshot` computes it. */
   readonly hash: string;
+  /** Every `[data-plautus]` node, sorted by id. */
   readonly nodes: readonly LayoutNodeSnapshot[];
+  /** Wall time in ms from the start of the read to the hash. */
   readonly measuredMs: number;
 }
 
 /** What a layout hash comparison found. */
 export interface LayoutHashReport {
+  /** SHA-256 hex of the actual snapshot. */
   readonly actualHash: string;
+  /** SHA-256 hex of the expected snapshot. */
   readonly expectedHash: string;
+  /** Whether no property of any node differs past tolerance. */
   readonly pass: boolean;
+  /** Nodes in the actual snapshot. */
   readonly nodeCount: number;
+  /** Ids of the nodes with any difference, sorted. */
   readonly differingNodes: readonly string[];
   /** Every differing property, node by node. */
   readonly differences: readonly LayoutDifference[];
   /** The rect tolerance applied: 0 for a hash compare. */
   readonly tolerancePx: number;
+  /** Wall time in ms to hash and compare the two snapshots. */
   readonly measuredMs: number;
 }
 

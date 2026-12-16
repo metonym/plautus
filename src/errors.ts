@@ -33,7 +33,7 @@ const KIND_BY_CODE = {
 
 /**
  * An error plautus names: its `code` says which failure, its `kind`
- * what to do. main.ts reports any other error as `PL_INTERNAL`.
+ * what to do. The CLI reports any other error as `PL_INTERNAL`.
  */
 export class PlautusError extends Error {
   readonly code: PlautusErrorCode;
@@ -47,7 +47,11 @@ export class PlautusError extends Error {
   }
 }
 
-/** Every error leaves as a PlautusError, so `--json` always has a code. */
+/**
+ * Returns `error` when it is a PlautusError, else wraps it as
+ * `PL_INTERNAL` with the original as its `cause`, so a caller handles
+ * one type.
+ */
 export function toPlautusError(error: unknown): PlautusError {
   if (error instanceof PlautusError) return error;
   const message = error instanceof Error ? error.message : String(error);

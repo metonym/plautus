@@ -24,7 +24,9 @@ export const REQUEST_ORDER_CAPACITY = 512;
 
 /** One request as the page sent it. */
 export interface RequestOrderEntry {
+  /** The request's full URL. */
   readonly url: string;
+  /** The HTTP method; `push` defaults it to `GET`. */
   readonly method: string;
   /** Milliseconds from `performance.now()` when pushed. */
   readonly at: number;
@@ -42,8 +44,14 @@ export interface RequestOrderOptions {
 
 /** What a request order comparison found. */
 export interface RequestOrderReport {
+  /**
+   * The matching requests' paths in send order, or against expected
+   * seqs, each path's seq as a string, `-1` where it names none.
+   */
   readonly actual: readonly string[];
+  /** The expected paths or seqs, as strings. */
   readonly expected: readonly string[];
+  /** Whether `actual` equals `expected` in count and order. */
   readonly pass: boolean;
   /** Expected requests checked. */
   readonly count: number;
@@ -53,11 +61,17 @@ export interface RequestOrderReport {
 
 /** A log of requests in send order, capped at its capacity. */
 export interface RequestOrderLog {
+  /** Adds a request, `GET` by default; once full, drops the oldest. */
   push(url: string, method?: string): void;
+  /** The requests held, in send order. */
   entries(): readonly RequestOrderEntry[];
+  /** The URLs of the requests held, in send order. */
   urls(): readonly string[];
+  /** Empties the log and restarts `order` and `dropped` at 0. */
   clear(): void;
+  /** Requests held now, at most `capacity`. */
   readonly size: number;
+  /** The most requests the log holds. */
   readonly capacity: number;
   /** Requests overwritten since the last clear, once the ring wrapped. */
   readonly dropped: number;
@@ -369,9 +383,11 @@ export function startRequestOrder(
 
 /** One response as it reached the page. */
 export interface ResponseOrderEntry {
+  /** The response's full URL. */
   readonly url: string;
   /** The sequence the URL names, or undefined when it names none. */
   readonly seq: number | undefined;
+  /** The HTTP status; `push` defaults it to 200. */
   readonly status: number;
   /** Milliseconds from `performance.now()` when pushed. */
   readonly at: number;
@@ -390,12 +406,17 @@ export interface ResponseOrderOptions extends RequestOrderOptions {
 
 /** A log of responses in arrival order, capped at its capacity. */
 export interface ResponseOrderLog {
+  /** Adds a response, status 200 by default; once full, drops the oldest. */
   push(url: string, status?: number): void;
+  /** The responses held, in arrival order. */
   entries(): readonly ResponseOrderEntry[];
   /** The sequences in arrival order, skipping URLs that name none. */
   seqs(): readonly number[];
+  /** Empties the log and restarts `order` and `dropped` at 0. */
   clear(): void;
+  /** Responses held now, at most `capacity`. */
   readonly size: number;
+  /** The most responses the log holds. */
   readonly capacity: number;
   /** Responses overwritten since the last clear, once the ring wrapped. */
   readonly dropped: number;
@@ -466,6 +487,7 @@ export interface ResponseOrderPage {
 
 /** A response order log attached to a page. */
 export interface ResponseOrder {
+  /** The matching responses, in the order they reached the page. */
   readonly log: ResponseOrderLog;
   /** Matching requests sent whose body hasn't finished or failed. */
   readonly pending: number;
@@ -474,6 +496,7 @@ export interface ResponseOrder {
    * false when `timeoutMs` passes first.
    */
   idle(timeoutMs: number): Promise<boolean>;
+  /** Removes the page listeners, when the page has `off`. */
   stop(): void;
 }
 
@@ -608,9 +631,11 @@ async function nextFrames(page: RenderedSeqPage): Promise<void> {
 export interface RenderedResponseReport {
   /** The sequences in arrival order. */
   readonly arrivals: readonly number[];
+  /** The sequence the page shows, or undefined when it shows none. */
   readonly rendered: number | undefined;
   /** The highest sequence whose response arrived. */
   readonly latest: number | undefined;
+  /** Whether a response arrived and `rendered` is `latest`. */
   readonly pass: boolean;
   /** Sequences that arrived after a higher one, in arrival order. */
   readonly stale: readonly number[];
@@ -1123,6 +1148,26 @@ function toRequestInOrder(
  * responses in arrival order, each failing with the sequences it read.
  */
 export const orderMatchers: {
+  /**
+   * Holds the order requests went out in: a log, its entries or URLs
+   * against the seq numbers or URLs expected, failing with
+   * both sequences.
+   *
+   * ```ts
+   * expect(log).toRequestInOrder([1, 2, 3]);
+   * ```
+   */
   readonly toRequestInOrder: typeof toRequestInOrder;
+  /**
+   * Holds what a page rendered to the newest response that reached it:
+   * waits for matching bodies still in flight and two frames, then
+   * reads `[data-plautus-seq]` (or `read`), so a late, older response
+   * that overwrote a newer one fails.
+   *
+   * ```ts
+   * const responses = startResponseOrder(page, { filter: "/intent" });
+   * await expect(page).toRenderLatestResponse(responses);
+   * ```
+   */
   readonly toRenderLatestResponse: typeof toRenderLatestResponse;
 } = { toRequestInOrder, toRenderLatestResponse };

@@ -48,6 +48,10 @@ export interface SweepPage extends RulesPage {
 
 /** The page as the sweep found it, which an axis's reset returns to. */
 export interface SweepStart {
+  /**
+   * The viewport size in CSS px before the first variant, or `null`
+   * when the page has no fixed viewport.
+   */
   readonly viewport: { readonly width: number; readonly height: number } | null;
 }
 
@@ -141,9 +145,16 @@ export type SweepRule = {
  * `/edit-in-place__text-input/` matches the input wherever it sits.
  */
 export interface SweepIgnore {
+  /**
+   * Leaves out what this variant found, by name (`320`, `dark rtl`)
+   * or pattern.
+   */
   readonly variant?: string | RegExp;
+  /** Leaves out what this rule found. */
   readonly rule?: RuleName;
+  /** Leaves out findings of this kind (`faint focus`), or a pattern's. */
   readonly kind?: string | RegExp;
+  /** Leaves out findings at this CSS path, or any path a pattern matches. */
   readonly path?: string | RegExp;
   /** Why it's left out: it comes and goes, or differs by platform. */
   readonly reason: string;
@@ -184,15 +195,21 @@ export interface SweepOptions<P extends SweepPage = SweepPage>
 
 /** One finding as the sweep and its baseline name it. */
 export interface SweepEntry {
+  /** The name of the variant that found it. */
   readonly variant: string;
+  /** The rule that found it. */
   readonly rule: RuleName;
+  /** What went wrong, in the rule's words: `out of order`, `faint focus`. */
   readonly kind: string;
+  /** A short CSS path to the element, or `page`. */
   readonly path: string;
+  /** What was measured, naming the element and the numbers. */
   readonly message: string;
 }
 
 /** What a sweep that held found. */
 export interface SweepReport {
+  /** The baseline's name, as `SweepOptions.name` gave it. */
   readonly name: string;
   /** The baseline file. */
   readonly path: string;
@@ -896,7 +913,7 @@ function sweepMessage(
  * Runs the design rules on a page under each variant and holds the
  * findings to the baseline named `name`, beside the test file. The
  * first run writes it (outside `CI`); after that a finding it doesn't
- * list fails, and so does a listed one that no longer occurs.
+ * list fails, and so does a listed one the page doesn't produce.
  * `PLAUTUS_UPDATE=1` rewrites only the entries that moved, keeping
  * the rest as they were. Resolves with the findings when it holds;
  * rejects with a message naming each finding and its principle.

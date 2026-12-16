@@ -46,6 +46,7 @@ export interface NativeRow {
    * view initializes with no arguments.
    */
   readonly view: string;
+  /** The color scheme SwiftUI renders the view in. */
   readonly theme: NativeTheme;
   /** The view's frame in points. Default `NATIVE_POINT_SIZE`. */
   readonly size?: NativeSize;
@@ -93,7 +94,9 @@ export interface NativeBatchOptions extends NativeRenderOptions {
 
 /** What one native render wrote. */
 export interface NativeRenderResult {
+  /** The row's SwiftUI view type name. */
   readonly view: string;
+  /** The color scheme the view rendered in. */
   readonly theme: NativeTheme;
   /** Path to the PNG the renderer wrote. */
   readonly file: string;
@@ -107,12 +110,15 @@ export interface NativeRenderResult {
 
 /** One row as the renderer's JSON manifest carries it. */
 export interface NativeManifestRow {
+  /** The SwiftUI view type name the generated main constructs. */
   readonly view: string;
+  /** The color scheme the view renders in. */
   readonly theme: NativeTheme;
   /** Points. */
   readonly width: number;
   /** Points. */
   readonly height: number;
+  /** The row's background, or white in light and black in dark. */
   readonly background: NativeRgb;
   /** Absolute path the PNG is written to. */
   readonly out: string;
@@ -125,9 +131,8 @@ export interface NativeKeySource {
 }
 
 /**
- * The five built-in views, in the web rows' order: the same
- * fixtures `image-compare.test.ts` holds web against
- * native for, now rendered natively too.
+ * The five built-in views, in the web rows' order: shapes, a palette
+ * and a gradient whose web twins plautus's own tests hold to them.
  */
 export const NATIVE_VIEW_NAMES: readonly NativeViewName[] = [
   "PaletteView",
@@ -453,8 +458,9 @@ function readSources(files: readonly string[]): NativeKeySource[] {
 /**
  * Builds the renderer for `views` (default the built-ins, or the
  * named `views` with a consumer source) into a cache directory
- * named by `nativeBuildKey`, or reuses the build an earlier call
- * left there, and returns the binary's path.
+ * named by a hash of every Swift file and the compiler's version, or
+ * reuses the build an earlier call left there, and returns the
+ * binary's path.
  */
 export async function ensureNativeRenderer(
   options: NativeSources &

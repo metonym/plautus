@@ -38,12 +38,19 @@ const DEFAULT_BUDGET: PerfBudget = {
 
 /** Summary numbers for one sample run. */
 export interface PerfStats {
+  /** Samples summarized; every other field is 0 when this is. */
   readonly count: number;
+  /** The mean sample, in ms. */
   readonly mean: number;
+  /** The median sample in ms; the mean of the middle two for an even count. */
   readonly median: number;
+  /** The 95th percentile sample in ms, by nearest rank. */
   readonly p95: number;
+  /** The largest sample, in ms. */
   readonly max: number;
+  /** The smallest sample, in ms. */
   readonly min: number;
+  /** Samples over the long threshold, 50 ms by default. */
   readonly longFrames: number;
 }
 
@@ -59,16 +66,15 @@ export interface PerfBudget {
   readonly longThreshold?: number;
 }
 
-/** Budget for a latency assertion. */
-export type LatencyBudget = PerfBudget;
-/** Budget for a scroll frames assertion. */
-export type ScrollBudget = PerfBudget;
-
 /** What a perf check found. */
 export interface PerfReport {
+  /** The summary the budget was checked against. */
   readonly stats: PerfStats;
+  /** The budget checked. */
   readonly budget: PerfBudget;
+  /** The long threshold applied, in ms. */
   readonly longThreshold: number;
+  /** Whether every cap the budget sets holds. */
   readonly pass: boolean;
 }
 
@@ -205,7 +211,7 @@ function isNumericArray(value: unknown): value is readonly number[] {
 
 /**
  * Samples requestAnimationFrame deltas in the page for
- * durationMs and returns them in milliseconds. The first
+ * `durationMs` and returns them in milliseconds. The first
  * delta is the interval to the first frame after the
  * sampler starts, so a short duration yields few frames.
  */
@@ -270,7 +276,7 @@ export async function sampleScrollFrames(
 
 /**
  * Measures interaction latency as the time from a style
- * mutation to the second frame after it, over samples
+ * mutation to the second frame after it, over `samples`
  * iterations, and returns the latencies in milliseconds.
  * The element is removed before returning.
  */
@@ -366,11 +372,17 @@ export interface InteractionOptions {
 
 /** One Event Timing entry, as the page saw it. */
 export interface EventTimingEntry {
+  /** The event type: `pointerdown`, `keydown`, `click`. */
   readonly name: string;
+  /** The interaction it belongs to, or 0 for none, as a move or hover. */
   readonly interactionId: number;
+  /** When the input happened, in ms on the page's `performance.now`. */
   readonly startTime: number;
+  /** Ms from the input to the next paint, rounded to 8 by the browser. */
   readonly duration: number;
+  /** When its handlers started, in ms on the page's `performance.now`. */
   readonly processingStart: number;
+  /** When its handlers ended, in ms on the page's `performance.now`. */
   readonly processingEnd: number;
   /** The target as `tag#id`, `tag[data-plautus=…]`, or `tag`. */
   readonly target: string;
@@ -378,17 +390,23 @@ export interface EventTimingEntry {
 
 /** One Long Animation Frame entry, as the page saw it. */
 export interface LongFrameEntry {
+  /** When the frame started, in ms on the page's `performance.now`. */
   readonly startTime: number;
+  /** The frame's length in ms, from its start to the end of rendering. */
   readonly duration: number;
+  /** Ms the frame blocked input, as the browser reports it. */
   readonly blockingDuration: number;
   /** The longest script's invoker, or null when none was attributed. */
   readonly script: string | null;
+  /** The longest script's duration in ms, 0 when none was attributed. */
   readonly scriptDuration: number;
 }
 
 /** What a page could not measure, and why. */
 export interface PerfUnavailable {
+  /** The browser API, or the CPU throttle, that could not be used. */
   readonly what: "event-timing" | "long-animation-frame" | "cpu-throttle";
+  /** Why, as the failure message prints it. */
   readonly reason: string;
 }
 
@@ -400,31 +418,47 @@ export interface InteractionReadings {
   readonly frames: readonly LongFrameEntry[] | null;
   /** Interactions the page counted: keydowns and pointerdowns. */
   readonly count: number;
+  /** The APIs the page lacks, each with the reason. */
   readonly unavailable: readonly PerfUnavailable[];
 }
 
 /** One interaction, its Event Timing entries grouped by interactionId. */
 export interface InteractionSample {
+  /** The `interactionId` its entries share. */
   readonly id: number;
   /** "click on button#slow", "keyboard on input#field". */
   readonly name: string;
+  /** Each event type among its entries, once, in the order seen. */
   readonly events: readonly string[];
   /** The longest entry's duration, from input to the next paint. */
   readonly duration: number;
+  /**
+   * Ms from the input to its handlers starting, for the first entry
+   * that shares the longest one's paint.
+   */
   readonly inputDelay: number;
+  /**
+   * Ms from the first handler start to the last handler end, among
+   * the entries that share the longest one's paint.
+   */
   readonly processing: number;
+  /** Ms from the last handler end to the paint. */
   readonly presentation: number;
 }
 
 /** The long animation frames of one run. */
 export interface LongFrameSummary {
+  /** Long animation frames seen during the run. */
   readonly count: number;
+  /** The longest frame, or null when there were none. */
   readonly worst: LongFrameEntry | null;
+  /** Every frame's `blockingDuration` summed, in ms. */
   readonly blocking: number;
 }
 
 /** What `sampleInteractions` measured. */
 export interface InteractionReport {
+  /** Tells this report apart from samples or stats in `toLatency`. */
   readonly kind: "interactions";
   /** Interactions over the threshold, slowest first. */
   readonly interactions: readonly InteractionSample[];
@@ -447,6 +481,7 @@ export interface InteractionReport {
   readonly longFrames: LongFrameSummary | null;
   /** The CPU slowdown applied, 1 when none was. */
   readonly cpuThrottle: number;
+  /** What the run could not measure or apply, each with the reason. */
   readonly unavailable: readonly PerfUnavailable[];
 }
 
@@ -1315,6 +1350,27 @@ function toScrollFrames(
  * names the slowest interactions when it fails.
  */
 export const perfMatchers: {
+  /**
+   * Holds interaction latency to a budget. A page is sampled with
+   * `sampleLatency`; samples, a `summarizeFrames` summary or
+   * `sampleInteractions`' report are read as they are, and a failing
+   * report names its slowest interactions. With no budget the median
+   * stays at most 50 ms and the p95 100 ms, with at most 5
+   * long frames.
+   *
+   * ```ts
+   * await expect(await sampleInteractions(page, steps)).toLatency();
+   * ```
+   */
   readonly toLatency: typeof toLatency;
+  /**
+   * Holds scrolling to a budget. A page is scrolled top to bottom with
+   * `sampleScrollFrames`; samples or a summary are read as they are.
+   * With no budget it holds `toLatency`'s.
+   *
+   * ```ts
+   * await expect(page).toScrollFrames({ maxP95: 60 });
+   * ```
+   */
   readonly toScrollFrames: typeof toScrollFrames;
 } = { toLatency, toScrollFrames };

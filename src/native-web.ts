@@ -70,7 +70,9 @@ export interface NativeWebOptions
 
 /** What comparing a native view against its web twin found. */
 export interface NativeWebReport extends ImageDiffReport {
+  /** The row's SwiftUI view type name. */
   readonly view: string;
+  /** The row's color scheme, which the native render used. */
   readonly theme: NativeRow["theme"];
   /** The native view's size in points. */
   readonly points: NativeSize;
@@ -124,8 +126,8 @@ class NativeWebUsageError extends Error {
  * Shoots the web twin of `row` on `page` and compares it with the native
  * render of the row: the twin is the received image, the native render the
  * expected, both composited over the row's background with
- * `compareImages`' tolerance, passing at `NATIVE_WEB_MAX_DIFFS_PERCENT`
- * unless `maxDiffsPercent` says. The page must be at device scale 2
+ * `compareImages`' tolerance, passing at 0.25% differing unless
+ * `maxDiffsPercent` says. The page must be at device scale 2
  * (`test.use({ deviceScaleFactor: 2 })`), so one CSS pixel is one point at
  * 2x, as the native render is. A failing compare writes
  * `<view>.<theme>.web.png`, `.native.png`, and `.diff.png` under
@@ -317,11 +319,17 @@ async function matchNative(
   };
 }
 
-// index.ts spreads these into `matchers`, so a test extends with one
-// object.
-// The native matcher for `expect.extend`: `await
-// expect(page).toMatchNative(row, options)` passes when the page's
-// web twin of the row matches the native render within tolerance.
+// native.ts re-exports these as `nativeMatchers`, since the root
+// leaves the native harness out so a web suite never loads it.
 export const nativeWebMatchers: {
+  /**
+   * Holds a page's web twin of a native row to the row's SwiftUI render,
+   * as `compareNativeWeb` does, and fails with the differing share and
+   * the diff sheet's path.
+   *
+   * ```ts
+   * await expect(page).toMatchNative({ view: "CardView", theme: "dark" });
+   * ```
+   */
   readonly toMatchNative: typeof matchNative;
 } = { toMatchNative: matchNative };

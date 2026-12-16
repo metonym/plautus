@@ -1,5 +1,5 @@
 // Fixture host page: the mode a fixture test runs on. A thin
-// wrapper over `hostMode` with the parity fixture mapper;
+// wrapper over `hostMode` with the fixture mapper;
 // it loads `hostMode` lazily so importing the package
 // needs no browser. The host and mode shapes are declared
 // here, as statius declares them, so this package needs no
@@ -38,8 +38,14 @@ export interface Mode {
   dispose(): Promise<void>;
 }
 
+/** Options for `fixtureMode`. */
 export interface FixtureModeOptions {
+  /** The host page's path under the base URL. Default `/host.html`. */
   readonly page?: string;
+  /**
+   * The fixture a `goto` URL names, or null to load the URL as a page.
+   * Default: `/<name>.html` and its query string.
+   */
   readonly fixture?: (url: string) => HostFixture | null;
 }
 
@@ -52,11 +58,12 @@ function defaultFixture(url: string): HostFixture | null {
 
 /**
  * Returns a mode for `createTest` that runs the file's tests on
- * one host page, mounting the parity fixture `goto` names.
+ * one host page, mounting the fixture `goto` names: `/card.html?x=1`
+ * mounts `card` with `?x=1`, so one page load serves every test.
  */
 export function fixtureMode(options: FixtureModeOptions = {}): Mode {
   const hostOptions: HostOptions = {
-    page: options.page ?? "/parity.html",
+    page: options.page ?? "/host.html",
     fixture: options.fixture ?? defaultFixture,
   };
   let inner: Mode | undefined;
