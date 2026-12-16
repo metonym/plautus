@@ -2398,6 +2398,9 @@ export async function measureRules(
   // wrapper through `:focus-within`, or by a child, so `focus` reads
   // each. A wrapper counts while it holds no other tab stop, since its
   // ring can then mark only this element; a frame around a form can't.
+  // Chromium gives a link with no href tabIndex 0, yet Tab and
+  // focus() pass it by.
+  const NO_FOCUS = "a:not([href], [tabindex]), area:not([href], [tabindex])";
   const TAB_STOPS =
     "a[href], button, input, select, textarea, summary, iframe, [tabindex], [contenteditable]";
   const holdsOtherStop = (wrapper: Element, el: Element): boolean =>
@@ -2537,6 +2540,7 @@ export async function measureRules(
             (el) =>
               (el instanceof HTMLElement || el instanceof SVGElement) &&
               el.tabIndex >= 0 &&
+              !el.matches(NO_FOCUS) &&
               usable(el),
           )
           .slice(0, request.max ?? 50)
