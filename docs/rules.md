@@ -17,10 +17,10 @@ of carbon-components-svelte.
 
 ```ts
 import { matchers } from "plautus";
-import { expect } from "statius";
+import { expect as base } from "statius";
 
-const rulesExpect = expect.extend(matchers);
-await rulesExpect(page.getByRole("row")).toHold("pitch");
+const expect = base.extend(matchers);
+await expect(page.getByRole("row")).toHold("pitch");
 ```
 
 ```text
@@ -114,13 +114,13 @@ Each off value is named once, at the first element that uses it,
 with how many use it and the nearest token (`off-token color`).
 
 ```ts
-await rulesExpect(page).toHold("tokens", {
+await expect(page).toHold("tokens", {
   colors: ["#161616", "#525252", "#ffffff", "#0f62fe"],
   fontSizes: [12, 14, 16, 20],
   lineHeights: [1.5, "20px"],
   fontWeights: [400, 600],
 });
-await rulesExpect(page).toHold("tokens", { fromRoot: true });
+await expect(page).toHold("tokens", { fromRoot: true });
 ```
 
 ## Gestalt
@@ -149,10 +149,10 @@ Unset, inline edges measure the text of an element with its own text,
 so a padded heading and an indented one line up by what a reader sees.
 
 ```ts
-await rulesExpect(page.locator("form label")).toHold("aligned", {
+await expect(page.locator("form label")).toHold("aligned", {
   edge: "inline-start",
 });
-await rulesExpect([field, label]).toHold("aligned", { edge: "baseline" });
+await expect([field, label]).toHold("aligned", { edge: "baseline" });
 ```
 
 ### Proximity
@@ -176,7 +176,7 @@ The gap inside a group is each item's gap to its nearest neighbor,
 so a long list doesn't count its two ends as a gap.
 
 ```ts
-await rulesExpect(page.locator("form fieldset")).toHold("proximity", {
+await expect(page.locator("form fieldset")).toHold("proximity", {
   items: ".field",
 });
 ```
@@ -195,7 +195,7 @@ rows under `aria-hidden`, and rows with no text, icon or control,
 such as a virtual list's spacer or a selection overlay.
 
 ```ts
-await rulesExpect(grid.locator("[role=row]")).toHold("pitch", {
+await expect(grid.locator("[role=row]")).toHold("pitch", {
   skip: ".group-header",
 });
 ```
@@ -210,7 +210,7 @@ a `normal` gap and a percentage are left alone.
 Browser defaults count: a heading's `0.83em` margin is off a 4 px scale.
 
 ```ts
-await rulesExpect(page.locator("main")).toHold("spacing", {
+await expect(page.locator("main")).toHold("spacing", {
   scale: [0, 4, 8, 16, 24, 32, 48],
 });
 ```
@@ -231,7 +231,7 @@ as an open menu does.
 Run it under forced colors too, which repaint a transparent outline.
 
 ```ts
-await rulesExpect(page.locator(".card")).toHold("borders");
+await expect(page.locator(".card")).toHold("borders");
 ```
 
 ## Legibility
@@ -257,7 +257,7 @@ without one it fails (`no full text`).
 The pointer ends in the bottom-right corner.
 
 ```ts
-await rulesExpect(page.getByRole("table")).toHold("fits");
+await expect(page.getByRole("table")).toHold("fits");
 ```
 
 ### Readable text
@@ -279,7 +279,7 @@ measured with canvas `measureText`, divided by its length.
 `maxLineChars: 0` turns the line length off.
 
 ```ts
-await rulesExpect(page.locator("article")).toHold("readable");
+await expect(page.locator("article")).toHold("readable");
 ```
 
 ## Robustness
@@ -304,7 +304,7 @@ too (`scrolls down`).
 
 ```ts
 await page.setViewportSize({ width: 320, height: 720 });
-await rulesExpect(page).toHold("overflow");
+await expect(page).toHold("overflow");
 ```
 
 ### Clarity
@@ -321,7 +321,7 @@ a box a rounded line height or a fractional border made a pixel
 too tall.
 
 ```ts
-await rulesExpect(page).toHold("scroll");
+await expect(page).toHold("scroll");
 ```
 
 ## Operability
@@ -349,7 +349,7 @@ A control out of the window is scrolled to the middle of it for the
 test, and every scroller goes back where it was.
 
 ```ts
-await rulesExpect(page).toHold("clickable");
+await expect(page).toHold("clickable");
 ```
 
 ### Target size
@@ -367,7 +367,7 @@ meets another target or the circle of another small one
 An inline link in a sentence is exempt.
 
 ```ts
-await rulesExpect(page.getByRole("toolbar")).toHold("target");
+await expect(page.getByRole("toolbar")).toHold("target");
 ```
 
 ### Touch
@@ -388,7 +388,7 @@ since each costs a forced hover on every ancestor,
 and the message says how many the cap left unchecked.
 
 ```ts
-await rulesExpect(page).toHold("touch");
+await expect(page).toHold("touch");
 ```
 
 ### Focus visible
@@ -437,7 +437,7 @@ a page behind it is out of reach, not hidden.
 Focus is blurred when it's done.
 
 ```ts
-await rulesExpect(page.getByRole("navigation")).toHold("focus");
+await expect(page.getByRole("navigation")).toHold("focus");
 ```
 
 `toHold("ring", { skip })` holds each element in scope to at most one
@@ -453,7 +453,7 @@ It is meant for forced colors, where rings paint in system colors.
 
 ```ts
 await page.emulateMedia({ forcedColors: "active" });
-await rulesExpect(page.getByRole("tablist")).toHold("ring");
+await expect(page.getByRole("tablist")).toHold("ring");
 ```
 
 ### Meaningful sequence
@@ -474,7 +474,7 @@ A layout of columns reads down one before the next,
 so this rule is opt-in, and no sweep runs it unless asked.
 
 ```ts
-await rulesExpect(page.locator("form")).toHold("order");
+await expect(page.locator("form")).toHold("order");
 ```
 
 ## Stability
@@ -493,7 +493,7 @@ rest (`moves on hover`).
 Forcing a state needs Chromium; elsewhere the matcher says so.
 
 ```ts
-await rulesExpect(page.getByRole("button")).toHold("states");
+await expect(page.getByRole("button")).toHold("states");
 ```
 
 `toHold("still", { ms })` waits for the page to settle,
@@ -504,7 +504,7 @@ fails (`moves`).
 An infinite animation counts, since it moves.
 
 ```ts
-await rulesExpect(page.locator("main")).toHold("still");
+await expect(page.locator("main")).toHold("still");
 ```
 
 `toHold("motion")` names what still animates while reduced motion is
@@ -519,7 +519,7 @@ Source:
 
 ```ts
 await page.emulateMedia({ reducedMotion: "reduce" });
-await rulesExpect(page).toHold("motion");
+await expect(page).toHold("motion");
 ```
 
 ## Fidelity
@@ -540,7 +540,7 @@ A `srcset` density is read from the source's own pixels;
 an SVG is sharp at any size.
 
 ```ts
-await rulesExpect(page).toHold("images");
+await expect(page).toHold("images");
 ```
 
 ## Browsers

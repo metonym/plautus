@@ -43,14 +43,15 @@ and expected sequences:
 
 ```ts
 import { orderMatchers } from "plautus/order";
+import { expect as base } from "statius";
 
-const parityExpect = expect.extend(orderMatchers);
-parityExpect(log).toRequestInOrder([
+const expect = base.extend(orderMatchers);
+expect(log).toRequestInOrder([
   "/intent?seq=1",
   "/intent?seq=2",
   "/intent?seq=3",
 ]);
-parityExpect(log).toRequestInOrder([1, 2, 3]);
+expect(log).toRequestInOrder([1, 2, 3]);
 ```
 
 The unit suite pushes 600 intents and holds the last 512 in send order,
@@ -77,8 +78,8 @@ import { startResponseOrder } from "plautus/order";
 
 const responses = startResponseOrder(page, { filter: "/intent" });
 // type, then:
-await parityExpect(page).toRenderLatestResponse(responses);
-await parityExpect(page).toRenderLatestResponse(responses, {
+await expect(page).toRenderLatestResponse(responses);
+await expect(page).toRenderLatestResponse(responses, {
   read: (page) => page.evaluate(() => Number(document.title)),
 });
 responses.stop();

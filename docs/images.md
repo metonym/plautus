@@ -9,11 +9,11 @@ and a diff sheet to open.
 
 ```ts
 import { matchers } from "plautus";
-import { expect } from "statius";
+import { expect as base } from "statius";
 
-const parityExpect = expect.extend(matchers);
-await parityExpect(actualPng).toMatchBaseline(expectedPng);
-await parityExpect(page.locator(".card")).toMatchBaseline("card");
+const expect = base.extend(matchers);
+await expect(actualPng).toMatchBaseline(expectedPng);
+await expect(page.locator(".card")).toMatchBaseline("card");
 ```
 
 A page or locator is shot first.
@@ -23,12 +23,12 @@ Options set the tolerance, masks, trim, the share that may differ,
 and where to write a diff sheet:
 
 ```ts
-await parityExpect(actualPng).toMatchBaseline(expectedPng, {
+await expect(actualPng).toMatchBaseline(expectedPng, {
   tolerance: 40,
   mask: [{ x: 0, y: 0, width: 16, height: 16 }],
   trim: 2,
   maxDiffsPercent: 3,
-  diffPath: "parity-diff.png",
+  diffPath: "diff.png",
 });
 ```
 

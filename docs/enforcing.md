@@ -97,7 +97,7 @@ but "did this change?"
 Named baselines answer it, per browser and platform.
 
 ```ts
-await parityExpect(page).toMatchBaseline("checkout");
+await expect(page).toMatchBaseline("checkout");
 ```
 
 The first run writes each baseline beside the test in `__plautus__/`;

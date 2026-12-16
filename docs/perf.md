@@ -32,10 +32,11 @@ A failing budget fails loudly with the measured numbers:
 
 ```ts
 import { perfMatchers } from "plautus/perf";
+import { expect as base } from "statius";
 
-const parityExpect = expect.extend(perfMatchers);
-parityExpect(frames).toLatency({ maxMedian: 25, maxP95: 60 });
-parityExpect(frames).toScrollFrames({ maxP95: 60, maxLong: 40 });
+const expect = base.extend(perfMatchers);
+expect(frames).toLatency({ maxMedian: 25, maxP95: 60 });
+expect(frames).toScrollFrames({ maxP95: 60, maxLong: 40 });
 ```
 
 The message names the verdict, the median, the p95, the mean, the max,
@@ -67,7 +68,7 @@ const report = await sampleInteractions(
 report.worst; // the slowest interaction, ms
 report.p98; // INP's estimate: skips one slowest per 50 interactions
 report.longFrames; // count, worst frame and its script, blocking ms
-await parityExpect(report).toLatency();
+await expect(report).toLatency();
 ```
 
 `toLatency` takes the report, so the default budget applies:

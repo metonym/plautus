@@ -34,8 +34,8 @@ compareLayoutSnapshots(after, before).differingNodes; // ["card"]
 failing with the nodes that changed:
 
 ```ts
-await parityExpect(page).toMatchBaseline("home", { tolerancePx: 1 });
-await parityExpect(page).toMatchBaseline("home", { layout: true });
+await expect(page).toMatchBaseline("home", { tolerancePx: 1 });
+await expect(page).toMatchBaseline("home", { layout: true });
 ```
 
 The compare runs node by node: each rect's x, y, width,

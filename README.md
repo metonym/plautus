@@ -47,9 +47,9 @@ as `<article data-plautus="card">`, then:
 ```ts
 import { matchers, settle } from "plautus";
 // tests/home.spec.ts
-import { expect, test } from "statius/test";
+import { expect as base, test } from "statius/test";
 
-const parity = expect.extend(matchers);
+const expect = base.extend(matchers);
 
 test.beforeEach(async ({ page }) => {
   await page.goto("/");
@@ -57,16 +57,16 @@ test.beforeEach(async ({ page }) => {
 });
 
 test("pixels, layout and aria tree", async ({ page }) => {
-  await parity(page).toMatchBaseline("home");
+  await expect(page).toMatchBaseline("home");
 });
 
 test("contrast", async ({ page }) => {
-  await parity(page).toHold("contrast");
+  await expect(page).toHold("contrast");
 });
 
 test("design rules", async ({ page }) => {
-  await parity(page).toHold(["fits", "clickable", "target"]);
-  await parity(page.locator("nav a")).toHold("aligned", { edge: "baseline" });
+  await expect(page).toHold(["fits", "clickable", "target"]);
+  await expect(page.locator("nav a")).toHold("aligned", { edge: "baseline" });
 });
 ```
 

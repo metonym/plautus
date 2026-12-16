@@ -69,9 +69,9 @@ and open the page at device scale 2, as the render is:
 ```ts
 import { matchers } from "plautus";
 import { nativeMatchers, renderNativeRows } from "plautus/native";
-import { expect, test } from "statius/test";
+import { expect as base, test } from "statius/test";
 
-const parityExpect = expect.extend({ ...matchers, ...nativeMatchers });
+const expect = base.extend({ ...matchers, ...nativeMatchers });
 test.use({ deviceScaleFactor: 2 });
 
 test("the card matches native", async ({ page }) => {
@@ -79,7 +79,7 @@ test("the card matches native", async ({ page }) => {
     rows: [{ view: "CardView", theme: "dark" }],
   });
   await page.goto("/card?theme=dark");
-  await parityExpect(page).toMatchNative(
+  await expect(page).toMatchNative(
     { view: "CardView", theme: "dark" },
     { native },
   );

@@ -6,11 +6,11 @@ and committed.
 One name holds all of a page's:
 
 ```ts
-await parityExpect(page).toMatchBaseline("home");
-await parityExpect(page).toMatchBaseline("home", { pixels: false });
-await parityExpect(page).toMatchBaseline("home", { layout: true });
-await parityExpect(page.locator(".card")).toMatchBaseline("card");
-await parityExpect(png).toMatchBaseline("home");
+await expect(page).toMatchBaseline("home");
+await expect(page).toMatchBaseline("home", { pixels: false });
+await expect(page).toMatchBaseline("home", { layout: true });
+await expect(page.locator(".card")).toMatchBaseline("card");
+await expect(png).toMatchBaseline("home");
 ```
 
 A page holds its aria tree and pixels,
