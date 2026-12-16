@@ -38,6 +38,23 @@ export type RuleName =
   | "motion"
   | "touch";
 
+// The rules a page can't hold in one evaluate: a state forced through
+// DevTools, Tab pressed, or time let pass between two reads. Each runs
+// the page side in steps, and takes its marks off when done.
+export type SteppedRule = "states" | "focus" | "still" | "order" | "touch";
+
+const STEPPED = new Set<RuleName>([
+  "states",
+  "focus",
+  "still",
+  "order",
+  "touch",
+]);
+
+export function isStepped(rule: RuleName): rule is SteppedRule {
+  return STEPPED.has(rule);
+}
+
 // The steps of a rule the node side drives between evaluates, since
 // forcing a state, pressing Tab and waiting can't happen in one: `mark`
 // numbers the elements it holds with `data-plautus-mark`, `focus` focuses

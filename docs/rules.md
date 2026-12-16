@@ -626,6 +626,10 @@ on its own.
 `still` and `order` run when listed,
 in the sweep's `rules` or a variant's,
 `tokens` with its tokens in the rule's `options`.
+Those that drive the page between reads
+(`focus`, `touch`, `states`, `still`, `order`) run after the rest,
+whatever the listed order, so a menu one leaves open can't change what
+the others find.
 `ignore` leaves out findings that come and go, each with a reason.
 An entry is `{ variant, rule, kind, path, message }`,
 named by all but the message, which is kept for the reader.

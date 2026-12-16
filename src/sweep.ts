@@ -21,6 +21,7 @@ import {
 import { processEnv } from "./env.ts";
 import { finishAnimations } from "./freeze.ts";
 import { count, failureMessage } from "./message.ts";
+import { isStepped } from "./rules-page.ts";
 import {
   findRuleProblems,
   principleLine,
@@ -680,7 +681,12 @@ async function collectSweep<P extends SweepPage>(
       .flatMap((variant) => variant.rules ?? [])
       .filter((rule) => !listed.some((entry) => entry.rule === rule)),
   );
-  const rules = [...listed, ...[...onlyNamed].map(toRule)];
+  // A stepped rule tabs, hovers or forces states, and can leave a
+  // menu open behind it, so the rules that read the page at rest run
+  // first, in the order listed, whatever the list's order.
+  const rules = [...listed, ...[...onlyNamed].map(toRule)].toSorted(
+    (a, b) => Number(isStepped(a.rule)) - Number(isStepped(b.rule)),
+  );
   const ignore = options.ignore ?? [];
   const settle = options.settle ?? defaultSettle;
   const start: SweepStart = { viewport: page.viewportSize() };

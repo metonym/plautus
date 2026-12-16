@@ -11,6 +11,7 @@ import type { ExpectMatcherState, MatcherReturnType } from "./matcher.ts";
 import { count, cssColor, type Failure, failureMessage } from "./message.ts";
 import {
   type Box,
+  isStepped,
   measureRules,
   type RuleBox,
   type RuleEdge,
@@ -22,6 +23,7 @@ import {
   type RuleResult,
   type RuleStep,
   type RuleTokens,
+  type SteppedRule,
 } from "./rules-page.ts";
 import { settlePage } from "./settle.ts";
 
@@ -775,23 +777,6 @@ function toLocator(scope: RuleScope): RulesLocator {
 
 function pageOf(scope: RuleScope, locator: RulesLocator): RulesPage {
   return isPage(scope) && !isLocator(scope) ? scope : locator.page();
-}
-
-// The rules a page can't hold in one evaluate: a state forced through
-// DevTools, Tab pressed, or time let pass between two reads. Each runs
-// the page side in steps, and takes its marks off when done.
-type SteppedRule = "states" | "focus" | "still" | "order" | "touch";
-
-const STEPPED = new Set<RuleName>([
-  "states",
-  "focus",
-  "still",
-  "order",
-  "touch",
-]);
-
-function isStepped(rule: RuleName): rule is SteppedRule {
-  return STEPPED.has(rule);
 }
 
 const px = (n: number): string => `${Math.round(n * 100) / 100}px`;
