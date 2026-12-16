@@ -136,6 +136,8 @@ export interface RuleResult {
   readonly marks?: RuleMark[];
   readonly boxes?: RuleBox[];
   readonly active?: RuleActive | null;
+  /** How many elements past `max` went unchecked. */
+  readonly past?: number;
 }
 
 export interface Box {
@@ -2524,11 +2526,10 @@ export async function measureRules(
       return id;
     };
     // Each hidden control costs a hover forced on its every ancestor,
-    // so at most `max` are probed, as Tab stops are for `focus`.
+    // so `max` can cap how many are probed, as Tab stops are for `focus`.
     const candidates = touchControls();
-    const hidden = candidates
-      .filter((el) => !shown(el))
-      .slice(0, request.max ?? 50);
+    const allHidden = candidates.filter((el) => !shown(el));
+    const hidden = allHidden.slice(0, request.max);
     const probed = new Set(hidden);
     const found = candidates.filter((el) => shown(el) || probed.has(el));
     const chains = new Map<Element, readonly number[]>();
@@ -2548,28 +2549,29 @@ export async function measureRules(
       summary: "controls",
       hover: [],
       marks,
+      past: allHidden.length - hidden.length,
     };
   };
 
   // Numbers the elements a stepped rule holds, so later steps find them
   // again: for `states` the scope's elements and the controls in them;
-  // for `focus` and `order` what Tab reaches in the scope, up to `max`.
+  // for `focus` and `order` what Tab reaches in the scope, up to `max`
+  // when it is set.
   const markAll = (): RuleResult => {
     if (request.rule === "touch") return touchMarks();
     const tabbable = request.rule === "focus" || request.rule === "order";
     if (tabbable && document.activeElement instanceof HTMLElement)
       document.activeElement.blur();
-    const els = tabbable
-      ? inOrder(roots.flatMap((root) => all(root)))
-          .filter(
-            (el) =>
-              (el instanceof HTMLElement || el instanceof SVGElement) &&
-              el.tabIndex >= 0 &&
-              !el.matches(NO_FOCUS) &&
-              usable(el),
-          )
-          .slice(0, request.max ?? 50)
-      : controls();
+    const stops = tabbable
+      ? inOrder(roots.flatMap((root) => all(root))).filter(
+          (el) =>
+            (el instanceof HTMLElement || el instanceof SVGElement) &&
+            el.tabIndex >= 0 &&
+            !el.matches(NO_FOCUS) &&
+            usable(el),
+        )
+      : [];
+    const els = tabbable ? stops.slice(0, request.max) : controls();
     const marks: RuleMark[] = els.map((el, id) => {
       el.setAttribute("data-plautus-mark", String(id));
       const s = style(el);
@@ -2598,6 +2600,7 @@ export async function measureRules(
       summary: "elements",
       hover: [],
       marks,
+      past: tabbable ? stops.length - els.length : 0,
     };
   };
 

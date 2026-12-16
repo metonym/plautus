@@ -411,13 +411,16 @@ export interface StrayScrollOptions extends RuleDefaults {
 
 /** Options for `toWorkOnTouch`. */
 export interface TouchOptions extends RuleDefaults {
-  /** The most hidden controls to probe with a forced hover. Default 50. */
+  /**
+   * The most hidden controls to probe with a forced hover. Default
+   * every one.
+   */
   readonly max?: number;
 }
 
 /** Options for `toShowFocus` and `toFollowReadingOrder`. */
 export interface TabOptions extends RuleDefaults {
-  /** The most focus stops to Tab through. Default 50. */
+  /** The most focus stops to Tab through. Default every one. */
   readonly max?: number;
 }
 
@@ -765,6 +768,8 @@ interface Collected {
   readonly checked: number;
   readonly summary: string;
   readonly findings: readonly RuleFinding[];
+  /** How many past `max` went unchecked. */
+  readonly past: number;
 }
 
 function toLocator(scope: RuleScope): RulesLocator {
@@ -902,7 +907,7 @@ async function workOnTouch(steps: Steps): Promise<RuleResult> {
   // Only touch maps commands, so the rest of rules.ts loads without it.
   const { mapLimit } = await import("./bounded.ts");
   const session = await page.context().newCDPSession(page);
-  const { marks = [] } = await stepOf(steps, "mark");
+  const { marks = [], past = 0 } = await stepOf(steps, "mark");
   const problems: RuleProblem[] = [];
   try {
     await session.send("DOM.enable");
@@ -968,7 +973,7 @@ async function workOnTouch(steps: Steps): Promise<RuleResult> {
         message: `${mark.path} shows only on hover, so touch and keyboard users get no control until something is hovered`,
       });
     }
-    return { checked, problems, summary: "controls", hover: [] };
+    return { checked, problems, summary: "controls", hover: [], past };
   } finally {
     await stepOf(steps, "clear");
     await session.send("CSS.disable").catch(() => undefined);
@@ -997,18 +1002,19 @@ function statesMoved(
 // Tabs through the marked elements from the first, as a keyboard user
 // arrives: focused by script, then Shift+Tab and Tab, so the browser
 // shows focus as it does for keys. Stops when every mark was reached,
-// focus leaves the page, or a mark comes round again.
+// focus leaves the page, or a mark comes round again. Resolves with
+// how many stops past `max` went unmarked.
 async function tabThrough(
   steps: Steps,
   visit: (active: NonNullable<RuleResult["active"]>, mark: RuleMark) => void,
-): Promise<readonly RuleMark[]> {
+): Promise<number> {
   const keyboard = steps.page.keyboard;
   if (!keyboard)
     throw new Error("plautus: Tab needs the page's keyboard, page.keyboard");
-  const { marks = [] } = await stepOf(steps, "mark");
+  const { marks = [], past = 0 } = await stepOf(steps, "mark");
   try {
     const first = marks[0];
-    if (!first) return marks;
+    if (!first) return past;
     // A field takes Tab in every browser, so the key is tried on a mark
     // that isn't one when there is such a mark.
     const probe = marks.find((mark) => !mark.field) ?? first;
@@ -1034,7 +1040,7 @@ async function tabThrough(
   } finally {
     await stepOf(steps, "clear");
   }
-  return marks;
+  return past;
 }
 
 async function tabInto(
@@ -1171,7 +1177,7 @@ const FOCUS_RATIO = 3;
 async function showFocus(steps: Steps): Promise<RuleResult> {
   const problems: RuleProblem[] = [];
   let reached = 0;
-  await tabThrough(steps, (active, mark) => {
+  const past = await tabThrough(steps, (active, mark) => {
     reached++;
     const change = mark.look ? focusShown(mark.look, active.look) : null;
     if (!change)
@@ -1193,7 +1199,13 @@ async function showFocus(steps: Steps): Promise<RuleResult> {
         message: `${active.path}: focused, and ${active.coveredBy} covers all of it`,
       });
   });
-  return { checked: reached, problems, summary: "focus stops", hover: [] };
+  return {
+    checked: reached,
+    problems,
+    summary: "focus stops",
+    hover: [],
+    past,
+  };
 }
 
 // Tab order against where each stop sits: top to bottom, then along
@@ -1204,7 +1216,7 @@ async function showFocus(steps: Steps): Promise<RuleResult> {
 async function readingOrder(steps: Steps): Promise<RuleResult> {
   const tolerance = steps.request.tolerance;
   const order: RuleMark[] = [];
-  await tabThrough(steps, (_active, mark) => {
+  const past = await tabThrough(steps, (_active, mark) => {
     order.push(mark);
   });
   const problems: RuleProblem[] = [];
@@ -1243,6 +1255,7 @@ async function readingOrder(steps: Steps): Promise<RuleResult> {
     problems,
     summary: "focus stops",
     hover: [],
+    past,
   };
 }
 
@@ -1366,7 +1379,12 @@ async function collect(
     seen.add(problem.message);
     findings.push({ rule, ...problem });
   }
-  return { checked: result.checked, summary: result.summary, findings };
+  return {
+    checked: result.checked,
+    summary: result.summary,
+    findings,
+    past: result.past ?? 0,
+  };
 }
 
 /**
@@ -1595,13 +1613,19 @@ function ruleFailure(
 ): { readonly pass: boolean; readonly failure: Failure } {
   const least = LEAST[rule];
   const entry = RULE_PRINCIPLES[rule];
+  // A cap that cut the check is said in every message, so a pass on
+  // the first `max` isn't read as a pass on the whole scope.
+  const past =
+    outcome.past > 0
+      ? `${count(outcome.past)} more past max ${options.max} not checked`
+      : "";
   if (outcome.findings.length > 0) {
     return {
       pass: false,
       failure: {
         verdict: verdict(rule, outcome, options),
         body: body(outcome.findings),
-        footer: [entry.why, principleLine(rule)],
+        footer: [past, entry.why, principleLine(rule)].filter(Boolean),
       },
     };
   }
@@ -1620,7 +1644,9 @@ function ruleFailure(
     failure: {
       mark: "pass",
       verdict: `${entry.name} holds`,
-      qualifier: `${count(outcome.checked)} ${outcome.summary}`,
+      qualifier: [`${count(outcome.checked)} ${outcome.summary}`, past]
+        .filter(Boolean)
+        .join(", "),
       footer: principleLine(rule),
     },
   };

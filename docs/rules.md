@@ -371,8 +371,9 @@ Source:
 A control that also shows when focused passes,
 because a tap and Tab both focus it.
 A control that never shows on hover at all is left alone.
-`max` (default 50) caps how many hidden controls it probes,
-since each costs a forced hover on every ancestor.
+It probes every hidden control; `max` caps how many,
+since each costs a forced hover on every ancestor,
+and the message says how many the cap left unchecked.
 
 ```ts
 await rulesExpect(page).toWorkOnTouch();
@@ -389,8 +390,11 @@ Sources:
 [Focus not obscured](https://www.w3.org/WAI/WCAG22/Understanding/focus-not-obscured-minimum).
 
 `toShowFocus({ max })` tabs through the scope's focusable elements,
-up to `max` (default 50), as a keyboard user does: the first is focused,
-then Shift+Tab and Tab bring focus back to it from the keyboard.
+all of them or the first `max`, as a keyboard user does:
+the first is focused, then Shift+Tab and Tab bring focus back to it from
+the keyboard.
+A `max` that cuts the list is named in the message,
+with how many stops it left unchecked.
 WebKit, as Safari does, tabs only to fields,
 so where Tab doesn't reach a button it uses Alt+Tab.
 Each stop's outline, box-shadow, borders and background focused are
