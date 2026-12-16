@@ -51,7 +51,7 @@ sees what this page says.
 | check contrast or run axe | `toHold("contrast")`, `toHold("axe", { tags: ["wcag2aa"] })` | a test |
 | catch any change to pixels, layout or the aria tree since the last accepted run | `await expect(page).toMatchBaseline("home")` | a test |
 | catch layout drift without holding pixels, which font rendering shifts | `toMatchBaseline("home", { layout: true })` | a test |
-| hold the rules across widths, forced colors, dark, RTL, zoom and long text | `sweep(page, { name, variants: [1280, 320, "1280 forced"] })` | a test |
+| hold the rules across widths, forced colors, dark, RTL, zoom, long text, fallback fonts, scrollbars, print and touch | `sweep(page, { name, variants: [1280, 320, "1280 forced"] })` | a test |
 | read every finding as data | `audit(page, rules)` | a script, an agent, a report |
 | fail outside `expect` | `hold(page, rules)` | a script, a setup hook |
 | set what every rule reads once | `configure({ hidden, tooltips, unstableIds })` | a suite's setup |
@@ -1193,7 +1193,7 @@ One combination of axis settings the sweep checks the page under.
 | `SweepPage` | The slice of a page a sweep drives. |
 | `SweepRule` | A rule a sweep runs, on the page or on what a selector matches, with that rule's own options: `{ rule: "target", options: { min: 44 } }`. |
 | `SweepSetting` | One axis of a variant: a token, a width in px, a container, or an axis. |
-| `SweepToken` | A setting by its token, as `plautus check --sweep` takes it: a width in px (`"320"`), a viewport size (`"1280x400"`, for a short screen), `zoom` (twice the root font size) or `zoom=1.5`, `pseudo` (longer accented text), `spacing` (WCAG 1.4.12), `forced`, `dark`, `light`, `rtl`, `ltr`, `calm` (reduced motion), or `default`, the page as it is. A string of several, space-separated, sets each: `"1280 forced"`. |
+| `SweepToken` | A setting by its token, as `plautus check --sweep` takes it: a width in px (`"320"`), a viewport size (`"1280x400"`, for a short screen), `zoom` (twice the root font size) or `zoom=1.5`, `pseudo` (longer accented text), `spacing` (WCAG 1.4.12), `forced`, `dark`, `light`, `rtl`, `ltr`, `calm` (reduced motion), `nofonts` (the fallback fonts, as when web fonts fail to load), `scrollbars` (classic 15 px scrollbars), `print` (print media), `coarse` (a touch screen's coarse pointer and no hover, Chromium only), or `default`, the page as it is. A string of several, space-separated, sets each: `"1280 forced"`. |
 | `TrackTimersPage` | The slice of a page `trackTimers` needs. |
 
 ## `plautus/perf`

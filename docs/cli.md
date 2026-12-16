@@ -70,7 +70,10 @@ after the base variant: a width in px, a size as `1280x400`,
 `pseudo` (longer accented text, as a translation runs),
 `zoom` (200% text, or `zoom=1.5`), `spacing` (WCAG 1.4.12 text spacing),
 `forced` (forced colors), `dark` or `light`, `calm` (reduced motion),
-and `rtl` or `ltr`.
+`rtl` or `ltr`, `nofonts`
+(the fallback fonts, as when web fonts fail to load),
+`scrollbars` (classic 15 px scrollbars), `print` (print media),
+and `coarse` (a touch screen's coarse pointer and no hover).
 Several in one token set them together, as `--sweep "320 forced"`;
 a test's `sweep` takes the same tokens.
 `--axe` also runs an axe-core sweep; it needs `bun add -d axe-core`.
@@ -96,13 +99,14 @@ It is a budget of its own, apart from findings:
 neither `--budget` nor a baseline lets a shift through.
 `summary.cls` reports the budget, the worst shift, and `over`,
 each page and variant past it with its score.
-A width, color or motion sweep reloads the page and is measured;
-a sweep applied after the page opens
-(`rtl`, `ltr`, `pseudo`, `zoom`, `spacing`) shares the default's mount
-and moves the page itself, so it isn't.
+A width, color, motion, print or touch sweep reloads the page
+and is measured; a sweep applied after the page opens
+(`rtl`, `ltr`, `pseudo`, `zoom`, `spacing`, `nofonts`, `scrollbars`)
+shares the default's mount and moves the page itself, so it isn't.
 Chromium reports layout shift; another browser exits 2 naming that
 instead of passing unmeasured.
 `touch` and `states` force states through DevTools,
+and the `coarse` sweep turns on touch through it,
 so on another browser check exits 2 before it launches.
 
 `--report <file>` also writes a standalone HTML experience page:

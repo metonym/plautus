@@ -553,7 +553,8 @@ The rules run on Chromium and WebKit, the browsers statius launches.
 | `focus`, `order`     | yes      | yes: Tab, then Alt+Tab where Tab skips a control, since WebKit tabs only to fields |
 | `states`, `touch`    | yes      | no: they force states through DevTools, and fail saying so                         |
 
-A sweep's baseline is per browser, and its axes are tested on Chromium.
+A sweep's baseline is per browser, and its axes are tested on Chromium;
+`nofonts`, `scrollbars` and `print` on WebKit too.
 
 ## Shadow trees and frames
 
@@ -626,7 +627,7 @@ several to a string:
 | Token                | Sets                                                                                                                                         |
 | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
 | `320`, or a number   | the window's width in px                                                                                                                     |
-| `1280x400`           | the window's width and height in px, for a short screen where a dialog's buttons fall below the fold                                       |
+| `1280x400`           | the window's width and height in px, for a short screen where a dialog's buttons fall below the fold                                         |
 | `forced`             | forced colors, as Windows high contrast paints                                                                                               |
 | `dark`, `light`      | the color scheme                                                                                                                             |
 | `rtl`, `ltr`         | the root's direction                                                                                                                         |
@@ -634,6 +635,10 @@ several to a string:
 | `spacing`            | WCAG 1.4.12's line height 1.5, paragraph spacing 2em, letter spacing 0.12em and word spacing 0.16em                                          |
 | `zoom`, `zoom=1.5`   | WCAG 1.4.4's root font size times 2, or the factor given                                                                                     |
 | `calm`               | reduced motion                                                                                                                               |
+| `nofonts`            | each element's font stack without its web fonts, as when they fail to load; a `::before` or `::after` naming one itself keeps it             |
+| `scrollbars`         | classic 15 px scrollbars, as Windows and Linux draw them, on each box that scrolls; on the window too in WebKit, not in Chromium             |
+| `print`              | print media, as a page prints or saves to PDF                                                                                                |
+| `coarse`             | a touch screen's `(pointer: coarse)` and `(hover: none)`, through DevTools, so Chromium only; elsewhere it fails saying so                   |
 | `default`            | nothing: the page as it opens                                                                                                                |
 
 A variant is named by its settings, as `1280-forced` or `1280-zoom-200`.

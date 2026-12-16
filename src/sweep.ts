@@ -28,6 +28,7 @@ import {
   type RuleName,
   type RuleOptions,
   RULES,
+  type RulesCdpSession,
   type RulesPage,
 } from "./rules.ts";
 import { settlePage } from "./settle.ts";
@@ -40,6 +41,7 @@ export interface SweepPage extends RulesPage {
     readonly height: number;
   }): Promise<void>;
   emulateMedia(options: {
+    readonly media?: "screen" | "print" | null;
     readonly colorScheme?: "light" | "dark" | "no-preference" | null;
     readonly forcedColors?: "active" | "none" | null;
     readonly reducedMotion?: "reduce" | "no-preference" | null;
@@ -87,7 +89,10 @@ export interface SweepAxis {
  * in px (`"320"`), a viewport size (`"1280x400"`, for a short
  * screen), `zoom` (twice the root font size) or `zoom=1.5`,
  * `pseudo` (longer accented text), `spacing` (WCAG 1.4.12), `forced`,
- * `dark`, `light`, `rtl`, `ltr`, `calm` (reduced motion), or `default`,
+ * `dark`, `light`, `rtl`, `ltr`, `calm` (reduced motion), `nofonts`
+ * (the fallback fonts, as when web fonts fail to load), `scrollbars`
+ * (classic 15 px scrollbars), `print` (print media), `coarse` (a touch
+ * screen's coarse pointer and no hover, Chromium only), or `default`,
  * the page as it is. A string of several, space-separated, sets
  * each: `"1280 forced"`.
  */
@@ -589,6 +594,244 @@ export function sweepContainer(selector: string, px: number): SweepAxis {
   };
 }
 
+// Page side: each element whose font stack names a web font gets the
+// stack without it, inline and `!important`, so text draws in the
+// family the browser falls through to when the font fails to load.
+// Only where an element's stack differs from its parent's, since the
+// rest inherit it. The `style` attributes it replaced stay on the
+// window, as `setStyle` keeps them, so `restoreStyle` puts them back.
+function dropWebFonts(key: string): number {
+  const id = Symbol.for(key);
+  if (Reflect.get(window, id) !== undefined) return 0;
+  const kept: { el: Element; style: string | null }[] = [];
+  Reflect.set(window, id, kept);
+  const unquote = (name: string): string =>
+    name
+      .trim()
+      .replace(/^(["'])(.*)\1$/, "$2")
+      .toLowerCase();
+  const web = new Set<string>();
+  for (const face of document.fonts) web.add(unquote(face.family));
+  if (web.size === 0) return 0;
+  const families = (stack: string): string[] =>
+    stack.match(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^,]+/g) ?? [];
+  const els: Element[] = [];
+  const walk = (root: Document | ShadowRoot): void => {
+    for (const el of root.querySelectorAll("*")) {
+      els.push(el);
+      if (el.shadowRoot) walk(el.shadowRoot);
+    }
+  };
+  walk(document);
+  const stacks = new Map(
+    els.map((el) => [el, getComputedStyle(el).fontFamily]),
+  );
+  for (const el of els) {
+    if (!(el instanceof HTMLElement || el instanceof SVGElement)) continue;
+    const stack = stacks.get(el) ?? "";
+    const host =
+      el.parentNode instanceof ShadowRoot ? el.parentNode.host : null;
+    const parent = el.assignedSlot ?? el.parentElement ?? host;
+    if (parent && stacks.get(parent) === stack) continue;
+    const names = families(stack).map((name) => name.trim());
+    const left = names.filter((name) => !web.has(unquote(name)));
+    if (left.length === names.length) continue;
+    kept.push({ el, style: el.getAttribute("style") });
+    el.setAttribute(
+      "style",
+      `${el.getAttribute("style") ?? ""}; font-family: ${left.join(", ") || "initial"} !important`,
+    );
+  }
+  return kept.length;
+}
+
+// Web fonts that fail to load, as a blocked font host or a slow
+// network leaves them: text draws in the next family of its stack,
+// whose metrics differ, so it fits and wraps differently. Set on the
+// elements rather than by taking out `@font-face` rules, since a
+// stylesheet from another origin can't be read, let alone edited.
+function sweepNoFonts(): SweepAxis {
+  const key = "plautus.nofonts";
+  return {
+    axis: "fonts",
+    name: "nofonts",
+    rules: TEXT_RULES,
+    when: "after-open",
+    apply: async (page) => {
+      await page.evaluate(dropWebFonts, key);
+    },
+    reset: async (page) => {
+      await page.evaluate(restoreStyle, key);
+    },
+  };
+}
+
+// Page side: classic scrollbars on every box that scrolls, and on the
+// window. WebKit draws `::-webkit-scrollbar` as a classic bar once a
+// box lays out its scrollbars again, which a moment of `overflow:
+// hidden` makes it do. Chromium launched without scrollbars, as
+// statius and Playwright launch it, draws none, so a box that scrolls
+// on the block axis also keeps a stable gutter, which Chromium sizes
+// as the bar. The `style` attributes stay on the window for
+// `restoreStyle`.
+function addScrollbars([key, css]: readonly [string, string]): number {
+  const id = Symbol.for(key);
+  if (Reflect.get(window, id) !== undefined) return 0;
+  const kept: { el: Element; style: string | null }[] = [];
+  Reflect.set(window, id, kept);
+  const sheet = document.createElement("style");
+  sheet.setAttribute("data-plautus-scrollbars", "");
+  sheet.textContent = css;
+  (document.head ?? document.documentElement).append(sheet);
+  const scrolls = (overflow: string, content: number, box: number): boolean =>
+    overflow === "scroll" || (overflow === "auto" && content > box);
+  const boxes: { el: Element; gutter: boolean }[] = [
+    { el: document.documentElement, gutter: false },
+  ];
+  const walk = (root: Document | ShadowRoot): void => {
+    for (const el of root.querySelectorAll("*")) {
+      if (el.shadowRoot) walk(el.shadowRoot);
+      const style = getComputedStyle(el);
+      if (el === document.documentElement || style.scrollbarWidth === "none")
+        continue;
+      const block = scrolls(style.overflowY, el.scrollHeight, el.clientHeight);
+      const inline = scrolls(style.overflowX, el.scrollWidth, el.clientWidth);
+      if (block || inline) boxes.push({ el, gutter: block });
+    }
+  };
+  walk(document);
+  for (const { el, gutter } of boxes) {
+    if (!(el instanceof HTMLElement || el instanceof SVGElement)) continue;
+    const style = el.getAttribute("style");
+    kept.push({ el, style });
+    el.setAttribute("style", `${style ?? ""}; overflow: hidden !important`);
+    el.getBoundingClientRect();
+    if (gutter)
+      el.setAttribute("style", `${style ?? ""}; scrollbar-gutter: stable`);
+    else if (style === null) el.removeAttribute("style");
+    else el.setAttribute("style", style);
+  }
+  return kept.length;
+}
+
+function removeScrollbars(): void {
+  document.querySelector("style[data-plautus-scrollbars]")?.remove();
+}
+
+const SCROLLBARS =
+  "::-webkit-scrollbar { width: 15px; height: 15px; background: #f1f1f1; } ::-webkit-scrollbar-thumb { background: #c1c1c1; } ::-webkit-scrollbar-corner { background: #dcdcdc; }";
+
+// Classic scrollbars, 15 px and drawn whenever a box scrolls, as
+// Windows and Linux draw them, so a layout that assumed overlay
+// scrollbars loses 15 px wherever one appears. In Chromium, which
+// draws none, only a box that scrolls loses its width; the window
+// keeps its own.
+function sweepScrollbars(): SweepAxis {
+  const key = "plautus.scrollbars";
+  return {
+    axis: "scrollbars",
+    name: "scrollbars",
+    rules: LAYOUT_RULES,
+    when: "after-open",
+    apply: async (page) => {
+      await page.evaluate(addScrollbars, [key, SCROLLBARS] as const);
+    },
+    reset: async (page) => {
+      await page.evaluate(restoreStyle, key);
+      await page.evaluate(removeScrollbars, undefined);
+    },
+  };
+}
+
+// Print media, as a page prints or saves to PDF. It reruns the layout
+// rules, rings and contrast, because a print stylesheet can hide,
+// restyle or recolor anything at the window's width.
+function sweepPrint(): SweepAxis {
+  return {
+    axis: "media",
+    name: "print",
+    rules: [...LAYOUT_RULES, "ring", "contrast"],
+    apply: (page) => page.emulateMedia({ media: "print" }),
+    reset: (page) => page.emulateMedia({ media: null }),
+  };
+}
+
+// The DevTools session that turned touch on, kept on the page object,
+// since touch outlives a navigation and the page's window doesn't.
+const COARSE = Symbol.for("plautus.coarse");
+
+function isCoarse(): boolean {
+  return (
+    matchMedia("(pointer: coarse)").matches &&
+    matchMedia("(hover: none)").matches
+  );
+}
+
+function isSession(value: unknown): value is RulesCdpSession {
+  return (
+    typeof Reflect.get(Object(value), "send") === "function" &&
+    typeof Reflect.get(Object(value), "detach") === "function"
+  );
+}
+
+async function touchSession(page: SweepPage): Promise<RulesCdpSession> {
+  if (!page.context)
+    throw new Error(
+      "plautus: the coarse sweep setting turns on touch through the page's DevTools session, and this page has no context()",
+    );
+  try {
+    return await page.context().newCDPSession(page);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new Error(
+      `plautus: the coarse sweep setting turns on touch through DevTools, which only Chromium has: ${message}`,
+      { cause: error },
+    );
+  }
+}
+
+async function touchOff(page: SweepPage): Promise<void> {
+  const session: unknown = Reflect.get(page, COARSE);
+  if (!isSession(session)) return;
+  Reflect.deleteProperty(page, COARSE);
+  try {
+    await session.send("Emulation.setTouchEmulationEnabled", {
+      enabled: false,
+    });
+  } finally {
+    await session.detach();
+  }
+}
+
+// A touch-first device: `(pointer: coarse)` and `(hover: none)` match,
+// so a stylesheet's touch layout shows, with its larger targets and
+// the controls hover would reveal. DevTools' touch emulation sets
+// both, and only Chromium's has it; a page already coarse is left as
+// it is, and one that still isn't fails rather than pass unchecked.
+function sweepCoarse(): SweepAxis {
+  return {
+    axis: "pointer",
+    name: "coarse",
+    rules: [...LAYOUT_RULES, "touch"],
+    apply: async (page) => {
+      if (isSession(Reflect.get(page, COARSE))) return;
+      if (await page.evaluate(isCoarse, undefined)) return;
+      const session = await touchSession(page);
+      Reflect.set(page, COARSE, session);
+      await session.send("Emulation.setTouchEmulationEnabled", {
+        enabled: true,
+        maxTouchPoints: 1,
+      });
+      if (await page.evaluate(isCoarse, undefined)) return;
+      await touchOff(page);
+      throw new Error(
+        "plautus: the coarse sweep setting turned on touch, and the page still doesn't match (pointer: coarse) and (hover: none)",
+      );
+    },
+    reset: touchOff,
+  };
+}
+
 interface Variant {
   readonly name: string;
   readonly axes: readonly SweepAxis[];
@@ -608,6 +851,10 @@ const SWEEP_TOKENS = [
   "rtl",
   "ltr",
   "calm",
+  "nofonts",
+  "scrollbars",
+  "print",
+  "coarse",
 ] as const;
 
 // One token's axes: none for `default`, since it is the page as it is.
@@ -638,6 +885,14 @@ export function axesOfToken(token: string): SweepAxis[] {
       return [sweepDir("ltr")];
     case "calm":
       return [sweepReducedMotion()];
+    case "nofonts":
+      return [sweepNoFonts()];
+    case "scrollbars":
+      return [sweepScrollbars()];
+    case "print":
+      return [sweepPrint()];
+    case "coarse":
+      return [sweepCoarse()];
     default:
       throw new Error(
         `plautus: a sweep setting is a width in px, a size as <width>x<height>, zoom=<factor>, or one of ${SWEEP_TOKENS.join(", ")}, not ${JSON.stringify(token)}${didYouMean(token, [...SWEEP_TOKENS])}`,

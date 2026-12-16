@@ -766,6 +766,16 @@ export async function runCheck(
         "PL_UNSUPPORTED",
         `plautus check: ${[...new Set(needs.map((entry) => entry.rule))].join(", ")} forces states through DevTools, which ${browserName} lacks: run it on chromium`,
       );
+    // The coarse axis turns on touch through DevTools too, so it stops
+    // here rather than after a launch.
+    const touch = variants.filter((variant) =>
+      variant.axes.some((axis) => axis.axis === "pointer"),
+    );
+    if (touch.length > 0)
+      throw new PlautusError(
+        "PL_UNSUPPORTED",
+        `plautus check: the ${touch.map((variant) => variant.name).join(", ")} sweep turns on touch through DevTools, which ${browserName} lacks: run it on chromium`,
+      );
   }
 
   const { browser, openPage } = await launchPage(
