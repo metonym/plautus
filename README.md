@@ -27,7 +27,7 @@ After that, a design-token change fails naming the node and what it did:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/metonym/plautus/master/.github/assets/drift-dark.svg">
-  <img alt="statius test after a design-token change: toMatchBaseline passes the aria tree, fails the pixels at 0.47% with a diff sheet, and names in the layout the card's width, height, radius 8 to 6 px and padding 16 to 20 px, the price's offset and gray, and the search box moved 8 px; toHold contrast fails the price at 2.85:1 against 4.5:1" src="https://raw.githubusercontent.com/metonym/plautus/master/.github/assets/drift-light.svg">
+  <img alt="statius test after a design-token change: toMatchBaseline passes the aria tree, fails the pixels at 0.47% with a diff sheet, and names in the layout the card's width, height, radius 8 to 6 px and padding 16 to 20 px, the price's offset and gray, and the search box moved 8 px; toHold('contrast') fails the price at 2.85:1 against 4.5:1" src="https://raw.githubusercontent.com/metonym/plautus/master/.github/assets/drift-light.svg">
 </picture>
 
 That's one card restyled by a token change: radius, padding,
