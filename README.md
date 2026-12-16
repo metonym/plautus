@@ -11,7 +11,7 @@ Each rule names the principle it comes from,
 so a failure says why it matters:
 
 ```text
-expect(received).toBeAligned(options)
+expect(received).toHold("aligned", options)
 ✗ 1 of 2 elements off the baseline edge
 
   body > div.row:nth-of-type(1) > button:nth-of-type(2): baseline at 47px, 3px from body > div.row:nth-of-type(1) > button:nth-of-type(1) at 44px
@@ -73,10 +73,8 @@ test("contrast", async ({ page }) => {
 });
 
 test("design rules", async ({ page }) => {
-  await parity(page).toFitText();
-  await parity(page).toBeClickable();
-  await parity(page).toHaveTargetSize();
-  await parity(page.locator("nav a")).toBeAligned({ edge: "baseline" });
+  await parity(page).toHold(["fits", "clickable", "target"]);
+  await parity(page.locator("nav a")).toHold("aligned", { edge: "baseline" });
 });
 ```
 

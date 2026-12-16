@@ -24,7 +24,7 @@ import type {
   TouchOptions,
 } from "./rules.ts";
 
-/** An edge `toBeAligned` holds elements to. */
+/** An edge the `aligned` rule holds elements to. */
 export type RuleEdge =
   | "inline-start"
   | "inline-end"
@@ -191,7 +191,7 @@ export type RuleStep =
   | "frame"
   | "clear";
 
-// The design tokens `toUseTokens` allows, as CSS values; `null` leaves
+// The design tokens the `tokens` rule allows, as CSS values; `null` leaves
 // a kind unchecked unless the root's custom properties hold some.
 export interface RuleTokens {
   readonly colors: readonly string[] | null;
@@ -258,6 +258,12 @@ export interface RuleResult {
   readonly active?: RuleActive | null;
   /** How many elements past `max` went unchecked. */
   readonly past?: number;
+  /** In a batch, each job's own count, in job order. */
+  readonly outcomes?: readonly {
+    readonly checked: number;
+    readonly summary: string;
+    readonly past: number;
+  }[];
   /**
    * `frame`: with each other stop the frame holds focused, the frame's
    * look, and that stop's own at rest and focused.
@@ -2315,7 +2321,7 @@ export async function measureRules(
 
   const checkTokens = (): RuleResult => {
     const tokens = request.tokens;
-    if (!tokens) throw new Error("plautus: toUseTokens needs tokens");
+    if (!tokens) throw new Error("plautus: the tokens rule needs tokens");
     const probe = document.createElement("div");
     probe.style.cssText = "position: absolute; visibility: hidden";
     document.body.append(probe);
@@ -3014,6 +3020,7 @@ export async function measureRules(
   let summary = "";
   const problems: RuleProblem[] = [];
   const hover: RuleHover[] = [];
+  const outcomes: { checked: number; summary: string; past: number }[] = [];
   for (const job of request.jobs) {
     request = job;
     tolerance = job.tolerance;
@@ -3022,10 +3029,15 @@ export async function measureRules(
     const result = await runResting(job.rule);
     checked += result.checked;
     if (summary === "") summary = result.summary;
+    outcomes.push({
+      checked: result.checked,
+      summary: result.summary,
+      past: result.past ?? 0,
+    });
     for (const entry of result.hover)
       hover.push({ ...entry, problem: { ...entry.problem, rule: job.rule } });
     for (const problem of result.problems)
       problems.push({ ...problem, rule: job.rule });
   }
-  return { checked, problems, summary, hover };
+  return { checked, problems, summary, hover, outcomes };
 }

@@ -26,12 +26,7 @@ import {
   significant,
 } from "./report.ts";
 import { isRuleJob } from "./rules-page.ts";
-import {
-  findRuleProblemsMany,
-  type RuleFinding,
-  type RuleName,
-  RULES,
-} from "./rules.ts";
+import { audit, type RuleFinding, type RuleName, RULES } from "./rules.ts";
 import { settlePage } from "./settle.ts";
 import { didYouMean } from "./suggest.ts";
 import {
@@ -319,7 +314,7 @@ async function collectVariant(
       });
       let found: RuleFinding[];
       try {
-        found = await findRuleProblemsMany(scope, jobs);
+        found = await audit(scope, jobs);
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         const rules = jobs.map((job) => job.rule).join(", ");

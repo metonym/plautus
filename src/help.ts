@@ -105,12 +105,12 @@ ${example(p, "fail when the page shifts on mount", "plautus check http://localho
 ${p.bold("Usage")}
   plautus why <rule> [options]
 
-  Names a rule by its short name (aligned) or matcher (toBeAligned)
-  and prints the principle its failures end with.
+  Names a rule (aligned) and prints the principle its failures end
+  with, and the matcher call that holds a scope to it.
 
 ${p.bold("Examples")}
 ${example(p, "the pitch rule", "plautus why pitch")}
-${example(p, "by matcher name, as JSON", "plautus why toFitText --json")}`,
+${example(p, "as JSON", "plautus why fits --json")}`,
 };
 
 export function helpText(command: Command | undefined, paint: Paint): string {

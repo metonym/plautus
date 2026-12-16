@@ -137,9 +137,11 @@ export type {
   PitchOptions,
   ProximityOptions,
   ReadableOptions,
+  RuleArgs,
   RuleDefaults,
   RuleEdge,
   RuleFinding,
+  RuleJob,
   RuleName,
   RuleOptions,
   RulePrinciple,
@@ -147,6 +149,7 @@ export type {
   RuleScope,
   RulesLocator,
   RulesPage,
+  RuleSpec,
   RuleState,
   SingleRingOptions,
   SpacingOptions,
@@ -157,7 +160,7 @@ export type {
   TokensOptions,
   TouchOptions,
 } from "./rules.ts";
-export { configure, findRuleProblems, RULES } from "./rules.ts";
+export { audit, configure, hold, RULES } from "./rules.ts";
 export type {
   SettleLocator,
   SettleOptions,

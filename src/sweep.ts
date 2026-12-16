@@ -20,9 +20,9 @@ import {
 } from "./baseline.ts";
 import { processEnv } from "./env.ts";
 import { count, failureMessage } from "./message.ts";
-import { defaultsOf, isStepped, unreadKey } from "./rules-page.ts";
+import { defaultsOf, isRuleJob, isStepped, unreadKey } from "./rules-page.ts";
 import {
-  findRuleProblems,
+  audit,
   principleLine,
   type RuleDefaults,
   type RuleName,
@@ -731,10 +731,16 @@ async function collectSweep<P extends SweepPage>(
   const runRule = async (variant: Variant, entry: SweepRule): Promise<void> => {
     const scope =
       entry.scope ?? (entry.rule === "ring" ? RING_GROUPS : undefined);
-    const findings = await findRuleProblems(
+    const job = {
+      rule: entry.rule,
+      options: { ...defaults, ...entry.options },
+    };
+    // invariant: sweepRules checked each entry's keys against its rule,
+    // and the defaults are keys every rule reads.
+    if (!isRuleJob(job)) throw new Error(`plautus: ${entry.rule}: bad options`);
+    const findings = await audit(
       scope === undefined ? page : page.locator(scope),
-      entry.rule,
-      { ...defaults, ...entry.options },
+      [job],
     );
     for (const finding of findings) {
       const named: SweepEntry = { variant: variant.name, ...finding };

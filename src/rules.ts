@@ -33,8 +33,6 @@ export type { RuleEdge, RuleName } from "./rules-page.ts";
 
 /** The principle a rule enforces, which its failure names. */
 export interface RulePrinciple {
-  /** The matcher that holds a scope to the rule. */
-  readonly matcher: string;
   /** The design idea, as a failure names it: `Alignment`. */
   readonly name: string;
   /** Where the idea comes from, short: `Gestalt continuity`. */
@@ -46,27 +44,24 @@ export interface RulePrinciple {
 }
 
 /**
- * Every rule by its name, the one a sweep, the CLI and a finding use:
- * the matcher that spells it for `expect`, and the principle, source
- * and cost a failure ends with.
+ * Every rule by its name, the one `toHold`, a sweep, the CLI and a
+ * finding use, with the principle, source and cost a failure
+ * ends with.
  */
 export const RULES: Readonly<Record<RuleName, RulePrinciple>> = {
   aligned: {
-    matcher: "toBeAligned",
     name: "Alignment",
     principle: "Gestalt continuity",
     source: "Gestalt law of good continuation (Wertheimer, 1923)",
     why: "edges that line up read as one group; one a pixel off reads as a mistake",
   },
   pitch: {
-    matcher: "toKeepPitch",
     name: "Rhythm",
     principle: "Gestalt similarity",
     source: "Gestalt law of similarity (Wertheimer, 1923)",
     why: "rows at one pitch read as one list; a row off it reads as something else",
   },
   fits: {
-    matcher: "toFitText",
     name: "Legibility",
     principle: "WCAG 1.4.4, 1.3.1",
     source:
@@ -74,28 +69,24 @@ export const RULES: Readonly<Record<RuleName, RulePrinciple>> = {
     why: "text cut off or spilling out can't be read, and cut text needs its full value in reach",
   },
   borders: {
-    matcher: "toHaveNoNestedBorders",
     name: "Common region",
     principle: "Gestalt",
     source: "Gestalt law of common region (Palmer, 1992)",
     why: "a box groups what it holds; a box in a box on one layer groups nothing new",
   },
   overflow: {
-    matcher: "toHaveNoPageOverflow",
     name: "Reflow",
     principle: "WCAG 1.4.10",
     source: "https://www.w3.org/WAI/WCAG22/Understanding/reflow",
     why: "content reflows to the window, down to 320 px wide, without a sideways scroll",
   },
   ring: {
-    matcher: "toHaveSingleRing",
     name: "Focus visible",
     principle: "WCAG 2.4.7",
     source: "https://www.w3.org/WAI/WCAG22/Understanding/focus-visible",
     why: "one ring says where focus or the selection is; two say nothing",
   },
   clickable: {
-    matcher: "toBeClickable",
     name: "Operability",
     principle: "WCAG 2.5.8, Fitts's law",
     source:
@@ -103,14 +94,12 @@ export const RULES: Readonly<Record<RuleName, RulePrinciple>> = {
     why: "a click lands on what covers a control, not on the control it shows",
   },
   states: {
-    matcher: "toHoldBoxAcrossStates",
     name: "Stability",
     principle: "nothing moves under the user",
     source: "https://web.dev/articles/cls",
     why: "a box that moves on hover, focus or press moves what the pointer aims at",
   },
   tokens: {
-    matcher: "toUseTokens",
     name: "Consistency",
     principle: "Nielsen #4",
     source:
@@ -118,21 +107,18 @@ export const RULES: Readonly<Record<RuleName, RulePrinciple>> = {
     why: "a value off the tokens is a one-off that drifts from every other screen",
   },
   spacing: {
-    matcher: "toFollowSpacingScale",
     name: "Rhythm",
     principle: "spacing scale",
     source: "a modular spacing scale, as design systems set one in 4 px steps",
     why: "space on one scale repeats; a step off it reads as a mistake",
   },
   proximity: {
-    matcher: "toGroupByProximity",
     name: "Proximity",
     principle: "Gestalt proximity",
     source: "Gestalt law of proximity (Wertheimer, 1923)",
     why: "what sits close reads as one group, so groups need more space between them than inside",
   },
   target: {
-    matcher: "toHaveTargetSize",
     name: "Target size",
     principle: "WCAG 2.5.8, Fitts's law",
     source:
@@ -140,28 +126,24 @@ export const RULES: Readonly<Record<RuleName, RulePrinciple>> = {
     why: "a small target beside another is slow to hit, and a miss lands on its neighbor",
   },
   readable: {
-    matcher: "toHaveReadableText",
     name: "Legibility",
     principle: "WCAG 1.4.8",
     source: "https://www.w3.org/WAI/WCAG22/Understanding/visual-presentation",
     why: "small text strains the eye, and a long line loses the reader at each return",
   },
   scroll: {
-    matcher: "toHaveNoStrayScroll",
     name: "Clarity",
     principle: "no accidental affordances",
     source: "signifiers (Norman, The Design of Everyday Things, 2013)",
     why: "a scrollbar that scrolls a few pixels promises content that isn't there",
   },
   images: {
-    matcher: "toHaveSharpImages",
     name: "Fidelity",
     principle: "an image at its own pixels",
     source: "https://web.dev/articles/serve-responsive-images",
     why: "an upscaled image blurs, a stretched one distorts, and an oversized one costs bytes nobody sees",
   },
   focus: {
-    matcher: "toShowFocus",
     name: "Focus visible",
     principle: "WCAG 2.4.7, 1.4.11, 2.4.11",
     source:
@@ -169,14 +151,12 @@ export const RULES: Readonly<Record<RuleName, RulePrinciple>> = {
     why: "a keyboard user finds focus only by its change, and only where nothing covers it",
   },
   still: {
-    matcher: "toHoldStill",
     name: "Stability",
     principle: "CLS",
     source: "https://web.dev/articles/cls",
     why: "content that moves once shown loses the reader's place, or takes the wrong click",
   },
   order: {
-    matcher: "toFollowReadingOrder",
     name: "Meaningful sequence",
     principle: "WCAG 2.4.3, 1.3.2",
     source:
@@ -184,7 +164,6 @@ export const RULES: Readonly<Record<RuleName, RulePrinciple>> = {
     why: "Tab that jumps around the screen loses a keyboard user",
   },
   motion: {
-    matcher: "toRespectReducedMotion",
     name: "Reduced motion",
     principle: "WCAG 2.3.3",
     source:
@@ -192,7 +171,6 @@ export const RULES: Readonly<Record<RuleName, RulePrinciple>> = {
     why: "animation the user asked to reduce still moves what they cannot stop",
   },
   touch: {
-    matcher: "toWorkOnTouch",
     name: "Operability",
     principle: "WCAG 1.4.13",
     source:
@@ -258,7 +236,7 @@ const BUILT_IN: ResolvedDefaults = {
 };
 
 // The suite's defaults: one object a setup file sets once, so every
-// matcher, `findRuleProblems` and `sweepRules` read the same.
+// `toHold`, `audit` and `sweepRules` read the same.
 const suite: { defaults: ResolvedDefaults } = { defaults: BUILT_IN };
 
 function resolve(base: ResolvedDefaults, over: RuleDefaults): ResolvedDefaults {
@@ -281,23 +259,23 @@ function resolve(base: ResolvedDefaults, over: RuleDefaults): ResolvedDefaults {
 /**
  * Sets what every rule reads for the rest of the process, over the
  * built-in defaults: call it once in a suite's setup. A call replaces
- * the last one, and options passed to a matcher win over both.
+ * the last one, and options passed with a rule win over both.
  */
 export function configure(defaults: RuleDefaults): void {
   suite.defaults = resolve(BUILT_IN, defaults);
 }
 
-/** A state `toHoldBoxAcrossStates` forces on an element. */
+/** A state the `states` rule forces on an element. */
 export type RuleState =
   "hover" | "focus" | "active" | "focus-visible" | "focus-within";
 
-/** Options for `toHoldBoxAcrossStates`. */
+/** Options for the `states` rule. */
 export interface StatesOptions extends RuleDefaults {
   /** The states to force, one at a time. Default hover, focus, active. */
   readonly states?: readonly RuleState[];
 }
 
-/** Options for `toUseTokens`; a kind left out isn't checked. */
+/** Options for the `tokens` rule; a kind left out isn't checked. */
 export interface TokensOptions extends RuleDefaults {
   /** The colors allowed, as any CSS color. */
   readonly colors?: readonly string[];
@@ -315,7 +293,7 @@ export interface TokensOptions extends RuleDefaults {
   readonly fromRoot?: boolean;
 }
 
-/** Options for `toFollowSpacingScale`. */
+/** Options for the `spacing` rule. */
 export interface SpacingOptions extends RuleDefaults {
   /**
    * The steps padding, margin and gap may take, in CSS px.
@@ -324,7 +302,7 @@ export interface SpacingOptions extends RuleDefaults {
   readonly scale?: readonly number[];
 }
 
-/** Options for `toGroupByProximity`. */
+/** Options for the `proximity` rule. */
 export interface ProximityOptions extends RuleDefaults {
   /** The items in each group. Default its children. */
   readonly items?: string;
@@ -335,13 +313,13 @@ export interface ProximityOptions extends RuleDefaults {
   readonly ratio?: number;
 }
 
-/** Options for `toHaveTargetSize`. */
+/** Options for the `target` rule. */
 export interface TargetSizeOptions extends RuleDefaults {
   /** The least width and height, in CSS px. Default 24. */
   readonly min?: number;
 }
 
-/** Options for `toHaveReadableText`. */
+/** Options for the `readable` rule. */
 export interface ReadableOptions extends RuleDefaults {
   /** The smallest text, in CSS px. Default 12. */
   readonly minPx?: number;
@@ -349,13 +327,13 @@ export interface ReadableOptions extends RuleDefaults {
   readonly maxLineChars?: number;
 }
 
-/** Options for `toHaveNoStrayScroll`. */
+/** Options for the `scroll` rule. */
 export interface StrayScrollOptions extends RuleDefaults {
   /** The most a stray scroll moves, in CSS px. Default 4. */
   readonly maxPx?: number;
 }
 
-/** Options for `toWorkOnTouch`. */
+/** Options for the `touch` rule. */
 export interface TouchOptions extends RuleDefaults {
   /**
    * The most hidden controls to probe with a forced hover. Default
@@ -364,19 +342,19 @@ export interface TouchOptions extends RuleDefaults {
   readonly max?: number;
 }
 
-/** Options for `toShowFocus` and `toFollowReadingOrder`. */
+/** Options for the `focus` and `order` rules. */
 export interface TabOptions extends RuleDefaults {
   /** The most focus stops to Tab through. Default every one. */
   readonly max?: number;
 }
 
-/** Options for `toHoldStill`. */
+/** Options for the `still` rule. */
 export interface HoldStillOptions extends RuleDefaults {
   /** How long the page must hold still, in ms. Default 300. */
   readonly ms?: number;
 }
 
-/** Options for `toBeAligned`. */
+/** Options for the `aligned` rule. */
 export interface AlignedOptions extends RuleDefaults {
   /** The edge the elements share. */
   readonly edge: RuleEdge;
@@ -388,7 +366,7 @@ export interface AlignedOptions extends RuleDefaults {
   readonly ink?: boolean;
 }
 
-/** Options for `toKeepPitch`. */
+/** Options for the `pitch` rule. */
 export interface PitchOptions extends RuleDefaults {
   /** The grid the pitch is a multiple of, in CSS px. Default 4. */
   readonly grid?: number;
@@ -396,13 +374,13 @@ export interface PitchOptions extends RuleDefaults {
   readonly skip?: string;
 }
 
-/** Options for `toHaveNoPageOverflow`. */
+/** Options for the `overflow` rule. */
 export interface PageOverflowOptions extends RuleDefaults {
   /** A page taller than the window fails too. Default `false`. */
   readonly vertical?: boolean;
 }
 
-/** Options for `toHaveSingleRing`. */
+/** Options for the `ring` rule. */
 export interface SingleRingOptions extends RuleDefaults {
   /** Child components whose rings the scope doesn't own. */
   readonly skip?: string;
@@ -478,15 +456,15 @@ export interface RulesPage {
   ): Promise<unknown>;
   viewportSize(): { readonly width: number; readonly height: number } | null;
   readonly mouse: { move(x: number, y: number): Promise<void> };
-  /** `toShowFocus` and `toFollowReadingOrder` press Tab. */
+  /** The `focus` and `order` rules press Tab. */
   readonly keyboard?: { press(key: string): Promise<void> };
-  /** `toHoldBoxAcrossStates` forces states through DevTools. */
+  /** The `states` rule forces states through DevTools. */
   context?(): {
     newCDPSession(page: RulesPage): Promise<RulesCdpSession>;
   };
 }
 
-/** The slice of a DevTools session `toHoldBoxAcrossStates` uses. */
+/** The slice of a DevTools session the `states` rule uses. */
 export interface RulesCdpSession {
   send(
     method: string,
@@ -559,7 +537,7 @@ function request(
   // pass as the default instead of failing where it was written.
   if (options.ratio !== undefined && !(options.ratio > 0))
     throw new Error(
-      `plautus: ${RULES[rule].matcher}: ratio is how many times wider the gap between groups must be, so it is above 0, not ${options.ratio}`,
+      `plautus: ${rule}: ratio is how many times wider the gap between groups must be, so it is above 0, not ${options.ratio}`,
     );
   return {
     rule,
@@ -826,7 +804,7 @@ async function holdStates(steps: Steps): Promise<RuleResult> {
   const states = steps.options.states ?? ["hover", "focus", "active"];
   if (!page.context)
     throw new Error(
-      "plautus: toHoldBoxAcrossStates forces states through the page's DevTools session, and this page has no context()",
+      "plautus: the states rule forces states through the page's DevTools session, and this page has no context()",
     );
   const session = await page.context().newCDPSession(page);
   const { marks = [] } = await stepOf(steps, "mark");
@@ -887,7 +865,7 @@ async function workOnTouch(steps: Steps): Promise<RuleResult> {
   const { page } = steps;
   if (!page.context)
     throw new Error(
-      "plautus: toWorkOnTouch forces hover through the page's DevTools session, and this page has no context()",
+      "plautus: the touch rule forces hover through the page's DevTools session, and this page has no context()",
     );
   // Only touch maps commands, so the rest of rules.ts loads without it.
   const { mapLimit } = await import("./bounded.ts");
@@ -1480,21 +1458,7 @@ async function collect(
   };
 }
 
-/**
- * Runs one rule on a scope and returns what it found instead of
- * failing, so a sweep can report every finding at once. A scope with
- * nothing to check returns none.
- */
-export async function findRuleProblems<R extends RuleName>(
-  scope: RuleScope,
-  rule: R,
-  options?: RuleOptions<R>,
-): Promise<RuleFinding[]> {
-  const { findings } = await collect(scope, rule, options ?? {});
-  return [...findings];
-}
-
-/** One rule in a batch: its name and the options it is held to. */
+/** One rule and the options it is held to. */
 export type RuleJob = {
   readonly [R in RuleName]: {
     readonly rule: R;
@@ -1502,46 +1466,88 @@ export type RuleJob = {
   };
 }[RuleName];
 
+/** A rule by its name, or with the options it is held to. */
+export type RuleSpec = RuleName | RuleJob;
+
 /**
- * Runs several rules on a scope in one page measurement where
- * they rest, so a sweep or a CLI check pays one walk for the
- * page-wide set. Stepped rules run as they do alone, after.
+ * The rules `toHold`, `audit` and `hold` take: one rule and its
+ * options, `("aligned", { edge: "top" })`, or a list of
+ * rules, `(["fits", { rule: "target", options: { min: 44 } }])`.
  */
-export async function findRuleProblemsMany(
+export type RuleArgs =
+  | {
+      readonly [R in RuleName]: [rule: R, options?: RuleOptions<R>];
+    }[RuleName]
+  | [rules: readonly RuleSpec[]];
+
+interface Job {
+  readonly rule: RuleName;
+  readonly options: AnyOptions;
+}
+
+function isRuleName(value: unknown): value is RuleName {
+  return typeof value === "string" && Object.hasOwn(RULES, value);
+}
+
+// The arguments come from JavaScript and agents too, so a rule name
+// the compiler would have caught is checked here, with the list.
+function jobsOf(args: RuleArgs): Job[] {
+  const [rules, options] = args;
+  const specs: readonly unknown[] =
+    typeof rules === "string" ? [{ rule: rules, options }] : rules;
+  if (specs.length === 0) throw new Error("plautus: no rules to hold");
+  return specs.map((spec) => {
+    const job: unknown = typeof spec === "string" ? { rule: spec } : spec;
+    const rule: unknown = isRecord(job) ? job.rule : job;
+    if (!isRuleName(rule)) {
+      throw new Error(
+        `plautus: no rule named ${JSON.stringify(rule)}; the rules are ${Object.keys(RULES).join(", ")}`,
+      );
+    }
+    const given: unknown = isRecord(job) ? job.options : undefined;
+    return { rule, options: isRecord(given) ? given : {} };
+  });
+}
+
+// Each job's outcome, in job order, and every finding. Resting rules
+// share one walk, so several cost one measurement; a rule listed twice
+// and the stepped rules run alone, after.
+async function collectMany(
   scope: RuleScope,
-  jobs: readonly RuleJob[],
-): Promise<RuleFinding[]> {
+  jobs: readonly Job[],
+): Promise<{ outcomes: Collected[]; findings: RuleFinding[] }> {
+  const outcomes = new Map<number, Collected>();
   const findings: RuleFinding[] = [];
-  const resting = jobs.filter((job) => !isStepped(job.rule));
-  const first = resting[0];
-  if (first) {
+  const named = new Set<RuleName>();
+  const batch: number[] = [];
+  for (const [index, job] of jobs.entries()) {
+    if (isStepped(job.rule) || named.has(job.rule)) continue;
+    named.add(job.rule);
+    batch.push(index);
+  }
+  if (batch.length > 1) {
+    const resting = batch.map((index) => jobs[index]).filter(isJob);
     const locator = toLocator(scope);
-    const requests = resting.map((job) => {
-      const options = job.options ?? {};
-      return request(job.rule, options, resolve(suite.defaults, options));
-    });
-    const firstOptions = first.options ?? {};
+    const settings = resting.map((job) => resolve(suite.defaults, job.options));
+    const requests = resting.map((job, at) =>
+      request(job.rule, job.options, settings[at] ?? suite.defaults),
+    );
+    const [first] = requests;
+    if (first === undefined) throw new Error("plautus: empty batch");
     const result: RuleResult = await locator.evaluateAll(measureRules, {
-      ...request(
-        first.rule,
-        firstOptions,
-        resolve(suite.defaults, firstOptions),
-      ),
+      ...first,
       jobs: requests,
     });
     const problems: RuleProblem[] = [...result.problems];
     if (result.hover.length > 0) {
       const settingsByRule = new Map(
-        resting.map((job) => [
-          job.rule,
-          resolve(suite.defaults, job.options ?? {}),
-        ]),
+        resting.map((job, at) => [job.rule, settings[at] ?? suite.defaults]),
       );
       await appendHoverProblemsByRule(
         pageOf(scope, locator),
         result.hover,
         first.rule,
-        (rule) => settingsByRule.get(rule) ?? resolve(suite.defaults, {}),
+        (rule) => settingsByRule.get(rule) ?? suite.defaults,
         problems,
       );
     }
@@ -1556,14 +1562,55 @@ export async function findRuleProblemsMany(
         rule: problem.rule ?? first.rule,
       });
     }
+    for (const [at, index] of batch.entries()) {
+      const job = resting[at];
+      const own = result.outcomes?.[at];
+      if (job === undefined || own === undefined) continue;
+      outcomes.set(index, {
+        ...own,
+        findings: findings.filter((finding) => finding.rule === job.rule),
+      });
+    }
   }
-  for (const job of jobs) {
-    if (isStepped(job.rule))
-      findings.push(
-        ...(await findRuleProblems(scope, job.rule, job.options ?? {})),
-      );
+  for (const [index, job] of jobs.entries()) {
+    if (outcomes.has(index)) continue;
+    const outcome = await collect(scope, job.rule, job.options);
+    outcomes.set(index, outcome);
+    findings.push(...outcome.findings);
   }
-  return findings;
+  return {
+    outcomes: jobs.map(
+      (_, index) =>
+        outcomes.get(index) ?? {
+          checked: 0,
+          summary: "",
+          findings: [],
+          past: 0,
+        },
+    ),
+    findings,
+  };
+}
+
+function isJob(job: Job | undefined): job is Job {
+  return job !== undefined;
+}
+
+/**
+ * Runs rules on a scope and returns every finding instead of failing,
+ * so a sweep, a script or an agent reads them all at once. Takes what
+ * `toHold` takes; a scope with nothing to check returns none. Resting
+ * rules share one walk of the page.
+ *
+ * ```ts
+ * const findings = await audit(page, ["fits", "overflow", "clickable"]);
+ * ```
+ */
+export async function audit(
+  scope: RuleScope,
+  ...args: RuleArgs
+): Promise<RuleFinding[]> {
+  return (await collectMany(scope, jobsOf(args))).findings;
 }
 
 /**
@@ -1747,294 +1794,125 @@ function ruleFailure(
   };
 }
 
-function matchRule(
-  state: ExpectMatcherState,
+// Several rules print one block each under one hint, failing rules
+// only, so a failure reads as a single rule's would.
+function compose(hint: string, failures: readonly Failure[]): string {
+  return failures
+    .map((failure, at) =>
+      at === 0
+        ? failureMessage(hint, failure)
+        : failureMessage("", failure).replace(/^\n/, ""),
+    )
+    .join("\n\n");
+}
+
+interface Held {
+  readonly pass: boolean;
+  readonly findings: readonly RuleFinding[];
+  readonly failures: readonly Failure[];
+}
+
+async function holdJobs(scope: RuleScope, jobs: readonly Job[]): Promise<Held> {
+  const { outcomes, findings } = await collectMany(scope, jobs);
+  const results = jobs.map((job, at) =>
+    ruleFailure(
+      job.rule,
+      outcomes[at] ?? { checked: 0, summary: "", findings: [], past: 0 },
+      job.options,
+    ),
+  );
+  const pass = results.every((result) => result.pass);
+  return {
+    pass,
+    findings,
+    failures: results
+      .filter((result) => pass || !result.pass)
+      .map((result) => result.failure),
+  };
+}
+
+const callOf = (args: RuleArgs): string => {
+  const [rules, options] = args;
+  if (typeof rules !== "string") return "rules";
+  return options === undefined
+    ? JSON.stringify(rules)
+    : `${JSON.stringify(rules)}, options`;
+};
+
+/**
+ * Holds a scope to rules and throws when one breaks, with the message
+ * `toHold` prints, for a script or an agent outside `expect`. Takes
+ * what `toHold` takes.
+ *
+ * ```ts
+ * await hold(page.locator(".toolbar"), "aligned", { edge: "top" });
+ * ```
+ */
+export async function hold(scope: RuleScope, ...args: RuleArgs): Promise<void> {
+  const held = await holdJobs(scope, jobsOf(args));
+  if (!held.pass)
+    throw new Error(compose(`hold(scope, ${callOf(args)})`, held.failures));
+}
+
+function toHold(
+  this: ExpectMatcherState,
   received: unknown,
-  rule: RuleName,
-  options: AnyOptions,
-  expected = "",
+  ...args: RuleArgs
 ): MatcherReturnType | Promise<MatcherReturnType> {
-  const name = RULES[rule].matcher;
-  const hint = state.utils.matcherHint(name, "received", expected, {
-    isNot: state.isNot,
+  const name = "toHold";
+  const hint = this.utils.matcherHint(name, "received", callOf(args), {
+    isNot: this.isNot,
+  });
+  const fail = (failure: Failure): MatcherReturnType => ({
+    pass: false,
+    name,
+    actual: received,
+    message: () => failureMessage(hint, failure),
   });
   if (!isScope(received)) {
-    return {
-      pass: false,
-      name,
-      actual: received,
-      message: () =>
-        failureMessage(hint, {
-          verdict: `${name} measures a page, a locator, or locators`,
-          footer: "pass the page, or the locator for what to hold",
-        }),
-    };
+    return fail({
+      verdict: `${name} measures a page, a locator, or locators`,
+      footer: "pass the page, or the locator for what to hold",
+    });
   }
-  return collect(received, rule, options).then(
-    (outcome): MatcherReturnType => {
-      const { pass, failure } = ruleFailure(rule, outcome, options);
-      return {
-        pass,
-        name,
-        actual: outcome.findings,
-        message: () => failureMessage(hint, failure),
-      };
-    },
+  let jobs: Job[];
+  try {
+    jobs = jobsOf(args);
+  } catch (error) {
+    return fail({
+      verdict: "Couldn't read the rules",
+      body: [
+        `  ${String(error instanceof Error ? error.message : error).replace(/^plautus: /, "")}`,
+      ],
+    });
+  }
+  const [only] = jobs;
+  return holdJobs(received, jobs).then(
+    (held): MatcherReturnType => ({
+      pass: held.pass,
+      name,
+      actual: held.findings,
+      message: () => compose(hint, held.failures),
+    }),
     (error: unknown): MatcherReturnType => {
       const reason = error instanceof Error ? error.message : String(error);
-      return {
-        pass: false,
-        name,
-        actual: received,
-        message: () =>
-          failureMessage(hint, {
-            verdict: `Couldn't measure ${RULES[rule].name.toLowerCase()}`,
-            body: [`  ${reason.replace(/^plautus: /, "")}`],
-          }),
-      };
+      return fail({
+        verdict:
+          jobs.length === 1 && only !== undefined
+            ? `Couldn't measure ${RULES[only.rule].name.toLowerCase()}`
+            : "Couldn't measure the rules",
+        body: [`  ${reason.replace(/^plautus: /, "")}`],
+      });
     },
   );
 }
 
-function toBeAligned(
-  this: ExpectMatcherState,
-  received: unknown,
-  options: AlignedOptions,
-): MatcherReturnType | Promise<MatcherReturnType> {
-  return matchRule(this, received, "aligned", options, "options");
-}
-
-function toKeepPitch(
-  this: ExpectMatcherState,
-  received: unknown,
-  options: PitchOptions = {},
-): MatcherReturnType | Promise<MatcherReturnType> {
-  return matchRule(this, received, "pitch", options);
-}
-
-function toFitText(
-  this: ExpectMatcherState,
-  received: unknown,
-  options: RuleDefaults = {},
-): MatcherReturnType | Promise<MatcherReturnType> {
-  return matchRule(this, received, "fits", options);
-}
-
-function toHaveNoNestedBorders(
-  this: ExpectMatcherState,
-  received: unknown,
-  options: RuleDefaults = {},
-): MatcherReturnType | Promise<MatcherReturnType> {
-  return matchRule(this, received, "borders", options);
-}
-
-function toHaveNoPageOverflow(
-  this: ExpectMatcherState,
-  received: unknown,
-  options: PageOverflowOptions = {},
-): MatcherReturnType | Promise<MatcherReturnType> {
-  return matchRule(this, received, "overflow", options);
-}
-
-function toHaveSingleRing(
-  this: ExpectMatcherState,
-  received: unknown,
-  options: SingleRingOptions = {},
-): MatcherReturnType | Promise<MatcherReturnType> {
-  return matchRule(this, received, "ring", options);
-}
-
-function toBeClickable(
-  this: ExpectMatcherState,
-  received: unknown,
-  options: RuleDefaults = {},
-): MatcherReturnType | Promise<MatcherReturnType> {
-  return matchRule(this, received, "clickable", options);
-}
-
-function toHoldBoxAcrossStates(
-  this: ExpectMatcherState,
-  received: unknown,
-  options: StatesOptions = {},
-): MatcherReturnType | Promise<MatcherReturnType> {
-  return matchRule(this, received, "states", options);
-}
-
-function toUseTokens(
-  this: ExpectMatcherState,
-  received: unknown,
-  options: TokensOptions,
-): MatcherReturnType | Promise<MatcherReturnType> {
-  return matchRule(this, received, "tokens", options, "options");
-}
-
-function toFollowSpacingScale(
-  this: ExpectMatcherState,
-  received: unknown,
-  options: SpacingOptions = {},
-): MatcherReturnType | Promise<MatcherReturnType> {
-  return matchRule(this, received, "spacing", options);
-}
-
-function toGroupByProximity(
-  this: ExpectMatcherState,
-  received: unknown,
-  options: ProximityOptions = {},
-): MatcherReturnType | Promise<MatcherReturnType> {
-  return matchRule(this, received, "proximity", options);
-}
-
-function toHaveTargetSize(
-  this: ExpectMatcherState,
-  received: unknown,
-  options: TargetSizeOptions = {},
-): MatcherReturnType | Promise<MatcherReturnType> {
-  return matchRule(this, received, "target", options);
-}
-
-function toHaveReadableText(
-  this: ExpectMatcherState,
-  received: unknown,
-  options: ReadableOptions = {},
-): MatcherReturnType | Promise<MatcherReturnType> {
-  return matchRule(this, received, "readable", options);
-}
-
-function toHaveNoStrayScroll(
-  this: ExpectMatcherState,
-  received: unknown,
-  options: StrayScrollOptions = {},
-): MatcherReturnType | Promise<MatcherReturnType> {
-  return matchRule(this, received, "scroll", options);
-}
-
-function toHaveSharpImages(
-  this: ExpectMatcherState,
-  received: unknown,
-  options: RuleDefaults = {},
-): MatcherReturnType | Promise<MatcherReturnType> {
-  return matchRule(this, received, "images", options);
-}
-
-function toShowFocus(
-  this: ExpectMatcherState,
-  received: unknown,
-  options: TabOptions = {},
-): MatcherReturnType | Promise<MatcherReturnType> {
-  return matchRule(this, received, "focus", options);
-}
-
-function toHoldStill(
-  this: ExpectMatcherState,
-  received: unknown,
-  options: HoldStillOptions = {},
-): MatcherReturnType | Promise<MatcherReturnType> {
-  return matchRule(this, received, "still", options);
-}
-
-function toFollowReadingOrder(
-  this: ExpectMatcherState,
-  received: unknown,
-  options: TabOptions = {},
-): MatcherReturnType | Promise<MatcherReturnType> {
-  return matchRule(this, received, "order", options);
-}
-
-function toRespectReducedMotion(
-  this: ExpectMatcherState,
-  received: unknown,
-  options: RuleDefaults = {},
-): MatcherReturnType | Promise<MatcherReturnType> {
-  return matchRule(this, received, "motion", options);
-}
-
-function toWorkOnTouch(
-  this: ExpectMatcherState,
-  received: unknown,
-  options: TouchOptions = {},
-): MatcherReturnType | Promise<MatcherReturnType> {
-  return matchRule(this, received, "touch", options);
-}
-
 /**
- * The design rule matchers for `expect.extend`. Each holds a page, a
- * locator, or locators to one rule, and a failure names the principle,
- * each offending element by a short CSS path, and what was measured. A
- * scope with nothing to measure fails.
- *
- * - `toBeAligned({ edge, ink, tolerance })`: the elements share an edge.
- * - `toKeepPitch({ grid, skip, tolerance })`: rows keep one pitch.
- * - `toFitText({ tolerance })`: no text overflows or is cut, and cut
- *   text holds its full value, at rest or on hover.
- * - `toHaveNoNestedBorders()`: no edged box sits in another on the
- *   same background.
- * - `toHaveNoPageOverflow({ vertical })`: the page doesn't scroll
- *   sideways.
- * - `toHaveSingleRing({ skip })`: each group holds at most one focus
- *   or selection ring.
- * - `toBeClickable()`: nothing covers a control where a pointer lands.
- * - `toHoldBoxAcrossStates({ states })`: hover, focus and press move
- *   no box (Chromium).
- * - `toWorkOnTouch({ max })`: no control shows only on hover (Chromium).
- * - `toUseTokens({ colors, fontSizes, lineHeights, fontWeights,
- *   fromRoot })`: every color and type value is a token.
- * - `toFollowSpacingScale({ scale })`: padding, margin and gap are on
- *   the scale.
- * - `toGroupByProximity({ items, ratio })`: groups sit at least
- *   `ratio` times as far apart as their items (default twice).
- * - `toHaveTargetSize({ min })`: targets are 24 px, or spaced as WCAG
- *   2.5.8 allows.
- * - `toHaveReadableText({ minPx, maxLineChars })`: no tiny text, no
- *   long lines.
- * - `toHaveNoStrayScroll({ maxPx })`: no scroller scrolls a few pixels.
- * - `toHaveSharpImages()`: no image upscaled, stretched or oversized.
- * - `toShowFocus({ max })`: each Tab stop shows focus at 3:1, uncovered.
- * - `toHoldStill({ ms })`: nothing moves once the page settled.
- * - `toFollowReadingOrder({ max })`: Tab goes top to bottom, then
- *   along each row.
- * - `toRespectReducedMotion()`: nothing animates while reduced
- *   motion is requested.
+ * The design rule matcher for `expect.extend`: `toHold(rule, options)`
+ * or `toHold(rules)` holds a page, a locator, or locators to rules, and
+ * a failure names each broken rule's principle, each offending element
+ * by a short CSS path, and what was measured. A scope with nothing to
+ * measure fails. `RULES` lists every rule; `docs/rules.md` what each
+ * measures and reads.
  */
-export const ruleMatchers: {
-  readonly toBeAligned: typeof toBeAligned;
-  readonly toKeepPitch: typeof toKeepPitch;
-  readonly toFitText: typeof toFitText;
-  readonly toHaveNoNestedBorders: typeof toHaveNoNestedBorders;
-  readonly toHaveNoPageOverflow: typeof toHaveNoPageOverflow;
-  readonly toHaveSingleRing: typeof toHaveSingleRing;
-  readonly toBeClickable: typeof toBeClickable;
-  readonly toHoldBoxAcrossStates: typeof toHoldBoxAcrossStates;
-  readonly toUseTokens: typeof toUseTokens;
-  readonly toFollowSpacingScale: typeof toFollowSpacingScale;
-  readonly toGroupByProximity: typeof toGroupByProximity;
-  readonly toHaveTargetSize: typeof toHaveTargetSize;
-  readonly toHaveReadableText: typeof toHaveReadableText;
-  readonly toHaveNoStrayScroll: typeof toHaveNoStrayScroll;
-  readonly toHaveSharpImages: typeof toHaveSharpImages;
-  readonly toShowFocus: typeof toShowFocus;
-  readonly toHoldStill: typeof toHoldStill;
-  readonly toFollowReadingOrder: typeof toFollowReadingOrder;
-  readonly toRespectReducedMotion: typeof toRespectReducedMotion;
-  readonly toWorkOnTouch: typeof toWorkOnTouch;
-} = {
-  toBeAligned,
-  toKeepPitch,
-  toFitText,
-  toHaveNoNestedBorders,
-  toHaveNoPageOverflow,
-  toHaveSingleRing,
-  toBeClickable,
-  toHoldBoxAcrossStates,
-  toUseTokens,
-  toFollowSpacingScale,
-  toGroupByProximity,
-  toHaveTargetSize,
-  toHaveReadableText,
-  toHaveNoStrayScroll,
-  toHaveSharpImages,
-  toShowFocus,
-  toHoldStill,
-  toFollowReadingOrder,
-  toRespectReducedMotion,
-  toWorkOnTouch,
-};
+export const ruleMatchers: { readonly toHold: typeof toHold } = { toHold };

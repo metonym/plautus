@@ -71,20 +71,16 @@ async function outcomeWhy(args: Args): Promise<Outcome> {
     );
   }
   const entries = Object.entries(RULES);
-  const found = entries.find(
-    ([name, entry]) => name === input || entry.matcher === input,
-  );
+  const found = entries.find(([name]) => name === input);
   if (found === undefined) {
-    const choices = [
-      ...entries.map(([name]) => name),
-      ...entries.map(([, entry]) => entry.matcher),
-    ];
+    const choices = entries.map(([name]) => name);
     throw new PlautusError(
       "PL_USAGE",
       `plautus why: unknown rule ${JSON.stringify(input)}${didYouMean(input, choices)}; see plautus why --help`,
     );
   }
   const [rule, entry] = found;
+  const matcher = `toHold(${JSON.stringify(rule)})`;
   const principle = {
     name: entry.name,
     principle: entry.principle,
@@ -98,13 +94,13 @@ async function outcomeWhy(args: Args): Promise<Outcome> {
       ok: true,
       command: "why",
       rule,
-      matcher: entry.matcher,
+      matcher,
       principle,
     },
     text: (format, paint) =>
       format === "human"
-        ? `${paint.bold(entry.matcher)}${paint.dim(` · ${entry.name} (${entry.principle})`)}\n\n  ${entry.why}\n  Source: ${entry.source}`
-        : `${rule} ${entry.matcher}: ${entry.why} Source: ${entry.source}`,
+        ? `${paint.bold(matcher)}${paint.dim(` · ${entry.name} (${entry.principle})`)}\n\n  ${entry.why}\n  Source: ${entry.source}`
+        : `${rule} ${matcher}: ${entry.why} Source: ${entry.source}`,
   };
 }
 

@@ -20,7 +20,7 @@ import { matchers } from "plautus";
 import { expect } from "statius";
 
 const rulesExpect = expect.extend(matchers);
-await rulesExpect(page.getByRole("row")).toKeepPitch();
+await rulesExpect(page.getByRole("row")).toHold("pitch");
 ```
 
 ```text
@@ -32,41 +32,46 @@ await rulesExpect(page.getByRole("row")).toKeepPitch();
   Rhythm (Gestalt similarity)
 ```
 
-A matcher takes a page, a locator, or an array of locators,
-and fails when its scope holds nothing to measure,
-so a selector that stopped matching can't pass.
-`findRuleProblems(scope, rule, options)` runs one rule
-and returns its findings instead of failing:
-`{ rule, kind, path, message }`, where `kind` and `path` stay the same
-across runs and machines.
-`RULES` maps each rule's name to its matcher, principle,
-source and reason.
+`toHold` takes one rule and its options,
+`toHold("target", { min: 44 })`, or a list of rules,
+`toHold(["fits", "clickable", { rule: "target", options: { min: 44 } }])`,
+on a page, a locator, or an array of locators.
+It fails when its scope holds nothing to measure,
+so a selector that stopped matching can't pass,
+and with several rules it prints only the ones that broke.
+Resting rules share one walk of the page.
+`audit(scope, …rules)` takes the same rules and returns every finding
+instead of failing: `{ rule, kind, path, message }`,
+where `kind` and `path` stay the same across runs and machines.
+`hold(scope, …rules)` throws what `toHold` prints,
+for a script or an agent outside `expect`.
+`RULES` maps each rule's name to its principle, source and reason.
 Each rule reads its own options and the defaults,
 typed by its name as `RuleOptions<"target">`;
 a key the rule doesn't read fails, naming the keys it does,
 since it would otherwise do nothing.
 
-| Principle              | Matcher                 | Rule        | Page-wide        |
-| ---------------------- | ----------------------- | ----------- | ---------------- |
-| Consistency            | `toUseTokens`           | `tokens`    | yes, with tokens |
-| Gestalt: alignment     | `toBeAligned`           | `aligned`   | no               |
-| Gestalt: proximity     | `toGroupByProximity`    | `proximity` | no               |
-| Gestalt: rhythm        | `toKeepPitch`           | `pitch`     | no               |
-| Gestalt: rhythm        | `toFollowSpacingScale`  | `spacing`   | yes              |
-| Gestalt: common region | `toHaveNoNestedBorders` | `borders`   | yes              |
-| Legibility             | `toFitText`             | `fits`      | yes              |
-| Legibility             | `toHaveReadableText`    | `readable`  | yes              |
-| Robustness             | `toHaveNoPageOverflow`  | `overflow`  | yes              |
-| Robustness             | `toHaveNoStrayScroll`   | `scroll`    | yes              |
-| Operability            | `toBeClickable`         | `clickable` | yes              |
-| Operability            | `toHaveTargetSize`      | `target`    | yes              |
-| Operability            | `toHaveSingleRing`      | `ring`      | yes              |
-| Operability            | `toShowFocus`           | `focus`     | yes              |
-| Operability            | `toFollowReadingOrder`  | `order`     | opt-in           |
-| Operability            | `toWorkOnTouch`         | `touch`     | yes, Chromium    |
-| Stability              | `toHoldBoxAcrossStates` | `states`    | yes, Chromium    |
-| Stability              | `toHoldStill`           | `still`     | yes              |
-| Fidelity               | `toHaveSharpImages`     | `images`    | yes              |
+| Principle              | Rule        | Page-wide        |
+| ---------------------- | ----------- | ---------------- |
+| Consistency            | `tokens`    | yes, with tokens |
+| Gestalt: alignment     | `aligned`   | no               |
+| Gestalt: proximity     | `proximity` | no               |
+| Gestalt: rhythm        | `pitch`     | no               |
+| Gestalt: rhythm        | `spacing`   | yes              |
+| Gestalt: common region | `borders`   | yes              |
+| Legibility             | `fits`      | yes              |
+| Legibility             | `readable`  | yes              |
+| Robustness             | `overflow`  | yes              |
+| Robustness             | `scroll`    | yes              |
+| Operability            | `clickable` | yes              |
+| Operability            | `target`    | yes              |
+| Operability            | `ring`      | yes              |
+| Operability            | `focus`     | yes              |
+| Operability            | `order`     | opt-in           |
+| Operability            | `touch`     | yes, Chromium    |
+| Stability              | `states`    | yes, Chromium    |
+| Stability              | `still`     | yes              |
+| Fidelity               | `images`    | yes              |
 
 ## Consistency
 
@@ -77,7 +82,7 @@ Source:
 [Consistency and standards](https://www.nngroup.com/articles/consistency-and-standards/)
 (Nielsen, 1994).
 
-`toUseTokens({ colors, fontSizes, lineHeights, fontWeights, fromRoot })`
+`toHold("tokens", { colors, fontSizes, lineHeights, fontWeights, fromRoot })`
 holds every element's text color (when it has text),
 background color and drawn border colors, and the font size,
 line height and weight of its text, to the sets given.
@@ -107,13 +112,13 @@ Each off value is named once, at the first element that uses it,
 with how many use it and the nearest token (`off-token color`).
 
 ```ts
-await rulesExpect(page).toUseTokens({
+await rulesExpect(page).toHold("tokens", {
   colors: ["#161616", "#525252", "#ffffff", "#0f62fe"],
   fontSizes: [12, 14, 16, 20],
   lineHeights: [1.5, "20px"],
   fontWeights: [400, 600],
 });
-await rulesExpect(page).toUseTokens({ fromRoot: true });
+await rulesExpect(page).toHold("tokens", { fromRoot: true });
 ```
 
 ## Gestalt
@@ -124,8 +129,8 @@ Gestalt continuity: edges that line up read as one group,
 and an edge a pixel off reads as a mistake.
 Source: the Gestalt law of good continuation (Wertheimer, 1923).
 
-`toBeAligned({ edge, ink, tolerance })` holds the elements to one edge,
-within `tolerance` (default 0.5 CSS px).
+`toHold("aligned", { edge, ink, tolerance })` holds the elements to one
+edge, within `tolerance` (default 0.5 CSS px).
 The reference is the value most of them share,
 so the outlier is the one named.
 
@@ -142,10 +147,10 @@ Unset, inline edges measure the text of an element with its own text,
 so a padded heading and an indented one line up by what a reader sees.
 
 ```ts
-await rulesExpect(page.locator("form label")).toBeAligned({
+await rulesExpect(page.locator("form label")).toHold("aligned", {
   edge: "inline-start",
 });
-await rulesExpect([field, label]).toBeAligned({ edge: "baseline" });
+await rulesExpect([field, label]).toHold("aligned", { edge: "baseline" });
 ```
 
 ### Proximity
@@ -154,7 +159,7 @@ Gestalt proximity: what sits close reads as one group,
 so groups need more space between them than inside them.
 Source: the Gestalt law of proximity (Wertheimer, 1923).
 
-`toGroupByProximity({ items, ratio })` takes the groups,
+`toHold("proximity", { items, ratio })` takes the groups,
 one per element its scope matches, and holds each group at least twice
 as far from its nearest group as the widest gap inside
 either (`groups too close`).
@@ -169,7 +174,7 @@ The gap inside a group is each item's gap to its nearest neighbor,
 so a long list doesn't count its two ends as a gap.
 
 ```ts
-await rulesExpect(page.locator("form fieldset")).toGroupByProximity({
+await rulesExpect(page.locator("form fieldset")).toHold("proximity", {
   items: ".field",
 });
 ```
@@ -180,20 +185,20 @@ Gestalt similarity: rows at one pitch read as one list,
 and space on one scale repeats.
 Source: the Gestalt law of similarity (Wertheimer, 1923).
 
-`toKeepPitch({ grid, skip, tolerance })` holds consecutive rows to one
-top-to-top pitch, a multiple of `grid` (default 4 px).
+`toHold("pitch", { grid, skip, tolerance })` holds consecutive rows to
+one top-to-top pitch, a multiple of `grid` (default 4 px).
 Rows matching `skip` are left out, and
 so are frozen rows (`position: sticky` or `fixed`),
 rows under `aria-hidden`, and rows with no text, icon or control,
 such as a virtual list's spacer or a selection overlay.
 
 ```ts
-await rulesExpect(grid.locator("[role=row]")).toKeepPitch({
+await rulesExpect(grid.locator("[role=row]")).toHold("pitch", {
   skip: ".group-header",
 });
 ```
 
-`toFollowSpacingScale({ scale })` holds every padding, margin,
+`toHold("spacing", { scale })` holds every padding, margin,
 row gap and column gap to the scale
 (default 0, 2, 4, 8, 12, 16, 24, 32, 40, 48, 64, 80, 96 px),
 or a pixel off a step, as a 1 px border is often taken back from the
@@ -203,7 +208,7 @@ a `normal` gap and a percentage are left alone.
 Browser defaults count: a heading's `0.83em` margin is off a 4 px scale.
 
 ```ts
-await rulesExpect(page.locator("main")).toFollowSpacingScale({
+await rulesExpect(page.locator("main")).toHold("spacing", {
   scale: [0, 4, 8, 16, 24, 32, 48],
 });
 ```
@@ -214,8 +219,8 @@ Gestalt common region: a box groups what it holds,
 and a box inside a box on the same layer groups nothing new.
 Source: the Gestalt law of common region (Palmer, 1992).
 
-`toHaveNoNestedBorders()` fails when a box with an edge sits inside
-another on the same background (`nested edge`).
+`toHold("borders")` fails when a box with an edge sits inside another on
+the same background (`nested edge`).
 An edge is a border on all four sides (form controls aside), an outline,
 or a box-shadow ring with no offset or blur.
 A focus ring doesn't count, nor does an inner edge that paints on the
@@ -224,7 +229,7 @@ as an open menu does.
 Run it under forced colors too, which repaint a transparent outline.
 
 ```ts
-await rulesExpect(page.locator(".card")).toHaveNoNestedBorders();
+await rulesExpect(page.locator(".card")).toHold("borders");
 ```
 
 ## Legibility
@@ -238,7 +243,7 @@ Sources:
 [Resize text](https://www.w3.org/WAI/WCAG22/Understanding/resize-text),
 [Info and relationships](https://www.w3.org/WAI/WCAG22/Understanding/info-and-relationships).
 
-`toFitText({ tolerance })` fails on text that overflows its box
+`toHold("fits", { tolerance })` fails on text that overflows its box
 (`overflows box`) or is cut by a clipping ancestor (`cut by ancestor`).
 Text an ellipsis truncates on purpose passes when its full value is in a
 `title`, an `aria-label`, or text an `aria-describedby` points to,
@@ -250,7 +255,7 @@ without one it fails (`no full text`).
 The pointer ends in the bottom-right corner.
 
 ```ts
-await rulesExpect(page.getByRole("table")).toFitText();
+await rulesExpect(page.getByRole("table")).toHold("fits");
 ```
 
 ### Readable text
@@ -260,7 +265,7 @@ and a line longer than 80 characters loses the reader at each return.
 Source:
 [Visual presentation](https://www.w3.org/WAI/WCAG22/Understanding/visual-presentation).
 
-`toHaveReadableText({ minPx, maxLineChars })` fails on rendered text
+`toHold("readable", { minPx, maxLineChars })` fails on rendered text
 under `minPx` (default 12 px, `small text`),
 and on prose whose widest line holds more than `maxLineChars`
 (default 80) average characters (`long lines`).
@@ -272,7 +277,7 @@ measured with canvas `measureText`, divided by its length.
 `maxLineChars: 0` turns the line length off.
 
 ```ts
-await rulesExpect(page.locator("article")).toHaveReadableText();
+await rulesExpect(page.locator("article")).toHold("readable");
 ```
 
 ## Robustness
@@ -289,15 +294,15 @@ WCAG 1.4.10 Reflow: content reflows to the window,
 down to 320 CSS px wide, without a sideways scroll.
 Source: [Reflow](https://www.w3.org/WAI/WCAG22/Understanding/reflow).
 
-`toHaveNoPageOverflow({ vertical })` fails when the page scrolls
-sideways (`scrolls sideways`), naming up to five elements
+`toHold("overflow", { vertical })` fails when the page scrolls sideways
+(`scrolls sideways`), naming up to five elements
 where the overflow starts (`widens page`).
 `vertical: true` fails a page taller than the window
 too (`scrolls down`).
 
 ```ts
 await page.setViewportSize({ width: 320, height: 720 });
-await rulesExpect(page).toHaveNoPageOverflow();
+await rulesExpect(page).toHold("overflow");
 ```
 
 ### Clarity
@@ -306,15 +311,15 @@ No accidental affordances: a scrollbar that scrolls a few pixels
 promises content that isn't there.
 Source: signifiers (Norman, The Design of Everyday Things, 2013).
 
-`toHaveNoStrayScroll({ maxPx })` fails on an element with `overflow`
-`auto` or `scroll`, or the page, that scrolls at least 0.5
+`toHold("scroll", { maxPx })` fails on an element with `overflow` `auto`
+or `scroll`, or the page, that scrolls at least 0.5
 and at most `maxPx` (default 4) CSS px on an axis
 (`stray scroll y`, `stray scroll x`):
 a box a rounded line height or a fractional border made a pixel
 too tall.
 
 ```ts
-await rulesExpect(page).toHaveNoStrayScroll();
+await rulesExpect(page).toHold("scroll");
 ```
 
 ## Operability
@@ -327,8 +332,8 @@ Sources:
 [Target size (minimum)](https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum),
 Fitts's law (Fitts, 1954).
 
-`toBeClickable()` hit-tests each control with `elementFromPoint` at its
-center and halfway from the center to each edge,
+`toHold("clickable")` hit-tests each control with `elementFromPoint` at
+its center and halfway from the center to each edge,
 so a rounded corner is never taken for a cover.
 Each point must hit the control, something inside it,
 or a label that activates it; otherwise it fails naming the cover,
@@ -342,7 +347,7 @@ A control out of the window is scrolled to the middle of it for the
 test, and every scroller goes back where it was.
 
 ```ts
-await rulesExpect(page).toBeClickable();
+await rulesExpect(page).toHold("clickable");
 ```
 
 ### Target size
@@ -353,14 +358,14 @@ and a miss lands on its neighbor.
 Source:
 [Target size (minimum)](https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum).
 
-`toHaveTargetSize({ min })` fails on a target under `min` (default 24)
+`toHold("target", { min })` fails on a target under `min` (default 24)
 CSS px wide or tall whose `min`-wide circle, centered on it,
 meets another target or the circle of another small one
 (`small target`), as WCAG 2.5.8's spacing exception allows.
 An inline link in a sentence is exempt.
 
 ```ts
-await rulesExpect(page.getByRole("toolbar")).toHaveTargetSize();
+await rulesExpect(page.getByRole("toolbar")).toHold("target");
 ```
 
 ### Touch
@@ -371,7 +376,7 @@ target on touch and no stop on keyboard (`hover-only control`).
 Source:
 [Content on hover or focus](https://www.w3.org/WAI/WCAG22/Understanding/content-on-hover-or-focus).
 
-`toWorkOnTouch()` forces hover on each hidden control's ancestors
+`toHold("touch")` forces hover on each hidden control's ancestors
 (Chromium, through DevTools) and fails the ones only that hover shows.
 A control that also shows when focused passes,
 because a tap and Tab both focus it.
@@ -381,7 +386,7 @@ since each costs a forced hover on every ancestor,
 and the message says how many the cap left unchecked.
 
 ```ts
-await rulesExpect(page).toWorkOnTouch();
+await rulesExpect(page).toHold("touch");
 ```
 
 ### Focus visible
@@ -394,7 +399,7 @@ Sources:
 [Non-text contrast](https://www.w3.org/WAI/WCAG22/Understanding/non-text-contrast),
 [Focus not obscured](https://www.w3.org/WAI/WCAG22/Understanding/focus-not-obscured-minimum).
 
-`toShowFocus({ max })` tabs through the scope's focusable elements,
+`toHold("focus", { max })` tabs through the scope's focusable elements,
 all of them or the first `max`, as a keyboard user does:
 the first is focused, then Shift+Tab and Tab bring focus back to it from
 the keyboard.
@@ -430,10 +435,10 @@ a page behind it is out of reach, not hidden.
 Focus is blurred when it's done.
 
 ```ts
-await rulesExpect(page.getByRole("navigation")).toShowFocus();
+await rulesExpect(page.getByRole("navigation")).toHold("focus");
 ```
 
-`toHaveSingleRing({ skip })` holds each element in scope to at most one
+`toHold("ring", { skip })` holds each element in scope to at most one
 ring (`rings`, then a `ring` per element).
 A ring is an outline wider than the element's resting edge,
 or an outline or border in `Highlight`; a field's resting edge is 2 px,
@@ -446,7 +451,7 @@ It is meant for forced colors, where rings paint in system colors.
 
 ```ts
 await page.emulateMedia({ forcedColors: "active" });
-await rulesExpect(page.getByRole("tablist")).toHaveSingleRing();
+await rulesExpect(page.getByRole("tablist")).toHold("ring");
 ```
 
 ### Meaningful sequence
@@ -457,8 +462,8 @@ Sources:
 [Focus order](https://www.w3.org/WAI/WCAG22/Understanding/focus-order),
 [Meaningful sequence](https://www.w3.org/WAI/WCAG22/Understanding/meaningful-sequence).
 
-`toFollowReadingOrder({ max })` tabs through the scope as `toShowFocus`
-does and holds each stop to come after the last in reading order:
+`toHold("order", { max })` tabs through the scope as `toShowFocus` does
+and holds each stop to come after the last in reading order:
 below it, or on its row and further along in its
 direction (`out of order`).
 Two stops share a row when their boxes overlap by more than half a line,
@@ -467,7 +472,7 @@ A layout of columns reads down one before the next,
 so this rule is opt-in, and no sweep runs it unless asked.
 
 ```ts
-await rulesExpect(page.locator("form")).toFollowReadingOrder();
+await rulesExpect(page.locator("form")).toHold("order");
 ```
 
 ## Stability
@@ -477,7 +482,7 @@ focus or press moves what the pointer aims at,
 and content that moves once shown loses the reader's place.
 Source: [Cumulative Layout Shift](https://web.dev/articles/cls).
 
-`toHoldBoxAcrossStates({ states })` forces each state
+`toHold("states", { states })` forces each state
 (default `hover`, `focus` and `active`; also `focus-visible` and
 `focus-within`) on each control in scope through DevTools'
 `CSS.forcePseudoState`, ends any transition it starts,
@@ -486,10 +491,10 @@ rest (`moves on hover`).
 Forcing a state needs Chromium; elsewhere the matcher says so.
 
 ```ts
-await rulesExpect(page.getByRole("button")).toHoldBoxAcrossStates();
+await rulesExpect(page.getByRole("button")).toHold("states");
 ```
 
-`toHoldStill({ ms })` waits for the page to settle,
+`toHold("still", { ms })` waits for the page to settle,
 reads every `[data-plautus]` node's box in scope,
 or every element's when there is none, waits `ms` (default 300),
 and reads them again: anything that moved more than the tolerance
@@ -497,11 +502,11 @@ fails (`moves`).
 An infinite animation counts, since it moves.
 
 ```ts
-await rulesExpect(page.locator("main")).toHoldStill();
+await rulesExpect(page.locator("main")).toHold("still");
 ```
 
-`toRespectReducedMotion()` names what still animates
-while reduced motion is requested: emulate the setting first
+`toHold("motion")` names what still animates while reduced motion is
+requested: emulate the setting first
 (`page.emulateMedia({ reducedMotion: "reduce" })`, or the `calm` sweep
 token), and every visible element whose animation still runs fails
 (`animates under reduced motion`), while one your stylesheet gates on
@@ -512,7 +517,7 @@ Source:
 
 ```ts
 await page.emulateMedia({ reducedMotion: "reduce" });
-await rulesExpect(page).toRespectReducedMotion();
+await rulesExpect(page).toHold("motion");
 ```
 
 ## Fidelity
@@ -522,7 +527,7 @@ a stretched one distorts, and an oversized one costs bytes nobody sees.
 Source:
 [Serve responsive images](https://web.dev/articles/serve-responsive-images).
 
-`toHaveSharpImages()` reads each loaded bitmap `img`,
+`toHold("images")` reads each loaded bitmap `img`,
 a `picture`'s included, and its `object-fit`.
 It fails one drawn larger than its pixels over the device pixel ratio
 (`upscaled`), one whose box differs from its own aspect by more than 1%
@@ -533,7 +538,7 @@ A `srcset` density is read from the source's own pixels;
 an SVG is sharp at any size.
 
 ```ts
-await rulesExpect(page).toHaveSharpImages();
+await rulesExpect(page).toHold("images");
 ```
 
 ## Browsers
