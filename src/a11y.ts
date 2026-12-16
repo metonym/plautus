@@ -10,13 +10,11 @@ import {
   ACCEPT,
   baselineFailure,
   type BaselineOptions,
-  isNamedBaseline,
-  type NamedBaseline,
   settleBaseline,
   shownPath,
   writeFileAtomic,
 } from "./baseline.ts";
-import type { ExpectMatcherState, MatcherReturnType } from "./matcher.ts";
+import type { MatcherReturnType } from "./matcher.ts";
 import {
   type Failure,
   failureMessage,
@@ -596,9 +594,12 @@ function treesMatch(
   return true;
 }
 
-// Reads Playwright's YAML template, so a name may be quoted or a
-// regular expression, with `[attr]` filters and nested children
-// by indent.
+/**
+ * Whether an aria snapshot matches a template in Playwright's YAML: a
+ * quoted name or a regular expression, with `[attr]` filters and
+ * nested children by indent, so a template written by hand can leave
+ * out what it doesn't hold.
+ */
 export function matchesAriaTemplate(actual: string, template: string): boolean {
   if (template.trim() === "") return actual.trim() === "";
   try {
@@ -742,7 +743,7 @@ function matchNamedAria(
       const failure = baselineFailure(state);
       return {
         pass: state.status === "written",
-        name: "toMatchAriaTemplate",
+        name: "toMatchBaseline",
         expected: state.path,
         actual,
         message: () => failureMessage(hint, failure),
@@ -754,7 +755,7 @@ function matchNamedAria(
     const file = basename(state.path);
     return {
       pass,
-      name: "toMatchAriaTemplate",
+      name: "toMatchBaseline",
       expected: template,
       actual,
       message: () => {
@@ -776,7 +777,7 @@ function matchNamedAria(
   } catch (error) {
     return {
       pass: false,
-      name: "toMatchAriaTemplate",
+      name: "toMatchBaseline",
       expected: name,
       actual,
       message: () =>
@@ -802,7 +803,9 @@ function ariaKindFailure(hint: string, received: unknown): string {
   });
 }
 
-function toMatchAriaNamed(
+// Exported so toMatchBaseline can hold a page's aria tree beside the
+// rest of its baselines under one name.
+export function toMatchAriaNamed(
   hint: string,
   received: unknown,
   name: string,
@@ -816,7 +819,7 @@ function toMatchAriaNamed(
       (actual) => matchNamedAria(hint, actual, name, options),
       (error: unknown): MatcherReturnType => ({
         pass: false,
-        name: "toMatchAriaTemplate",
+        name: "toMatchBaseline",
         actual: received,
         expected: name,
         message: () => ariaReadFailure(hint, error),
@@ -825,98 +828,9 @@ function toMatchAriaNamed(
   }
   return {
     pass: false,
-    name: "toMatchAriaTemplate",
+    name: "toMatchBaseline",
     actual: received,
     expected: name,
     message: () => ariaKindFailure(hint, received),
   };
 }
-
-function inlineAria(
-  hint: string,
-  actual: string,
-  template: string,
-): MatcherReturnType {
-  const pass = matchesAriaTemplate(actual, template);
-  return {
-    pass,
-    name: "toMatchAriaTemplate",
-    expected: template,
-    actual,
-    message: () => {
-      const paint = messagePaint();
-      return failureMessage(
-        hint,
-        pass
-          ? { mark: "pass", verdict: "Aria tree matches" }
-          : {
-              verdict: "Aria tree differs",
-              body: ariaRows(paint, actual, template),
-            },
-        paint,
-      );
-    },
-  };
-}
-
-function toMatchAriaTemplate(
-  this: ExpectMatcherState,
-  received: unknown,
-  expected: string | NamedBaseline,
-  options: BaselineOptions = {},
-): MatcherReturnType | Promise<MatcherReturnType> {
-  const hint = this.utils.matcherHint(
-    "toMatchAriaTemplate",
-    "received",
-    "template",
-    { isNot: this.isNot },
-  );
-  if (isNamedBaseline(expected)) {
-    return toMatchAriaNamed(hint, received, expected.name, options);
-  }
-
-  if (typeof expected !== "string") {
-    return {
-      pass: false,
-      name: "toMatchAriaTemplate",
-      actual: received,
-      expected,
-      message: () =>
-        failureMessage(hint, {
-          verdict: "An aria template is a string or { name }",
-          qualifier: `got ${kindOf(expected)}`,
-        }),
-    };
-  }
-
-  if (isAriaString(received)) return inlineAria(hint, received, expected);
-
-  if (isA11yPageLike(received)) {
-    return readAriaSnapshot(received).then(
-      (actual) => inlineAria(hint, actual, expected),
-      (error: unknown): MatcherReturnType => ({
-        pass: false,
-        name: "toMatchAriaTemplate",
-        actual: received,
-        expected,
-        message: () => ariaReadFailure(hint, error),
-      }),
-    );
-  }
-
-  return {
-    pass: false,
-    name: "toMatchAriaTemplate",
-    actual: received,
-    expected,
-    message: () => ariaKindFailure(hint, received),
-  };
-}
-
-// index.ts spreads these into `matchers`, so a test extends with
-// one object.
-export const a11yMatchers: {
-  readonly toMatchAriaTemplate: typeof toMatchAriaTemplate;
-} = {
-  toMatchAriaTemplate,
-};

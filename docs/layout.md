@@ -29,18 +29,18 @@ hashLayoutSnapshot(before); // same hex when nothing moved
 compareLayoutSnapshots(after, before).differingNodes; // ["card"]
 ```
 
-`toMatchLayoutHash` holds a page, snapshot, or hash to an expected hash,
-snapshot, or `{ name }` baseline, failing with the nodes that changed:
+`toMatchBaseline` holds a page's marked nodes to a stored layout
+([baselines](baselines.md)), beside its pixels and aria tree,
+failing with the nodes that changed:
 
 ```ts
-parityExpect(page).toMatchLayoutHash(expectedHash);
-parityExpect(afterSnapshot).toMatchLayoutHash(beforeSnapshot);
-parityExpect(page).toMatchLayoutHash({ name: "home" }, { tolerancePx: 1 });
+await parityExpect(page).toMatchBaseline("home", { tolerancePx: 1 });
+await parityExpect(page).toMatchBaseline("home", { layout: true });
 ```
 
-Against a snapshot, inline or stored, the compare runs node by node:
-each rect's x, y, width, and height within `tolerancePx`
-(default 0.5 CSS px), so subpixel rounding across machines passes,
+The compare runs node by node: each rect's x, y, width,
+and height within `tolerancePx` (default 0.5 CSS px),
+so subpixel rounding across machines passes,
 and each curated style exactly.
 The message says what each node did, one change a line:
 

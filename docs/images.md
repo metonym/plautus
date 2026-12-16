@@ -1,6 +1,7 @@
 # Image comparison
 
-`toMatchImage` holds a PNG to an expected PNG or a stored baseline,
+`toMatchBaseline` holds a page, a locator or PNG bytes to a stored
+baseline ([baselines](baselines.md)) or to PNG bytes in hand,
 pixel by pixel, and fails with the share that changed
 and a diff sheet to open.
 
@@ -11,24 +12,18 @@ import { matchers } from "plautus";
 import { expect } from "statius";
 
 const parityExpect = expect.extend(matchers);
-parityExpect(actualPng).toMatchImage(expectedPng);
+await parityExpect(actualPng).toMatchBaseline(expectedPng);
+await parityExpect(page.locator(".card")).toMatchBaseline("card");
 ```
 
-`toMatchScreenshot` does the same on a page or locator:
-it takes the screenshot, and is awaited.
-
-```ts
-await parityExpect(page).toMatchScreenshot("home");
-```
-
-`toMatchImage` compares PNG bytes pixel by pixel against PNG bytes
-or against a named baseline on disk ([baselines](baselines.md)).
-Given anything else, it fails saying what it takes.
+A page or locator is shot first.
+`compareImages(actual, expected)` returns the same report
+without throwing.
 Options set the tolerance, masks, trim, the share that may differ,
 and where to write a diff sheet:
 
 ```ts
-parityExpect(actualPng).toMatchImage(expectedPng, {
+await parityExpect(actualPng).toMatchBaseline(expectedPng, {
   tolerance: 40,
   mask: [{ x: 0, y: 0, width: 16, height: 16 }],
   trim: 2,

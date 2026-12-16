@@ -97,8 +97,7 @@ but "did this change?"
 Named baselines answer it, per browser and platform.
 
 ```ts
-await parityExpect(page).toMatchScreenshot("checkout");
-await parityExpect(page).toMatchLayoutHash({ name: "checkout" });
+await parityExpect(page).toMatchBaseline("checkout");
 ```
 
 The first run writes each baseline beside the test in `__plautus__/`;
@@ -114,7 +113,7 @@ Rules or baselines, by question:
 | -------------------------------- | ------------------- |
 | Is it right by a principle?      | A design rule       |
 | Is it unchanged since accepted?  | A named baseline    |
-| Is it identical pixel for pixel? | `toMatchScreenshot` |
+| Is it identical pixel for pixel? | `toMatchBaseline` |
 
 ## In CI
 

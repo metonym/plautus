@@ -1,17 +1,28 @@
 # Baselines on disk
 
-A baseline is the expected image, layout or aria tree a matcher reads
-from a file beside the test, written by the first run and committed.
-
-A name instead of an expected value reads a stored baseline beside the
-test file:
+A baseline is the expected image, layout or aria tree `toMatchBaseline`
+reads from a file beside the test, written by the first run
+and committed.
+One name holds all of a page's:
 
 ```ts
-await parityExpect(page).toMatchScreenshot("home");
-parityExpect(png).toMatchImage("home");
-await parityExpect(page).toMatchLayoutHash({ name: "home" });
-await parityExpect(page).toMatchAriaTemplate({ name: "home" });
+await parityExpect(page).toMatchBaseline("home");
+await parityExpect(page).toMatchBaseline("home", { pixels: false });
+await parityExpect(page).toMatchBaseline("home", { layout: true });
+await parityExpect(page.locator(".card")).toMatchBaseline("card");
+await parityExpect(png).toMatchBaseline("home");
 ```
+
+A page holds its aria tree and pixels,
+and its layout when it has `[data-plautus]` nodes
+or a layout baseline already exists.
+`false` leaves one out; naming any `true` holds only those named,
+so `{ layout: true }` holds the layout alone.
+A locator and PNG bytes hold pixels alone, a layout snapshot its layout,
+and an aria string its tree.
+A page that breaks two baselines fails once, naming both.
+The pixel options (`maxDiffsPercent`, `mask`, …)
+and the layout's (`tolerancePx`, `properties`) sit flat beside them.
 
 For `tests/home.test.ts` they live under
 `tests/__plautus__/home.test.ts/`: `home.chromium-darwin.png`,
@@ -19,9 +30,6 @@ For `tests/home.test.ts` they live under
 by id), and `home.aria.yml`
 (the aria snapshot, used as a template, so a regex name or fewer
 children written by hand still holds).
-`toMatchImage` also takes `{ name }`;
-the layout and aria matchers take only `{ name }`,
-since a string there is already a hash or a template.
 An image or layout baseline is kept per browser and platform,
 since fonts rasterize and measure differently on each,
 so a baseline written on a Mac doesn't fail Chromium on Linux CI:

@@ -14,13 +14,11 @@ import {
   ACCEPT,
   baselineFailure,
   type BaselineOptions,
-  isNamedBaseline,
-  type NamedBaseline,
   settleBaseline,
   shownPath,
   writeFileAtomic,
 } from "./baseline.ts";
-import type { ExpectMatcherState, MatcherReturnType } from "./matcher.ts";
+import type { MatcherReturnType } from "./matcher.ts";
 import {
   cssColor,
   cssLength,
@@ -693,24 +691,6 @@ function snapshotMessage(
   );
 }
 
-// A hash is one digest of every rect and style, so it holds only to
-// identity: it can't carry a tolerance or say which node moved.
-function hashMessage(report: LayoutHashReport, hint: string): string {
-  if (report.pass) {
-    return failureMessage(hint, {
-      mark: "pass",
-      verdict: "Hash matches",
-      qualifier: `${report.nodeCount} nodes`,
-    });
-  }
-  return failureMessage(hint, {
-    verdict: `Hash changed: ${report.expectedHash.slice(0, 8)} → ${report.actualHash.slice(0, 8)}`,
-    qualifier: "a hash holds exactly",
-    footer:
-      "a hash can't say which node moved; compare against a snapshot, or { name }",
-  });
-}
-
 function layoutError(hint: string, reason: string): string {
   return failureMessage(hint, {
     verdict: "Couldn't read the layout",
@@ -723,41 +703,17 @@ function layoutError(hint: string, reason: string): string {
 function emptyLayout(hint: string, received: unknown): MatcherReturnType {
   return {
     pass: false,
-    name: "toMatchLayoutHash",
+    name: "toMatchBaseline",
     actual: received,
     expected: "[data-plautus] nodes",
     message: () =>
       failureMessage(hint, {
         verdict: "No [data-plautus] nodes on the page",
-        footer: 'mark what to hold: <article data-plautus="card">',
+        footer: [
+          'mark what to hold: <article data-plautus="card">',
+          "or leave the layout out with layout: false",
+        ],
       }),
-  };
-}
-
-function hashResult(
-  hint: string,
-  actualHash: string,
-  expectedHex: string,
-  nodeCount: number,
-  measuredMs: number,
-): MatcherReturnType {
-  const pass = actualHash === expectedHex;
-  const report: LayoutHashReport = {
-    actualHash,
-    expectedHash: expectedHex,
-    pass,
-    nodeCount,
-    differingNodes: pass ? [] : ["*"],
-    differences: [],
-    tolerancePx: 0,
-    measuredMs,
-  };
-  return {
-    pass,
-    name: "toMatchLayoutHash",
-    expected: expectedHex,
-    actual: actualHash,
-    message: () => hashMessage(report, hint),
   };
 }
 
@@ -770,51 +726,11 @@ function snapshotResult(
 ): MatcherReturnType {
   return {
     pass: report.pass,
-    name: "toMatchLayoutHash",
+    name: "toMatchBaseline",
     expected: report.expectedHash,
     actual: report.actualHash,
     message: () => snapshotMessage(report, hint, received, footer, artifact),
   };
-}
-
-function expectedHash(
-  expected: string | LayoutSnapshot,
-  options: LayoutHashOptions,
-): string {
-  return typeof expected === "string"
-    ? expected
-    : hashLayoutSnapshot(expected, options);
-}
-
-// A hash string carries no nodes, so it can only hold the read to
-// identity; a snapshot carries rects, so it can tolerate subpixels.
-function matchInline(
-  hint: string,
-  snapshot: LayoutSnapshot,
-  expected: string | LayoutSnapshot,
-  options: LayoutCompareOptions,
-  readMs: number,
-  readHash?: string,
-): MatcherReturnType {
-  if (snapshot.nodes.length === 0) return emptyLayout(hint, snapshot);
-  if (typeof expected === "string") {
-    const started = performance.now();
-    const actualHash = readHash ?? hashLayoutSnapshot(snapshot, options);
-    const measuredMs = readMs + performance.now() - started;
-    return hashResult(
-      hint,
-      actualHash,
-      expected,
-      snapshot.nodes.length,
-      measuredMs,
-    );
-  }
-  const report = compareLayoutSnapshots(snapshot, expected, options);
-  return snapshotResult(
-    hint,
-    { ...report, measuredMs: report.measuredMs + readMs },
-    snapshot,
-  );
 }
 
 // A layout baseline is the snapshot's JSON, nodes sorted by id, so a
@@ -863,7 +779,7 @@ function matchNamedLayout(
       const settled = state;
       return {
         pass: settled.status === "written",
-        name: "toMatchLayoutHash",
+        name: "toMatchBaseline",
         expected: settled.path,
         actual: snapshot,
         message: () => failureMessage(hint, baselineFailure(settled)),
@@ -884,7 +800,7 @@ function matchNamedLayout(
     const reason = error instanceof Error ? error.message : String(error);
     return {
       pass: false,
-      name: "toMatchLayoutHash",
+      name: "toMatchBaseline",
       expected: name,
       actual: snapshot,
       message: () => layoutError(hint, reason),
@@ -892,7 +808,9 @@ function matchNamedLayout(
   }
 }
 
-function toMatchLayoutNamed(
+// Exported so toMatchBaseline can hold a page's layout beside the
+// rest of its baselines under one name.
+export function toMatchLayoutNamed(
   hint: string,
   received: unknown,
   name: string,
@@ -912,7 +830,7 @@ function toMatchLayoutNamed(
         const reason = error instanceof Error ? error.message : String(error);
         return {
           pass: false,
-          name: "toMatchLayoutHash",
+          name: "toMatchBaseline",
           actual: received,
           expected: name,
           message: () => layoutError(hint, reason),
@@ -925,7 +843,7 @@ function toMatchLayoutNamed(
   }
   return {
     pass: false,
-    name: "toMatchLayoutHash",
+    name: "toMatchBaseline",
     actual: received,
     expected: name,
     message: () =>
@@ -935,92 +853,3 @@ function toMatchLayoutNamed(
       ),
   };
 }
-
-function toMatchLayoutHash(
-  this: ExpectMatcherState,
-  received: unknown,
-  expected: string | LayoutSnapshot | NamedBaseline,
-  options: LayoutCompareOptions & BaselineOptions = {},
-): MatcherReturnType | Promise<MatcherReturnType> {
-  const hint = this.utils.matcherHint(
-    "toMatchLayoutHash",
-    "received",
-    "expected",
-    { isNot: this.isNot },
-  );
-  if (isNamedBaseline(expected)) {
-    return toMatchLayoutNamed(hint, received, expected.name, options);
-  }
-  if (typeof expected !== "string" && !isLayoutSnapshot(expected)) {
-    return {
-      pass: false,
-      name: "toMatchLayoutHash",
-      actual: received,
-      expected,
-      message: () =>
-        layoutError(
-          hint,
-          "toMatchLayoutHash holds a page or snapshot to a hash, snapshot, or { name }",
-        ),
-    };
-  }
-  if (isLayoutPage(received)) {
-    const hintName = this.utils.matcherHint(
-      "toMatchLayoutHash",
-      "received",
-      "hash",
-      { isNot: this.isNot },
-    );
-    return readLayout(received, options).then(
-      (readback): MatcherReturnType =>
-        matchInline(
-          hint,
-          { nodes: readback.nodes },
-          expected,
-          options,
-          readback.measuredMs,
-          readback.hash,
-        ),
-      (error: unknown): MatcherReturnType => {
-        const reason = error instanceof Error ? error.message : String(error);
-        return {
-          pass: false,
-          name: "toMatchLayoutHash",
-          actual: received,
-          expected,
-          message: () => layoutError(hintName, reason),
-        };
-      },
-    );
-  }
-  if (isLayoutSnapshot(received)) {
-    return matchInline(hint, received, expected, options, 0);
-  }
-  if (typeof received === "string") {
-    return hashResult(hint, received, expectedHash(expected, options), 0, 0);
-  }
-  return {
-    pass: false,
-    name: "toMatchLayoutHash",
-    actual: received,
-    expected,
-    message: () =>
-      layoutError(
-        hint,
-        "toMatchLayoutHash holds a page or snapshot to a hash, snapshot, or { name }",
-      ),
-  };
-}
-
-// index.ts spreads these into `matchers`, so a test extends with one
-// object.
-// The layout matchers for `expect.extend`. Extend
-// `statius`'s `expect` with them to get
-// `toMatchLayoutHash`: a page or snapshot against an
-// expected hash, snapshot, or `{ name }` baseline on disk.
-// A hash holds to identity; a snapshot holds each rect
-// within `tolerancePx` and each style exactly, and its
-// message names every differing node and property.
-export const layoutMatchers: {
-  readonly toMatchLayoutHash: typeof toMatchLayoutHash;
-} = { toMatchLayoutHash };

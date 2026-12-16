@@ -11,7 +11,12 @@ export type {
   ContrastLocator,
   ContrastOfOptions,
 } from "./a11y.ts";
-export { contrastOf, contrastRatio, readAriaSnapshot } from "./a11y.ts";
+export {
+  contrastOf,
+  contrastRatio,
+  matchesAriaTemplate,
+  readAriaSnapshot,
+} from "./a11y.ts";
 export type {
   BaselineKind,
   BaselineOptions,
@@ -62,6 +67,7 @@ export {
   hashLayoutSnapshot,
   readLayout,
 } from "./layout.ts";
+export type { BaselineMatchOptions } from "./match-baseline.ts";
 export type {
   RenderedResponseReport,
   RenderedSeqOptions,
@@ -174,27 +180,21 @@ export type {
   SweepVariant,
 } from "./sweep.ts";
 export { sweep } from "./sweep.ts";
-import { a11yMatchers as a11y } from "./a11y.ts";
-import { imageParityMatchers as imageMatchers } from "./image.ts";
-import { layoutMatchers as layout } from "./layout.ts";
+import { baselineMatchers as baselines } from "./match-baseline.ts";
 import { requestOrderMatchers as order } from "./order.ts";
 import { perfMatchers as perf } from "./perf.ts";
 import { ruleMatchers as rules } from "./rules.ts";
 /**
  * Every web matcher, for `expect.extend(matchers)`: the design rules,
- * screenshots, layout hashes, a11y, perf and request order.
+ * baselines, perf and request order.
  * `plautus/native` has the native twin's.
  */
-export const matchers: typeof imageMatchers &
+export const matchers: typeof baselines &
   typeof perf &
-  typeof layout &
-  typeof a11y &
   typeof order &
   typeof rules = {
-  ...imageMatchers,
+  ...baselines,
   ...perf,
-  ...layout,
-  ...a11y,
   ...order,
   ...rules,
 };

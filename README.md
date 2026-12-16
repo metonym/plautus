@@ -27,7 +27,7 @@ After that, a design-token change fails naming the node and what it did:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/metonym/plautus/master/.github/assets/drift-dark.svg">
-  <img alt="statius test after a design-token change: the aria tree passes; toMatchScreenshot fails at 0.47% of pixels with its diff sheet; toMatchLayoutHash names the card's width, height, radius 8 to 6 px and padding 16 to 20 px, the price's offset and gray, and the search box moved 8 px; toHaveContrast fails the price at 2.85:1 against 4.5:1" src="https://raw.githubusercontent.com/metonym/plautus/master/.github/assets/drift-light.svg">
+  <img alt="statius test after a design-token change: toMatchBaseline passes the aria tree, fails the pixels at 0.47% with a diff sheet, and names in the layout the card's width, height, radius 8 to 6 px and padding 16 to 20 px, the price's offset and gray, and the search box moved 8 px; toHold contrast fails the price at 2.85:1 against 4.5:1" src="https://raw.githubusercontent.com/metonym/plautus/master/.github/assets/drift-light.svg">
 </picture>
 
 That's one card restyled by a token change: radius, padding,
@@ -56,16 +56,8 @@ test.beforeEach(async ({ page }) => {
   await settle(page);
 });
 
-test("pixels", async ({ page }) => {
-  await parity(page).toMatchScreenshot("home");
-});
-
-test("layout", async ({ page }) => {
-  await parity(page).toMatchLayoutHash({ name: "home" });
-});
-
-test("aria tree", async ({ page }) => {
-  await parity(page).toMatchAriaTemplate({ name: "home" });
+test("pixels, layout and aria tree", async ({ page }) => {
+  await parity(page).toMatchBaseline("home");
 });
 
 test("contrast", async ({ page }) => {
@@ -148,7 +140,7 @@ The pages ship in the package, under `node_modules/plautus/docs/`.
   stability and fidelity, by principle, and sweeps across widths,
   themes, text spacing and long text
 - [Image comparison](https://github.com/metonym/plautus/blob/master/docs/images.md):
-  `toMatchScreenshot`, `toMatchImage`, tolerance, masks, diff sheets
+  `toMatchBaseline` on pixels, tolerance, masks, diff sheets
 - [Baselines on disk](https://github.com/metonym/plautus/blob/master/docs/baselines.md):
   where they live, CI, updates
 - [Layout checks](https://github.com/metonym/plautus/blob/master/docs/layout.md):

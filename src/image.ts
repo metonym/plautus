@@ -25,7 +25,7 @@ import {
   diffRgba,
   unfilterNative,
 } from "./diff-native.ts";
-import type { ExpectMatcherState, MatcherReturnType } from "./matcher.ts";
+import type { MatcherReturnType } from "./matcher.ts";
 import { count, failureMessage, percent, sig } from "./message.ts";
 
 // A per-channel difference this small can't be seen, so it passes.
@@ -772,7 +772,7 @@ function imageFailure(
 ): MatcherReturnType {
   return {
     pass: false,
-    name: "toMatchImage",
+    name: "toMatchBaseline",
     actual: received,
     expected,
     message: () =>
@@ -828,7 +828,7 @@ function matchNamedImage(
     const settled = state;
     return {
       pass: settled.status === "written",
-      name: "toMatchImage",
+      name: "toMatchBaseline",
       actual: received,
       expected: settled.path,
       message: () => failureMessage(hint, baselineFailure(settled)),
@@ -853,18 +853,18 @@ function matchNamedImage(
   }
   return {
     pass: report.pass,
-    name: "toMatchImage",
+    name: "toMatchBaseline",
     expected: report,
     actual: report,
     message: () => reportMessage(report, hint, maxDiffsPercent, true),
   };
 }
 
-interface ShootablePage {
+export interface ShootablePage {
   screenshot(): Promise<Uint8Array>;
 }
 
-function isShootable(value: unknown): value is ShootablePage {
+export function isShootable(value: unknown): value is ShootablePage {
   return (
     typeof value === "object" &&
     value !== null &&
@@ -872,48 +872,9 @@ function isShootable(value: unknown): value is ShootablePage {
   );
 }
 
-function toMatchImage(
-  this: ExpectMatcherState,
-  received: unknown,
-  expected: Uint8Array | string | NamedBaseline,
-  options: ImageMatchOptions & BaselineOptions = {},
-): MatcherReturnType {
-  const hint = this.utils.matcherHint("toMatchImage", "received", "expected", {
-    isNot: this.isNot,
-  });
-  return matchImage(hint, received, asBytes(received), expected, options);
-}
-
-// toMatchImage stays synchronous, so a call on bytes needs no await; a
-// page takes its own matcher, whose failure, being async, frames at the
-// test's line rather than the matcher's.
-function toMatchScreenshot(
-  this: ExpectMatcherState,
-  received: unknown,
-  expected: Uint8Array | string | NamedBaseline,
-  options: ImageMatchOptions & BaselineOptions = {},
-): Promise<MatcherReturnType> {
-  const hint = this.utils.matcherHint("toMatchScreenshot", "page", "expected", {
-    isNot: this.isNot,
-  });
-  if (!isShootable(received)) {
-    return Promise.resolve(
-      imageFailure(
-        hint,
-        received,
-        expected,
-        "toMatchScreenshot takes a page or a locator; use toMatchImage for PNG bytes",
-      ),
-    );
-  }
-  return received
-    .screenshot()
-    .then((png) =>
-      matchImage(hint, received, new Uint8Array(png), expected, options),
-    );
-}
-
-function matchImage(
+// Exported for toMatchBaseline, which holds a shot to a named baseline
+// or to bytes in hand, so a parity check needs no file.
+export function matchImage(
   hint: string,
   received: unknown,
   actualBytes: Uint8Array | undefined,
@@ -935,7 +896,7 @@ function matchImage(
       hint,
       received,
       expected,
-      "toMatchImage takes PNG bytes, held to PNG bytes or a baseline's name",
+      "pixels come from PNG bytes, a page or a locator",
     );
   }
   const report = compareReport(
@@ -949,7 +910,7 @@ function matchImage(
   if (!isReport(report)) return report;
   return {
     pass: report.pass,
-    name: "toMatchImage",
+    name: "toMatchBaseline",
     expected: report,
     actual: report,
     message: () =>
@@ -975,18 +936,6 @@ function pixelsChanged(
     ? `size ${report.expectedWidth} × ${report.expectedHeight} → ${report.actualWidth} × ${report.actualHeight}`
     : `${percent(report.share)} of pixels changed`;
 }
-
-// index.ts spreads these into `matchers`, so a test extends with one
-// object.
-// The image matchers for `expect.extend`. Extend `statius`'s
-// `expect` with them to get `toMatchImage`: PNG bytes against PNG
-// bytes, or against a named baseline on disk, compared with options;
-// and `toMatchScreenshot`, the same on a page or locator it
-// shoots, awaited.
-export const imageParityMatchers: {
-  readonly toMatchImage: typeof toMatchImage;
-  readonly toMatchScreenshot: typeof toMatchScreenshot;
-} = { toMatchImage, toMatchScreenshot };
 
 // Pixel reads on a decoded screenshot, in the test process, so a test
 // needn't send a PNG back into the page and draw it on a canvas. Colors
