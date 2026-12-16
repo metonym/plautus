@@ -21,6 +21,7 @@ import type {
   StatesOptions,
   StrayScrollOptions,
   TabOptions,
+  TabularOptions,
   TargetSizeOptions,
   TokensOptions,
   TouchOptions,
@@ -60,6 +61,7 @@ export type RuleName =
   | "motion"
   | "touch"
   | "contrast"
+  | "tabular"
   | "axe";
 
 // The rules a page can't hold in one evaluate: a state forced through
@@ -112,6 +114,7 @@ const OWN_KEYS: { readonly [R in RuleName]: readonly OwnKey<R>[] } = {
   motion: [],
   touch: ["max"],
   contrast: ["minRatio"],
+  tabular: ["include"],
   axe: [
     "tags",
     "runOnly",
@@ -167,6 +170,7 @@ export type AnyRuleOptions = Partial<AlignedOptions> &
   TabOptions &
   HoldStillOptions &
   ContrastOptions &
+  TabularOptions &
   AxeSweepOptions;
 
 // A job built from checked data, such as a parsed config entry, whose
@@ -247,6 +251,7 @@ export interface RuleRequest {
   readonly maxLineChars?: number;
   readonly maxPx?: number;
   readonly minRatio?: number;
+  readonly include?: string;
 }
 
 /** What one finding names: `kind` and `path` stay put across runs. */
@@ -1225,6 +1230,75 @@ export async function measureRules(
         );
     }
     return { checked, problems, summary: "text elements", hover: [] };
+  };
+
+  // Numbers that line up in a column or change in place: a table cell
+  // whose text is a number, a timer, an `<output>`, a status that is a
+  // number, and what `include` names. Each fails when its font draws
+  // the ten digits at different widths and neither
+  // `font-variant-numeric: tabular-nums` nor the `tnum` feature evens
+  // them out, since its digits then don't line up by place value and
+  // its width jitters as it changes. A canvas measures the digits in
+  // the computed font, so the page isn't touched.
+  const checkTabular = (): RuleResult => {
+    // Digits with separators, a sign, a currency or unit sign, or a
+    // percent (`$1,204.50`, `-12.5%`, `(300)`, `4.2 GB`), so a cell of
+    // amounts counts and a cell of words with a number in it doesn't.
+    const NUMBER =
+      /^[(+\-−±]?\p{Sc}?\s?[+\-−]?\d[\d\s.,'’]*(?:%|‰|\p{Sc}|[\p{L}°µ/²³]{1,4})?\)?$/u;
+    const ANY = "[role=timer], output";
+    const CELLS = "td, th, [role=cell], [role=gridcell], [role=status]";
+    const include = request.include ?? "";
+    const ctx = document.createElement("canvas").getContext("2d");
+    if (!ctx) throw new Error("plautus: no 2d context to measure a font");
+    const measured = new Map<string, number[]>();
+    const digitWidths = (font: string): number[] => {
+      const cached = measured.get(font);
+      if (cached) return cached;
+      ctx.font = font;
+      const widths = [..."0123456789"].map((d) => ctx.measureText(d).width);
+      measured.set(font, widths);
+      return widths;
+    };
+    const tabular = (s: CSSStyleDeclaration): boolean =>
+      /\btabular-nums\b/.test(s.fontVariantNumeric) ||
+      /["']tnum["'](?!\s+(?:0|off)\b)/.test(s.fontFeatureSettings);
+    const problems: RuleProblem[] = [];
+    const seen = new Set<Text>();
+    let checked = 0;
+    for (const el of roots.flatMap((root) => all(root))) {
+      const text = (el.textContent ?? "").replace(/\s+/g, " ").trim();
+      if (!/\d/.test(text)) continue;
+      const scoped =
+        (include !== "" && el.matches(include)) ||
+        el.matches(ANY) ||
+        (el.matches(CELLS) && NUMBER.test(text));
+      if (!scoped || skipped(el) || !shown(el)) continue;
+      // A number in an output in a cell is one number, so it
+      // counts once.
+      const first = firstText(el);
+      if (!first?.parentElement || seen.has(first)) continue;
+      seen.add(first);
+      checked++;
+      const s = style(first.parentElement);
+      if (tabular(s)) continue;
+      const widths = digitWidths(
+        `${s.fontStyle} ${s.fontWeight} ${s.fontSize} ${s.fontFamily}`,
+      );
+      const widest = Math.max(...widths);
+      const narrowest = Math.min(...widths);
+      if (widest - narrowest < 0.01) continue;
+      const at = path(el);
+      const quoted = JSON.stringify(text.slice(0, 40));
+      problems.push(
+        problem(
+          at,
+          "proportional digits",
+          `${at}: ${quoted} at ${s.fontSize} draws its digits ${px(narrowest)} (${widths.indexOf(narrowest)}) to ${px(widest)} (${widths.indexOf(widest)}) wide, without tabular-nums`,
+        ),
+      );
+    }
+    return { checked, problems, summary: "numbers", hover: [] };
   };
 
   const checkMotion = (): RuleResult => {
@@ -3125,6 +3199,8 @@ export async function measureRules(
         return checkMotion();
       case "contrast":
         return checkContrast();
+      case "tabular":
+        return checkTabular();
       case "axe":
       case "states":
       case "focus":

@@ -181,6 +181,13 @@ export const RULES: Readonly<Record<RuleName, RulePrinciple>> = {
     source: "https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum",
     why: "text too close to its background is hard to read, and unreadable with low vision",
   },
+  tabular: {
+    name: "Legibility",
+    principle: "tabular figures",
+    source:
+      "The Elements of Typographic Style (Bringhurst, 1992), https://practicaltypography.com/alternate-figures.html",
+    why: "digits of one width line up by place value down a column, and a number that changes in place keeps its width",
+  },
   axe: {
     name: "Accessible to everyone",
     principle: "WCAG 2",
@@ -359,6 +366,16 @@ export interface ContrastOptions extends RuleDefaults {
   readonly minRatio?: number;
 }
 
+/** Options for the `tabular` rule. */
+export interface TabularOptions extends RuleDefaults {
+  /**
+   * More elements whose numbers line up or change in place, as a
+   * selector or several, beside the table cells whose text is a
+   * number, timers, `<output>` and number statuses it holds already.
+   */
+  readonly include?: string | readonly string[];
+}
+
 /** Options for the `axe` rule: the sweep's, and the defaults. */
 export interface AxeOptions extends RuleDefaults, AxeSweepOptions {}
 
@@ -441,6 +458,7 @@ export interface RuleOptionsByName {
   readonly motion: RuleDefaults;
   readonly touch: TouchOptions;
   readonly contrast: ContrastOptions;
+  readonly tabular: TabularOptions;
   readonly axe: AxeOptions;
 }
 
@@ -593,6 +611,9 @@ function request(
       : { maxLineChars: options.maxLineChars }),
     ...(options.maxPx === undefined ? {} : { maxPx: options.maxPx }),
     ...(options.minRatio === undefined ? {} : { minRatio: options.minRatio }),
+    ...(rule === "tabular" && options.include !== undefined
+      ? { include: [options.include].flat().join(", ") }
+      : {}),
     hidden: settings.hidden.join(", "),
     unstableIds: settings.unstableIds?.source ?? "",
     unstableClasses: settings.unstableClasses?.source ?? "",
@@ -1782,6 +1803,8 @@ function verdict(
       return `${count(n)} of ${plural(checked, "element")} animate under reduced motion`;
     case "contrast":
       return `${count(n)} of ${plural(checked, "text element")} too low in contrast`;
+    case "tabular":
+      return `${count(n)} of ${plural(checked, "number")} without tabular figures`;
     case "axe": {
       const rules = new Set(findings.map((f) => f.kind)).size;
       return `${plural(n, "node")} ${n === 1 ? "breaks" : "break"} ${plural(rules, "axe rule")}`;
@@ -1829,6 +1852,7 @@ const LEAST: Readonly<Record<RuleName, number>> = {
   motion: 1,
   touch: 1,
   contrast: 1,
+  tabular: 1,
   // A sweep without axe-core, allowed by allowMissing, checks nothing
   // and passes; one that ran checks at least a rule.
   axe: 0,

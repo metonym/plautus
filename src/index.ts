@@ -90,6 +90,7 @@ export type {
   StatesOptions,
   StrayScrollOptions,
   TabOptions,
+  TabularOptions,
   TargetSizeOptions,
   TokensOptions,
   TouchOptions,

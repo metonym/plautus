@@ -53,8 +53,8 @@ A rule entry takes the options its matcher takes,
 plus the `selector` to check instead of the page.
 An option only some rules read
 (`ratio` and `items` for `proximity`, `tokensFile` and the token sets
-for `tokens`) is a config error on any other rule,
-as is a `ratio` of 0 or less.
+for `tokens`, `include` for `tabular`) is a config error on any other
+rule, as is a `ratio` of 0 or less.
 A `--rule` flag adds a page-wide rule to the config's,
 and `--sweep` replaces the config's sweeps.
 
@@ -68,6 +68,9 @@ or the config's rules when it names some.
 A sweep token also checks each page under that variant,
 after the base variant: a width in px, a size as `1280x400`,
 `pseudo` (longer accented text, as a translation runs),
+`cjk` (full-width Chinese, Japanese and Korean characters),
+`emoji` (an emoji added to each text),
+`bidi` (a right-to-left run with digits in each text),
 `zoom` (200% text, or `zoom=1.5`), `spacing` (WCAG 1.4.12 text spacing),
 `forced` (forced colors), `dark` or `light`, `calm` (reduced motion),
 `rtl` or `ltr`, `nofonts`
@@ -101,8 +104,9 @@ neither `--budget` nor a baseline lets a shift through.
 each page and variant past it with its score.
 A width, color, motion, print or touch sweep reloads the page
 and is measured; a sweep applied after the page opens
-(`rtl`, `ltr`, `pseudo`, `zoom`, `spacing`, `nofonts`, `scrollbars`)
-shares the default's mount and moves the page itself, so it isn't.
+(`rtl`, `ltr`, `pseudo`, `cjk`, `emoji`, `bidi`, `zoom`, `spacing`,
+`nofonts`, `scrollbars`) shares the default's mount
+and moves the page itself, so it isn't.
 Chromium reports layout shift; another browser exits 2 naming that
 instead of passing unmeasured.
 `touch` and `states` force states through DevTools,

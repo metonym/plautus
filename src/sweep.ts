@@ -88,7 +88,10 @@ export interface SweepAxis {
  * A setting by its token, as `plautus check --sweep` takes it: a width
  * in px (`"320"`), a viewport size (`"1280x400"`, for a short
  * screen), `zoom` (twice the root font size) or `zoom=1.5`,
- * `pseudo` (longer accented text), `spacing` (WCAG 1.4.12), `forced`,
+ * `pseudo` (longer accented text), `cjk` (full-width Chinese, Japanese
+ * and Korean characters, which break between any two), `emoji` (an
+ * emoji added to each text), `bidi` (a right-to-left run with digits
+ * in each text), `spacing` (WCAG 1.4.12), `forced`,
  * `dark`, `light`, `rtl`, `ltr`, `calm` (reduced motion), `nofonts`
  * (the fallback fonts, as when web fonts fail to load), `scrollbars`
  * (classic 15 px scrollbars), `print` (print media), `coarse` (a touch
@@ -377,39 +380,111 @@ function sweepDir(dir: "ltr" | "rtl"): SweepAxis {
   };
 }
 
+// The text stresses, one to a variant, since each rewrites the same
+// text nodes: `pseudo` accents and pads, `cjk` draws full-width
+// characters, `emoji` adds an emoji, and `bidi` mixes in a
+// right-to-left run.
+type TextStress = "pseudo" | "cjk" | "emoji" | "bidi";
+
 // Page side: every text node's text, and each placeholder and button
-// label, accented and padded by `expand` of its length, as a
-// translation runs longer. Code and form values keep theirs. The
-// originals stay on the window, so a reset puts each back; the same
-// seed pads the same way on every run.
-function pseudoLocalize([expand, seed]: readonly [number, number]): void {
+// label, rewritten as `mode` stresses it. Code, form values and text
+// with no letter in it, such as a number, keep theirs. The originals
+// stay on the window, so a reset puts each back; the same seed
+// rewrites the same way on every run.
+function rewriteText([mode, expand, seed]: readonly [
+  TextStress,
+  number,
+  number,
+]): void {
   const key = Symbol.for("plautus.pseudo-locale");
   if (Reflect.get(window, key) !== undefined) return;
   const kept: { node: Node; attr: string | null; value: string }[] = [];
   Reflect.set(window, key, kept);
-  const plain = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
-  const accented = [..."áƀçðéƒĝĥíĵķĺɱñóþǫŕšţúṽŵẋýžÅƁÇÐÉƑĜĤÎĴĶĻṀÑÖÞǪŔŠŢÛṼŴẊÝŽ"];
-  const pad = "ŀőŕéɱ ïþšûɱ ðőŀőŕ šîţ áɱéţ ";
+  Reflect.set(window, Symbol.for("plautus.text-stress"), mode);
   let state = seed >>> 0 || 1;
-  const next = (): number => {
+  const next = (n: number): number => {
     state ^= state << 13;
     state ^= state >>> 17;
     state ^= state << 5;
-    return (state >>> 0) % pad.length;
+    return (state >>> 0) % n;
+  };
+  const plain = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+  const accented = [..."áƀçðéƒĝĥíĵķĺɱñóþǫŕšţúṽŵẋýžÅƁÇÐÉƑĜĤÎĴĶĻṀÑÖÞǪŔŠŢÛṼŴẊÝŽ"];
+  const pad = "ŀőŕéɱ ïþšûɱ ðőŀőŕ šîţ áɱéţ ";
+  // Words from a settings screen in Chinese, Japanese and Korean, so
+  // the page meets each script's fonts and line breaks.
+  const wide = [
+    ..."保存更改设置账户搜索发送取消确认変更を保存設定検索送信取り消す변경사항저장설정계정검색보내기취소",
+  ];
+  const ascii = ".,!?:;()";
+  const fullWidth = "。、！？：；（）";
+  // A ZWJ sequence and a flag in turn, so any two texts hold both;
+  // escaped, since a joiner doesn't show.
+  const emoji = [
+    "\u{1F469}\u200D\u{1F4BB}", // woman technologist
+    "\u{1F1EF}\u{1F1F5}", // flag: Japan
+    "\u{1F468}\u200D\u{1F469}\u200D\u{1F467}\u200D\u{1F466}", // family
+    "\u{1F1E7}\u{1F1F7}", // flag: Brazil
+    "\u{1F3F3}\uFE0F\u200D\u{1F308}", // rainbow flag
+    "\u{1F1F0}\u{1F1F7}", // flag: South Korea
+    "\u{1F9D1}\u{1F3FD}\u200D\u{1F680}", // astronaut, medium skin
+    "\u{1F1EE}\u{1F1F3}", // flag: India
+  ];
+  let turn = seed >>> 0;
+  // Hebrew and Arabic in turn (save, changes, account, settings), so
+  // both scripts' shaping and reordering show.
+  const rtl = [
+    "שמירה",
+    "حفظ",
+    "שינויים",
+    "التغييرات",
+    "חשבון",
+    "الحساب",
+    "הגדרות",
+    "الإعدادات",
+  ];
+  const rewrite = (core: string): string => {
+    switch (mode) {
+      case "pseudo": {
+        const start = next(pad.length);
+        let extra = "";
+        for (let i = 0; i < Math.ceil(core.length * expand); i++)
+          extra += pad[(start + i) % pad.length] ?? "";
+        const letters = [...core]
+          .map((c) => accented[plain.indexOf(c)] ?? c)
+          .join("");
+        return `[${letters}${extra}]`;
+      }
+      case "cjk": {
+        // One character a letter, and none for a space, which CJK
+        // text doesn't set between words.
+        const start = next(wide.length);
+        let at = 0;
+        let out = "";
+        for (const c of core) {
+          if (c === " ") continue;
+          if (/\p{L}/u.test(c)) out += wide[(start + at++) % wide.length] ?? c;
+          else out += fullWidth[ascii.indexOf(c)] ?? c;
+        }
+        return out;
+      }
+      case "emoji":
+        return `${core} ${emoji[turn++ % emoji.length] ?? ""}`;
+      case "bidi": {
+        const run = `${rtl[next(rtl.length)] ?? ""} (${10 + next(990)}) ${rtl[next(rtl.length)] ?? ""}`;
+        const space = core.indexOf(" ");
+        return space === -1
+          ? `${core} ${run}`
+          : `${core.slice(0, space)} ${run}${core.slice(space)}`;
+      }
+    }
   };
   const convert = (text: string): string => {
     const core = text.trim();
     if (!/\p{L}/u.test(core)) return text;
     const lead = text.slice(0, text.indexOf(core));
     const trail = text.slice(lead.length + core.length);
-    const start = next();
-    let extra = "";
-    for (let i = 0; i < Math.ceil(core.length * expand); i++)
-      extra += pad[(start + i) % pad.length] ?? "";
-    const letters = [...core]
-      .map((c) => accented[plain.indexOf(c)] ?? c)
-      .join("");
-    return `${lead}[${letters}${extra}]${trail}`;
+    return `${lead}${rewrite(core)}${trail}`;
   };
   const skip =
     "script, style, noscript, template, textarea, code, pre, kbd, samp";
@@ -432,10 +507,15 @@ function pseudoLocalize([expand, seed]: readonly [number, number]): void {
   }
 }
 
-function restoreLocale(): void {
+// Page side: puts back the text a stress rewrote, unless it is
+// `keep`'s, so a variant that stresses text another way starts from
+// the page's own.
+function restoreText(keep: TextStress | null): void {
   const key = Symbol.for("plautus.pseudo-locale");
+  const mode = Symbol.for("plautus.text-stress");
   const kept: unknown = Reflect.get(window, key);
   if (!Array.isArray(kept)) return;
+  if (keep !== null && Reflect.get(window, mode) === keep) return;
   for (const entry of kept.toReversed()) {
     const node: unknown = Reflect.get(Object(entry), "node");
     const attr: unknown = Reflect.get(Object(entry), "attr");
@@ -445,27 +525,38 @@ function restoreLocale(): void {
     else if (node instanceof Text) node.textContent = value;
   }
   Reflect.deleteProperty(window, key);
+  Reflect.deleteProperty(window, mode);
 }
 
-// Padded and bracketed, because a translation runs longer and the
-// brackets show where it is cut; seeded, so each run pads alike and a
+// One axis for every stress, since two rewrite the same text and
+// can't combine; seeded, so each run rewrites alike and a
 // baseline holds.
-export function sweepPseudoLocale(
+function sweepText(
+  mode: TextStress,
   options: { readonly expand?: number; readonly seed?: number } = {},
 ): SweepAxis {
-  const args = [options.expand ?? 0.4, options.seed ?? 1] as const;
+  const args = [mode, options.expand ?? 0.4, options.seed ?? 1] as const;
   return {
     axis: "locale",
-    name: "pseudo",
+    name: mode,
     rules: TEXT_RULES,
     when: "after-open",
     apply: async (page) => {
-      await page.evaluate(pseudoLocalize, args);
+      await page.evaluate(restoreText, mode);
+      await page.evaluate(rewriteText, args);
     },
     reset: async (page) => {
-      await page.evaluate(restoreLocale, undefined);
+      await page.evaluate(restoreText, null);
     },
   };
+}
+
+// Padded and bracketed, because a translation runs longer and the
+// brackets show where it is cut.
+export function sweepPseudoLocale(
+  options: { readonly expand?: number; readonly seed?: number } = {},
+): SweepAxis {
+  return sweepText("pseudo", options);
 }
 
 // Page side: WCAG 1.4.12's spacing, in one style sheet the reset takes
@@ -647,7 +738,8 @@ function dropWebFonts(key: string): number {
 
 // Web fonts that fail to load, as a blocked font host or a slow
 // network leaves them: text draws in the next family of its stack,
-// whose metrics differ, so it fits and wraps differently. Set on the
+// whose metrics differ, so it fits and wraps differently, and its
+// digits may differ in width where the web font's didn't. Set on the
 // elements rather than by taking out `@font-face` rules, since a
 // stylesheet from another origin can't be read, let alone edited.
 function sweepNoFonts(): SweepAxis {
@@ -655,7 +747,7 @@ function sweepNoFonts(): SweepAxis {
   return {
     axis: "fonts",
     name: "nofonts",
-    rules: TEXT_RULES,
+    rules: [...TEXT_RULES, "tabular"],
     when: "after-open",
     apply: async (page) => {
       await page.evaluate(dropWebFonts, key);
@@ -744,13 +836,14 @@ function sweepScrollbars(): SweepAxis {
 }
 
 // Print media, as a page prints or saves to PDF. It reruns the layout
-// rules, rings and contrast, because a print stylesheet can hide,
-// restyle or recolor anything at the window's width.
+// rules, rings, contrast and figures, because a print stylesheet can
+// hide, restyle, recolor or set in another font anything at the
+// window's width.
 function sweepPrint(): SweepAxis {
   return {
     axis: "media",
     name: "print",
-    rules: [...LAYOUT_RULES, "ring", "contrast"],
+    rules: [...LAYOUT_RULES, "ring", "contrast", "tabular"],
     apply: (page) => page.emulateMedia({ media: "print" }),
     reset: (page) => page.emulateMedia({ media: null }),
   };
@@ -843,6 +936,9 @@ interface Variant {
 const SWEEP_TOKENS = [
   "default",
   "pseudo",
+  "cjk",
+  "emoji",
+  "bidi",
   "zoom",
   "spacing",
   "forced",
@@ -869,6 +965,10 @@ export function axesOfToken(token: string): SweepAxis[] {
       return [];
     case "pseudo":
       return [sweepPseudoLocale()];
+    case "cjk":
+    case "emoji":
+    case "bidi":
+      return [sweepText(token)];
     case "zoom":
       return [sweepTextZoom(2)];
     case "spacing":

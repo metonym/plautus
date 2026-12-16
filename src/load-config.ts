@@ -44,6 +44,7 @@ const RULE_KEYS = [
   "minPx",
   "maxLineChars",
   "maxPx",
+  "include",
   "max",
   "ms",
   "hidden",

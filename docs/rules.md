@@ -4,7 +4,7 @@ A layout check holds a page to its last accepted layout,
 so it catches drift, but not a rule broken from the start.
 The design rules hold a page to principles instead:
 values from the design tokens, edges that line up, groups set apart,
-rows at one pitch, text that fits and reads,
+rows at one pitch, text that fits and reads, numbers that line up,
 content that survives longer text and larger type,
 controls nothing covers, focus a keyboard user can see,
 boxes that hold still, and sharp images.
@@ -62,6 +62,7 @@ since it would otherwise do nothing.
 | Legibility             | `fits`      | yes              |
 | Legibility             | `readable`  | yes              |
 | Legibility             | `contrast`  | yes              |
+| Legibility             | `tabular`   | opt-in           |
 | Robustness             | `overflow`  | yes              |
 | Robustness             | `scroll`    | yes              |
 | Operability            | `clickable` | yes              |
@@ -280,6 +281,46 @@ measured with canvas `measureText`, divided by its length.
 
 ```ts
 await expect(page.locator("article")).toHold("readable");
+```
+
+### Tabular figures
+
+Tabular figures: digits of one width line up by place value down a
+column, and a number that changes in place, a timer or a counter,
+keeps its width instead of jittering as it ticks.
+Sources: The Elements of Typographic Style
+(Bringhurst, 1992),
+[Alternate figures](https://practicaltypography.com/alternate-figures.html).
+
+`toHold("tabular", { include })` reads the numbers that line up
+or change in place: a table cell
+(`td`, `th`, a `cell` or `gridcell` role) or a `status` whose text is a
+number, as digits with separators and a sign, a currency or unit sign,
+or a percent (`$1,204.50`, `−12.5%`, `4.2 GB`),
+and a `timer` role or an `<output>` with a digit in it.
+`include` adds what its selector, or each of a list, names.
+Each fails when its font draws the ten digits at different widths,
+measured with canvas `measureText` in its computed font,
+and neither `font-variant-numeric: tabular-nums` nor
+`font-feature-settings: "tnum"` is set (`proportional digits`),
+naming its narrowest and widest digit.
+A monospace font, or one whose digits share a width already,
+passes as it is.
+The rule reads the setting, not the glyphs:
+a font with no `tnum` feature passes under `tabular-nums`,
+though its digits still differ.
+
+```ts
+await expect(page.getByRole("table")).toHold("tabular");
+```
+
+```text
+✗ 1 of 2 numbers without tabular figures
+
+  td:nth-of-type(2): "$1,204.50" at 16px draws its digits 6.51px (1) to 10.34px (4) wide, without tabular-nums
+
+  digits of one width line up by place value down a column, and a number that changes in place keeps its width
+  Legibility (tabular figures)
 ```
 
 ## Robustness
@@ -554,7 +595,8 @@ The rules run on Chromium and WebKit, the browsers statius launches.
 | `states`, `touch`    | yes      | no: they force states through DevTools, and fail saying so                         |
 
 A sweep's baseline is per browser, and its axes are tested on Chromium;
-`nofonts`, `scrollbars` and `print` on WebKit too.
+`nofonts`, `scrollbars`, `print`, `cjk`,
+`emoji` and `bidi` on WebKit too.
 
 ## Shadow trees and frames
 
@@ -632,6 +674,9 @@ several to a string:
 | `dark`, `light`      | the color scheme                                                                                                                             |
 | `rtl`, `ltr`         | the root's direction                                                                                                                         |
 | `pseudo`             | each text node, placeholder and button label accented, padded by 0.4 of its length and bracketed, as a translation runs longer, seeded alike |
+| `cjk`                | each text's letters as full-width Chinese, Japanese and Korean characters, about as many, with no spaces, so lines break between any two     |
+| `emoji`              | an emoji after each text, a ZWJ sequence and a flag in turn, which draw taller than the line's text and can grow or overflow its box         |
+| `bidi`               | a Hebrew or Arabic run with a number in parentheses after each text's first word, so reordering and mirrored punctuation show                |
 | `spacing`            | WCAG 1.4.12's line height 1.5, paragraph spacing 2em, letter spacing 0.12em and word spacing 0.16em                                          |
 | `zoom`, `zoom=1.5`   | WCAG 1.4.4's root font size times 2, or the factor given                                                                                     |
 | `calm`               | reduced motion                                                                                                                               |
@@ -649,6 +694,10 @@ and `{ axes: [1280, …], name, rules }` names the variant or its rules.
 An axis of your own is `{ axis, name, rules, apply, reset }`.
 An unknown token fails before the page is touched, with the nearest one,
 and so does a variant that sets one axis twice.
+`pseudo`, `cjk`, `emoji` and `bidi` rewrite the same text,
+so they share one axis and a variant takes one of them;
+code, form values and text with no letter in it, such as a number,
+keep their own.
 
 Each axis lists the rules it can change,
 and a variant reruns a rule only when it sets one of those axes
@@ -666,7 +715,7 @@ The rules default to `overflow`, `borders`, `fits`, `ring`, `clickable`,
 `target`, `readable`, `scroll`, `images` and `motion`;
 `ring` counts each composite widget (a listbox, grid, tablist or menu)
 on its own.
-`tokens`, `spacing`, `focus`, `touch`, `states`,
+`tokens`, `spacing`, `tabular`, `focus`, `touch`, `states`,
 `still` and `order` run when listed,
 in the sweep's `rules` or a variant's,
 `tokens` with its tokens in the rule's `options`,
