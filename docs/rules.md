@@ -464,8 +464,8 @@ Sources:
 [Focus order](https://www.w3.org/WAI/WCAG22/Understanding/focus-order),
 [Meaningful sequence](https://www.w3.org/WAI/WCAG22/Understanding/meaningful-sequence).
 
-`toHold("order", { max })` tabs through the scope as `toShowFocus` does
-and holds each stop to come after the last in reading order:
+`toHold("order", { max })` tabs through the scope as the `focus` rule
+does and holds each stop to come after the last in reading order:
 below it, or on its row and further along in its
 direction (`out of order`).
 Two stops share a row when their boxes overlap by more than half a line,

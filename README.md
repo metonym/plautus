@@ -78,6 +78,18 @@ test("design rules", async ({ page }) => {
 }
 ```
 
+Outside `expect`, `hold` throws as `toHold` does,
+`audit` returns the findings as data, for a script or an agent,
+and `sweep` holds the rules across widths and settings to one baseline,
+in the tokens the CLI's `--sweep` takes:
+
+```ts
+import { audit, sweep } from "plautus";
+
+const findings = await audit(page, ["overflow", "contrast"]);
+await sweep(page, { name: "home", variants: [1280, 320, "1280 forced"] });
+```
+
 Without a test file, the CLI runs the page-wide rules on a page in a
 real browser and reports every finding at once:
 
