@@ -169,6 +169,9 @@ export interface RuleLook {
   }[];
   readonly fill: string;
   readonly backdrop: string;
+  // An icon's paint: an SVG shape's fill, or its stroke when unfilled;
+  // transparent when it isn't one or doesn't render.
+  readonly ink?: string;
   // For `focus`, what else can draw the element's ring, by name: its
   // ::before and ::after, and a wrapper or child whose box fits its own.
   readonly parts?: readonly RuleLookPart[];
@@ -2377,6 +2380,13 @@ export async function measureRules(
     const k = a[3] ?? 1;
     return `rgb(${[0, 1, 2].map((i) => (a[i] ?? 0) * k + (b[i] ?? 0) * (1 - k)).join(", ")})`;
   };
+  // Read because a control can show focus by its icon's color alone,
+  // as a slider thumb's arrow turning blue does.
+  const inkOf = (el: SVGElement, s: CSSStyleDeclaration): string => {
+    if (!visible(el)) return "transparent";
+    const paint = /^rgba?\(/.test(s.fill) ? s.fill : s.stroke;
+    return /^rgba?\(/.test(paint) && alpha(paint) > 0 ? paint : "transparent";
+  };
   const lookOf = (el: Element, pseudo?: string): RuleLook => {
     const s = style(el, pseudo);
     // invariant: a pseudo-element paints over its element, so its
@@ -2410,6 +2420,7 @@ export async function measureRules(
       })),
       fill: over(s.backgroundColor, backdrop),
       backdrop,
+      ...(el instanceof SVGElement && !pseudo ? { ink: inkOf(el, s) } : {}),
     };
   };
 

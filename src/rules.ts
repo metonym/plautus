@@ -1123,6 +1123,13 @@ function focusChange(
       what: `a box-shadow ${color(shadow.color)} over ${color(under)}`,
     });
   }
+  if (on.ink && on.ink !== "transparent" && on.ink !== rest.ink) {
+    const under = rest.ink && rest.ink !== "transparent" ? rest.ink : rest.fill;
+    changes.push({
+      ratio: ratio(on.ink, under),
+      what: `an icon ${color(on.ink)} over ${color(under)}`,
+    });
+  }
   for (const [at, side] of on.borders.entries()) {
     const was = rest.borders[at];
     if (!was || side.width === 0) continue;
@@ -1184,7 +1191,7 @@ async function showFocus(steps: Steps): Promise<RuleResult> {
       problems.push({
         kind: "no focus change",
         path: active.path,
-        message: `${active.path}: focus changes no outline, box-shadow, border or background, on it or on a part that fits it`,
+        message: `${active.path}: focus changes no outline, box-shadow, border, background or icon, on it or on a part that fits it`,
       });
     else if (change.ratio < FOCUS_RATIO)
       problems.push({
