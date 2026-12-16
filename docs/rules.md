@@ -536,6 +536,18 @@ an SVG is sharp at any size.
 await rulesExpect(page).toHaveSharpImages();
 ```
 
+## Browsers
+
+The rules run on Chromium and WebKit, the browsers statius launches.
+
+| Rules                | Chromium | WebKit                                                                             |
+| -------------------- | -------- | ---------------------------------------------------------------------------------- |
+| every rule not below | yes      | yes                                                                                |
+| `focus`, `order`     | yes      | yes: Tab, then Alt+Tab where Tab skips a control, since WebKit tabs only to fields |
+| `states`, `touch`    | yes      | no: they force states through DevTools, and fail saying so                         |
+
+A sweep's baseline is per browser, and its axes are tested on Chromium.
+
 ## Shadow trees and frames
 
 Rules measure the composed tree: open shadow roots
