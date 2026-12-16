@@ -412,6 +412,10 @@ An SVG icon's fill, or its stroke when unfilled, counts as well,
 so an arrow that turns blue on focus, or an icon swapped for a blue one,
 shows focus.
 A stop whose every point is covered fails too (`focus covered`).
+While a modal dialog is open
+(`aria-modal="true"` or a `<dialog>` opened with `showModal()`),
+only the stops inside the last one count, since Tab can't leave it:
+a page behind it is out of reach, not hidden.
 Focus is blurred when it's done.
 
 ```ts

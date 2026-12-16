@@ -2564,6 +2564,19 @@ export async function measureRules(
     };
   };
 
+  // Tab can't leave an open modal dialog, so while one is open the
+  // stops behind it are out of a keyboard user's reach. The last open
+  // one in the document is taken as the top, as a nested modal is.
+  const openModal = (): Element | null =>
+    all(document.body)
+      .filter(
+        (el) =>
+          (el.matches('[aria-modal="true"]') ||
+            (el instanceof HTMLDialogElement && el.matches(":modal"))) &&
+          usable(el),
+      )
+      .at(-1) ?? null;
+
   // Numbers the elements a stepped rule holds, so later steps find them
   // again: for `states` the scope's elements and the controls in them;
   // for `focus` and `order` what Tab reaches in the scope, up to `max`
@@ -2573,13 +2586,15 @@ export async function measureRules(
     const tabbable = request.rule === "focus" || request.rule === "order";
     if (tabbable && document.activeElement instanceof HTMLElement)
       document.activeElement.blur();
+    const modal = tabbable ? openModal() : null;
     const stops = tabbable
       ? inOrder(roots.flatMap((root) => all(root))).filter(
           (el) =>
             (el instanceof HTMLElement || el instanceof SVGElement) &&
             el.tabIndex >= 0 &&
             !el.matches(NO_FOCUS) &&
-            usable(el),
+            usable(el) &&
+            (modal === null || containsUp(modal, el)),
         )
       : [];
     const els = tabbable ? stops.slice(0, request.max) : controls();
