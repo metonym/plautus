@@ -44,10 +44,11 @@ export interface RulePrinciple {
 }
 
 /**
- * Every rule's principle: the name and source a failure prints after
- * its verdict, and the line it ends with.
+ * Every rule by its name, the one a sweep, the CLI and a finding use:
+ * the matcher that spells it for `expect`, and the principle, source
+ * and cost a failure ends with.
  */
-export const RULE_PRINCIPLES: Readonly<Record<RuleName, RulePrinciple>> = {
+export const RULES: Readonly<Record<RuleName, RulePrinciple>> = {
   aligned: {
     matcher: "toBeAligned",
     name: "Alignment",
@@ -91,7 +92,7 @@ export const RULE_PRINCIPLES: Readonly<Record<RuleName, RulePrinciple>> = {
     source: "https://www.w3.org/WAI/WCAG22/Understanding/focus-visible",
     why: "one ring says where focus or the selection is; two say nothing",
   },
-  occluded: {
+  clickable: {
     matcher: "toBeClickable",
     name: "Operability",
     principle: "WCAG 2.5.8, Fitts's law",
@@ -576,7 +577,7 @@ function request(
   // pass as the default instead of failing where it was written.
   if (options.ratio !== undefined && !(options.ratio > 0))
     throw new Error(
-      `plautus: ${RULE_PRINCIPLES[rule].matcher}: ratio is how many times wider the gap between groups must be, so it is above 0, not ${options.ratio}`,
+      `plautus: ${RULES[rule].matcher}: ratio is how many times wider the gap between groups must be, so it is above 0, not ${options.ratio}`,
     );
   return {
     rule,
@@ -1586,7 +1587,7 @@ export async function findRuleProblemsMany(
  * the same footer a reader learns to look for.
  */
 export function principleLine(rule: RuleName): string {
-  const entry = RULE_PRINCIPLES[rule];
+  const entry = RULES[rule];
   return `${entry.name} (${entry.principle})`;
 }
 
@@ -1629,7 +1630,7 @@ function verdict(
         ? `${count(rings)} rings where 1 is allowed`
         : `${plural(groups, "group")} show more than one ring`;
     }
-    case "occluded":
+    case "clickable":
       return `${count(n)} of ${plural(checked, "control")} covered`;
     case "states":
       return `${count(paths(findings))} of ${plural(checked, "element")} move on ${(options.states ?? ["hover", "focus", "active"]).join(", ")}`;
@@ -1700,7 +1701,7 @@ const LEAST: Readonly<Record<RuleName, number>> = {
   borders: 1,
   overflow: 1,
   ring: 1,
-  occluded: 1,
+  clickable: 1,
   states: 1,
   tokens: 1,
   spacing: 1,
@@ -1722,7 +1723,7 @@ function ruleFailure(
   options: RuleOptions,
 ): { readonly pass: boolean; readonly failure: Failure } {
   const least = LEAST[rule];
-  const entry = RULE_PRINCIPLES[rule];
+  const entry = RULES[rule];
   // A cap that cut the check is said in every message, so a pass on
   // the first `max` isn't read as a pass on the whole scope.
   const past =
@@ -1769,7 +1770,7 @@ function matchRule(
   options: RuleOptions,
   expected = "",
 ): MatcherReturnType | Promise<MatcherReturnType> {
-  const name = RULE_PRINCIPLES[rule].matcher;
+  const name = RULES[rule].matcher;
   const hint = state.utils.matcherHint(name, "received", expected, {
     isNot: state.isNot,
   });
@@ -1803,7 +1804,7 @@ function matchRule(
         actual: received,
         message: () =>
           failureMessage(hint, {
-            verdict: `Couldn't measure ${RULE_PRINCIPLES[rule].name.toLowerCase()}`,
+            verdict: `Couldn't measure ${RULES[rule].name.toLowerCase()}`,
             body: [`  ${reason.replace(/^plautus: /, "")}`],
           }),
       };
@@ -1864,7 +1865,7 @@ function toBeClickable(
   received: unknown,
   options: RuleDefaults = {},
 ): MatcherReturnType | Promise<MatcherReturnType> {
-  return matchRule(this, received, "occluded", options);
+  return matchRule(this, received, "clickable", options);
 }
 
 function toHoldBoxAcrossStates(

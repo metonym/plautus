@@ -39,7 +39,8 @@ so a selector that stopped matching can't pass.
 and returns its findings instead of failing:
 `{ rule, kind, path, message }`, where `kind` and `path` stay the same
 across runs and machines.
-`RULE_PRINCIPLES` holds each rule's principle, source and reason.
+`RULES` maps each rule's name to its matcher, principle,
+source and reason.
 
 | Principle | Matcher | Rule | Page-wide |
 | --- | --- | --- | --- |
@@ -53,7 +54,7 @@ across runs and machines.
 | Legibility | `toHaveReadableText` | `readable` | yes |
 | Robustness | `toHaveNoPageOverflow` | `overflow` | yes |
 | Robustness | `toHaveNoStrayScroll` | `scroll` | yes |
-| Operability | `toBeClickable` | `occluded` | yes |
+| Operability | `toBeClickable` | `clickable` | yes |
 | Operability | `toHaveTargetSize` | `target` | yes |
 | Operability | `toHaveSingleRing` | `ring` | yes |
 | Operability | `toShowFocus` | `focus` | yes |
@@ -635,7 +636,7 @@ styles and scroll.
 `open` loads the page again after the axes are set,
 so a component that measures itself on mount sees the variant.
 
-The rules default to `overflow`, `borders`, `fits`, `ring`, `occluded`,
+The rules default to `overflow`, `borders`, `fits`, `ring`, `clickable`,
 `target`, `readable`, `scroll`, `images` and `motion`;
 `ring` counts each composite widget (a listbox, grid, tablist or menu)
 on its own.

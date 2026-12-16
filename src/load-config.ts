@@ -3,7 +3,7 @@ import { dirname, join, relative, resolve } from "node:path";
 
 import type { PlautusConfig, RuleConfig } from "./config.ts";
 import { PlautusError } from "./errors.ts";
-import { RULE_PRINCIPLES, type RuleName } from "./rules.ts";
+import { type RuleName, RULES } from "./rules.ts";
 import { didYouMean } from "./suggest.ts";
 
 const NAMES = ["plautus.config.ts", "plautus.config.json"];
@@ -358,7 +358,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
 const isRuleName = (value: string): value is RuleName =>
-  Object.hasOwn(RULE_PRINCIPLES, value);
+  Object.hasOwn(RULES, value);
 
 const isBrowserName = (
   value: unknown,
@@ -475,7 +475,7 @@ function parseRule(
     problems.push(`${where}rule: expected a rule name`);
   } else if (!isRuleName(ruleName)) {
     problems.push(
-      `${where}rule: ${JSON.stringify(ruleName)} isn't a rule${didYouMean(ruleName, Object.keys(RULE_PRINCIPLES))}`,
+      `${where}rule: ${JSON.stringify(ruleName)} isn't a rule${didYouMean(ruleName, Object.keys(RULES))}`,
     );
   }
   const selector = optionalString(entry, "selector", where, problems);

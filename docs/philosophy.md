@@ -25,8 +25,8 @@ never implied covered.
 ## Every rule traces to a principle
 
 Each rule carries its principle's name, its source,
-and the cost of breaking it: in `RULE_PRINCIPLES`,
-in `plautus why <rule>`, and as the last line of every failure message.
+and the cost of breaking it: in `RULES`, in `plautus why <rule>`,
+and as the last line of every failure message.
 A rule without a source does not ship,
 and a rule whose principle stops mattering is deleted,
 not deprecated into silence.

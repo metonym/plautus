@@ -28,9 +28,9 @@ import {
 } from "./report.ts";
 import {
   findRuleProblemsMany,
-  RULE_PRINCIPLES,
   type RuleFinding,
   type RuleName,
+  RULES,
 } from "./rules.ts";
 import { settlePage } from "./settle.ts";
 import { didYouMean } from "./suggest.ts";
@@ -81,7 +81,7 @@ const DEFAULT_RULES: readonly RuleName[] = [
   "borders",
   "fits",
   "ring",
-  "occluded",
+  "clickable",
   "target",
   "readable",
   "scroll",
@@ -127,7 +127,7 @@ if (window.__plautusClsSupported) {
 `;
 
 function principleOf(rule: RuleName): CheckPrinciple {
-  const entry = RULE_PRINCIPLES[rule];
+  const entry = RULES[rule];
   return {
     name: entry.name,
     principle: entry.principle,
@@ -149,7 +149,7 @@ const SWEEP_TOKENS = [
 ] as const;
 
 function isRuleName(value: string): value is RuleName {
-  return Object.hasOwn(RULE_PRINCIPLES, value);
+  return Object.hasOwn(RULES, value);
 }
 
 function usage(message: string): PlautusError {
@@ -192,7 +192,7 @@ function effectiveRules(
   for (const name of args.rules) {
     if (!isRuleName(name)) {
       throw usage(
-        `--rule takes a rule name, not ${JSON.stringify(name)}${didYouMean(name, Object.keys(RULE_PRINCIPLES))}`,
+        `--rule takes a rule name, not ${JSON.stringify(name)}${didYouMean(name, Object.keys(RULES))}`,
       );
     }
     const present = entries.some(

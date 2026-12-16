@@ -62,7 +62,7 @@ and `--sweep` replaces the config's sweeps.
 
 Each page loads and settles, then the rules run:
 by default the page-wide set
-(`overflow`, `borders`, `fits`, `ring`, `occluded`, `target`,
+(`overflow`, `borders`, `fits`, `ring`, `clickable`, `target`,
 `readable`, `scroll`, `images`, `motion`),
 or the config's rules when it names some.
 A sweep token also checks each page under that variant,

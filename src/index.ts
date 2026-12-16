@@ -290,7 +290,7 @@ export type {
 export {
   findRuleProblems,
   findRuleProblemsMany,
-  RULE_PRINCIPLES,
+  RULES,
   setRuleDefaults,
 } from "./rules.ts";
 export type {

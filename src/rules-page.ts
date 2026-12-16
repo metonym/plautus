@@ -23,7 +23,7 @@ export type RuleName =
   | "borders"
   | "overflow"
   | "ring"
-  | "occluded"
+  | "clickable"
   | "states"
   | "tokens"
   | "spacing"
@@ -2856,7 +2856,7 @@ export async function measureRules(
         return checkOverflow();
       case "ring":
         return checkRing();
-      case "occluded":
+      case "clickable":
         return checkOccluded();
       case "tokens":
         return checkTokens();

@@ -25,10 +25,10 @@ import { isStepped } from "./rules-page.ts";
 import {
   findRuleProblems,
   principleLine,
-  RULE_PRINCIPLES,
   type RuleDefaults,
   type RuleName,
   type RuleOptions,
+  RULES,
   type RulesPage,
 } from "./rules.ts";
 import { settlePage } from "./settle.ts";
@@ -117,7 +117,7 @@ export interface SweepOptions<P extends SweepPage = SweepPage>
   /** The baseline's name, one per page: `checkout`. */
   readonly name: string;
   /**
-   * Default `overflow`, `borders`, `fits`, `ring`, `occluded`, `target`,
+   * Default `overflow`, `borders`, `fits`, `ring`, `clickable`, `target`,
    * `readable`, `scroll`, `images` and `motion`.
    */
   readonly rules?: readonly (RuleName | SweepRule)[];
@@ -167,7 +167,7 @@ const DEFAULT_RULES: readonly RuleName[] = [
   "borders",
   "fits",
   "ring",
-  "occluded",
+  "clickable",
   "target",
   "readable",
   "scroll",
@@ -183,7 +183,7 @@ const LAYOUT_RULES: readonly RuleName[] = [
   "fits",
   "aligned",
   "pitch",
-  "occluded",
+  "clickable",
   "target",
   "readable",
   "scroll",
@@ -201,7 +201,7 @@ const TEXT_RULES: readonly RuleName[] = [
   "fits",
   "aligned",
   "pitch",
-  "occluded",
+  "clickable",
   "target",
   "readable",
   "scroll",
@@ -307,7 +307,7 @@ export function sweepDir(dir: "ltr" | "rtl"): SweepAxis {
   return {
     axis: "dir",
     name: dir,
-    rules: ["overflow", "fits", "borders", "aligned", "occluded", "scroll"],
+    rules: ["overflow", "fits", "borders", "aligned", "clickable", "scroll"],
     when: "after-open",
     apply: async (page) => {
       await page.evaluate(setDir, dir);
@@ -608,10 +608,10 @@ async function defaultSettle(page: SweepPage): Promise<void> {
   await settlePage(page);
 }
 
-// Every rule's name is a key of RULE_PRINCIPLES, which the compiler
+// Every rule's name is a key of RULES, which the compiler
 // holds complete, so a baseline reads back whatever rule it holds.
 function isRuleName(value: unknown): value is RuleName {
-  return typeof value === "string" && Object.hasOwn(RULE_PRINCIPLES, value);
+  return typeof value === "string" && Object.hasOwn(RULES, value);
 }
 
 function isEntry(value: unknown): value is SweepEntry {

@@ -59,7 +59,7 @@ async function printError(
 }
 
 async function outcomeWhy(args: Args): Promise<Outcome> {
-  const [{ RULE_PRINCIPLES }, { SCHEMA_VERSION }] = await Promise.all([
+  const [{ RULES }, { SCHEMA_VERSION }] = await Promise.all([
     import("./rules.ts"),
     import("./format.ts"),
   ]);
@@ -70,7 +70,7 @@ async function outcomeWhy(args: Args): Promise<Outcome> {
       "plautus why: takes one rule name; see plautus why --help",
     );
   }
-  const entries = Object.entries(RULE_PRINCIPLES);
+  const entries = Object.entries(RULES);
   const found = entries.find(
     ([name, entry]) => name === input || entry.matcher === input,
   );
