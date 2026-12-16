@@ -1613,6 +1613,26 @@ export async function measureRules(
     return { names, tested, cover };
   };
 
+  // What covers a focused element as the eye sees it. Hit testing
+  // passes through an element with `pointer-events: none`, as a slider
+  // handle dragged through its track has, so the element takes the
+  // pointer while it is tested.
+  const coversSeen = (
+    el: Element,
+  ): { names: string[]; tested: number; cover: Element | null } => {
+    if (!(el instanceof HTMLElement || el instanceof SVGElement))
+      return covers(el);
+    if (style(el).pointerEvents !== "none") return covers(el);
+    const had = el.getAttribute("style");
+    el.style.setProperty("pointer-events", "auto", "important");
+    try {
+      return covers(el);
+    } finally {
+      if (had === null) el.removeAttribute("style");
+      else el.setAttribute("style", had);
+    }
+  };
+
   // Brings a control into the middle of the window when it isn't wholly
   // in it, keeping where every scroller was, so `restoreScroll` puts
   // the page back as it was found.
@@ -2723,7 +2743,7 @@ export async function measureRules(
         let el = document.activeElement;
         while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
         if (!el || isPage(el)) return { ...empty, active: null };
-        const { names, tested, cover } = covers(el);
+        const { names, tested, cover } = coversSeen(el);
         return {
           ...empty,
           active: {
