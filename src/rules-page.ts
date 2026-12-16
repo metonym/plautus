@@ -2635,6 +2635,8 @@ export async function measureRules(
         return result;
       }
       case "active": {
+        // A ring that fades in is read as it ends, not partway.
+        finishTransitions();
         let el = document.activeElement;
         while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
         if (!el || isPage(el)) return { ...empty, active: null };
