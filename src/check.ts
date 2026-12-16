@@ -46,7 +46,13 @@ import {
   sweepTextZoom,
   sweepWidth,
 } from "./sweep.ts";
-import { closingLine, failLine, type Paint, SEPARATOR } from "./terminal.ts";
+import {
+  closingLine,
+  failLine,
+  type Paint,
+  plural,
+  SEPARATOR,
+} from "./terminal.ts";
 
 export interface CheckPrinciple {
   readonly name: string;
@@ -386,7 +392,7 @@ function humanText(
   clsOutcome?: ClsOutcome,
 ): string {
   const pageWord = urls.length === 1 ? "page" : "pages";
-  const detail = `${urls.length} ${pageWord}${SEPARATOR}${entries.length} rules${SEPARATOR}checked in ${elapsedS}`;
+  const detail = `${urls.length} ${pageWord}${SEPARATOR}${plural(entries.length, "rule")}${SEPARATOR}checked in ${elapsedS}`;
   const verdict = judged.ok
     ? closingLine(
         paint,
@@ -410,12 +416,15 @@ function humanText(
           `  ${paint.bold(finding.rule)}${paint.dim(`${head}${SEPARATOR}${finding.principle.name} (${finding.principle.principle})`)}`,
         );
       }
-      lines.push(`    ${finding.path}: ${finding.message}`);
+      // A rule's message already leads with its path; an axe one doesn't.
+      lines.push(
+        `    ${finding.message.startsWith(finding.path) ? finding.message : `${finding.path}: ${finding.message}`}`,
+      );
     }
     if (!findingsPass({ findings, budget, baseline }))
       lines.push(
         "",
-        failLine(paint, `${findings.length} findings`, "fix and rerun"),
+        failLine(paint, plural(findings.length, "finding"), "fix and rerun"),
       );
   }
   if (baseline !== undefined) lines.push(`  ${paint.dim(baseline.note)}`);
