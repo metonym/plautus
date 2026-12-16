@@ -1150,6 +1150,33 @@ function focusChange(
   );
 }
 
+// The strongest change focus makes on the element or on any part that
+// can draw its ring. A part with no look at rest, as a ::before given
+// content only on focus, is held to what showed there before: the
+// element's own fill and backdrop.
+function focusShown(
+  rest: RuleLook,
+  on: RuleLook,
+): { readonly ratio: number; readonly what: string } | null {
+  let best = focusChange(rest, on);
+  for (const part of on.parts ?? []) {
+    const was = rest.parts?.find((other) => other.who === part.who)?.look ?? {
+      outline: { style: "none", width: 0, color: "transparent", offset: 0 },
+      shadows: [],
+      borders: part.look.borders.map(() => ({
+        width: 0,
+        color: "transparent",
+      })),
+      fill: part.look.backdrop,
+      backdrop: part.look.backdrop,
+    };
+    const change = focusChange(was, part.look);
+    if (change && (!best || change.ratio > best.ratio))
+      best = { ratio: change.ratio, what: `${change.what} on ${part.who}` };
+  }
+  return best;
+}
+
 // invariant: WCAG 1.4.11's ratio for the parts of a focus indicator.
 const FOCUS_RATIO = 3;
 
@@ -1158,12 +1185,12 @@ async function showFocus(steps: Steps): Promise<RuleResult> {
   let reached = 0;
   await tabThrough(steps, (active, mark) => {
     reached++;
-    const change = mark.look ? focusChange(mark.look, active.look) : null;
+    const change = mark.look ? focusShown(mark.look, active.look) : null;
     if (!change)
       problems.push({
         kind: "no focus change",
         path: active.path,
-        message: `${active.path}: focus changes no outline, box-shadow, border or background`,
+        message: `${active.path}: focus changes no outline, box-shadow, border or background, on it or on a part that fits it`,
       });
     else if (change.ratio < FOCUS_RATIO)
       problems.push({

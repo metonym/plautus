@@ -394,10 +394,13 @@ then Shift+Tab and Tab bring focus back to it from the keyboard.
 WebKit, as Safari does, tabs only to fields,
 so where Tab doesn't reach a button it uses Alt+Tab.
 Each stop's outline, box-shadow, borders and background focused are
-compared with the same element at rest:
-the change must reach 3:1 WCAG contrast between the new color
-and what those pixels showed before (`faint focus`),
-or there is none (`no focus change`).
+compared with the same element at rest,
+and so are those of each part that can draw its ring:
+its `::before` and `::after`, each wrapper up to the first that holds
+another Tab stop (a `:focus-within` frame), and its children (up to 20).
+The strongest change counts: the change must reach 3:1 WCAG contrast
+between the new color and what those pixels showed before
+(`faint focus`), or there is none (`no focus change`).
 The browser's own `auto` ring always shows.
 Every box-shadow layer is judged, because a double ring can carry its
 contrast in a later layer.

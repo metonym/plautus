@@ -150,6 +150,14 @@ export interface RuleLook {
   }[];
   readonly fill: string;
   readonly backdrop: string;
+  // For `focus`, what else can draw the element's ring, by name: its
+  // ::before and ::after, and a wrapper or child whose box fits its own.
+  readonly parts?: readonly RuleLookPart[];
+}
+
+interface RuleLookPart {
+  readonly who: string;
+  readonly look: RuleLook;
 }
 
 // An element a stepped rule holds, by its mark, so the node side can
@@ -2350,9 +2358,13 @@ export async function measureRules(
     const k = a[3] ?? 1;
     return `rgb(${[0, 1, 2].map((i) => (a[i] ?? 0) * k + (b[i] ?? 0) * (1 - k)).join(", ")})`;
   };
-  const lookOf = (el: Element): RuleLook => {
-    const s = style(el);
-    const backdrop = backdropOf(el);
+  const lookOf = (el: Element, pseudo?: string): RuleLook => {
+    const s = style(el, pseudo);
+    // invariant: a pseudo-element paints over its element, so its
+    // backdrop is the element's fill.
+    const backdrop = pseudo
+      ? over(style(el).backgroundColor, backdropOf(el))
+      : backdropOf(el);
     const shadows =
       s.boxShadow === "none"
         ? []
@@ -2380,6 +2392,54 @@ export async function measureRules(
       fill: over(s.backgroundColor, backdrop),
       backdrop,
     };
+  };
+
+  // A ring can be drawn by the element's ::before or ::after, by a
+  // wrapper through `:focus-within`, or by a child, so `focus` reads
+  // each. A wrapper counts while it holds no other tab stop, since its
+  // ring can then mark only this element; a frame around a form can't.
+  const TAB_STOPS =
+    "a[href], button, input, select, textarea, summary, iframe, [tabindex], [contenteditable]";
+  const holdsOtherStop = (wrapper: Element, el: Element): boolean =>
+    [...wrapper.querySelectorAll(TAB_STOPS)].some(
+      (other) =>
+        other !== el &&
+        !el.contains(other) &&
+        (other instanceof HTMLElement || other instanceof SVGElement) &&
+        other.tabIndex >= 0 &&
+        !other.matches(":disabled") &&
+        visible(other),
+    );
+  const pseudoParts = (el: Element, whose: string): RuleLookPart[] =>
+    ["::before", "::after"]
+      .filter((pseudo) => {
+        const s = style(el, pseudo);
+        return s.content !== "none" && s.content !== "normal";
+      })
+      .map((pseudo) => ({
+        who: `${whose}${pseudo}`,
+        look: lookOf(el, pseudo),
+      }));
+  const focusLookOf = (el: Element): RuleLook => {
+    const parts = pseudoParts(el, "its ");
+    let wrapper = up(el);
+    for (let depth = 1; depth <= 4 && wrapper && !isPage(wrapper); depth++) {
+      if (holdsOtherStop(wrapper, el)) break;
+      const who = depth === 1 ? "its wrapper" : `its wrapper ${depth}`;
+      parts.push(
+        { who, look: lookOf(wrapper) },
+        ...pseudoParts(wrapper, `${who}'s `),
+      );
+      wrapper = up(wrapper);
+    }
+    // Capped, since a focusable grid can hold thousands of cells.
+    const children = [...el.querySelectorAll("*")].slice(0, 20);
+    for (const [at, child] of children.entries())
+      parts.push({
+        who: at === 0 ? "its child" : `its child ${at + 1}`,
+        look: lookOf(child),
+      });
+    return { ...lookOf(el), parts };
   };
 
   const marked = (id: number): Element | null =>
@@ -2490,7 +2550,12 @@ export async function measureRules(
         path: path(el),
         box: boxOf(el),
         siblings: siblingsOf(el),
-        look: tabbable ? lookOf(el) : null,
+        look:
+          request.rule === "focus"
+            ? focusLookOf(el)
+            : tabbable
+              ? lookOf(el)
+              : null,
         row: line / 2,
         rtl: rtl(el),
         field: el.matches(
@@ -2575,7 +2640,7 @@ export async function measureRules(
           active: {
             id: Number(el.getAttribute("data-plautus-mark") ?? "-1"),
             path: path(el),
-            look: lookOf(el),
+            look: request.rule === "focus" ? focusLookOf(el) : lookOf(el),
             coveredBy:
               tested > 0 && names.length === tested
                 ? cover
