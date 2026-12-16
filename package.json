@@ -48,7 +48,7 @@
     "plautus": "src/cli.ts"
   },
   "peerDependencies": {
-    "statius": "^0.8.0 || ^0.9.0"
+    "statius": ">=0.8.0 <1.0.0"
   },
   "peerDependenciesMeta": {
     "statius": {
