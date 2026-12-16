@@ -160,6 +160,7 @@ Paste this into a consumer repo's `AGENTS.md`
 
 ## Related
 
+- [API](api.md)
 - [Design rules](rules.md)
 - [CLI](cli.md)
 - [Baselines](baselines.md)

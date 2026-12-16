@@ -678,6 +678,7 @@ named by all but the message, which is kept for the reader.
 
 ## Related
 
+- [API](api.md)
 - [Layout checks](layout.md)
 - [Baselines on disk](baselines.md)
 - [Accessibility](a11y.md)

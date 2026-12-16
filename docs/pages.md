@@ -176,7 +176,9 @@ export const test = createTest(fixtureMode());
 ```
 
 `fixtureMode()` keeps one page for the file and remounts the named
-fixture in place on `goto`, as host-page mode does.
+fixture in place on `goto`, as host-page mode does:
+`goto("/card.html?x=1")` mounts `card` with `?x=1` on `/host.html`,
+unless `page` names another host page.
 
 ## Related
 

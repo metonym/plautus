@@ -141,6 +141,8 @@ Diff sheets and received files go to `.plautus/`; ignore it.
 
 The pages ship in the package, under `node_modules/plautus/docs/`.
 
+- [API](https://github.com/metonym/plautus/blob/master/docs/api.md):
+  every export of each entry, and which to use for a task
 - [Philosophy](https://github.com/metonym/plautus/blob/master/docs/philosophy.md):
   why rules enforce what skills only advise, and where the boundary is
 - [Enforcing design](https://github.com/metonym/plautus/blob/master/docs/enforcing.md):
