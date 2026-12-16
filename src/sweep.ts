@@ -24,6 +24,7 @@ import { count, failureMessage } from "./message.ts";
 import {
   findRuleProblems,
   principleLine,
+  RULE_PRINCIPLES,
   type RuleDefaults,
   type RuleName,
   type RuleOptions,
@@ -600,30 +601,10 @@ async function defaultSettle(page: SweepPage): Promise<void> {
   await settlePage(page);
 }
 
-const RULE_NAMES = new Set<string>([
-  "aligned",
-  "pitch",
-  "fits",
-  "borders",
-  "overflow",
-  "ring",
-  "occluded",
-  "states",
-  "tokens",
-  "spacing",
-  "proximity",
-  "target",
-  "readable",
-  "scroll",
-  "images",
-  "focus",
-  "still",
-  "order",
-  "motion",
-]);
-
+// Every rule's name is a key of RULE_PRINCIPLES, which the compiler
+// holds complete, so a baseline reads back whatever rule it holds.
 function isRuleName(value: unknown): value is RuleName {
-  return typeof value === "string" && RULE_NAMES.has(value);
+  return typeof value === "string" && Object.hasOwn(RULE_PRINCIPLES, value);
 }
 
 function isEntry(value: unknown): value is SweepEntry {
