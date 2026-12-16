@@ -2423,11 +2423,18 @@ export async function measureRules(
         who: `${whose}${pseudo}`,
         look: lookOf(el, pseudo),
       }));
+  // The wrappers are chosen at rest and kept on the element, so focus
+  // reads the same ones even when it shows a stop inside them, as an
+  // editor's toolbar does.
+  const WRAPS = "data-plautus-wraps";
   const focusLookOf = (el: Element): RuleLook => {
     const parts = pseudoParts(el, "its ");
+    const kept = el.getAttribute(WRAPS);
     let wrapper = up(el);
-    for (let depth = 1; depth <= 4 && wrapper && !isPage(wrapper); depth++) {
-      if (holdsOtherStop(wrapper, el)) break;
+    let depth = 1;
+    for (; depth <= 4 && wrapper && !isPage(wrapper); depth++) {
+      if (kept === null ? holdsOtherStop(wrapper, el) : depth > Number(kept))
+        break;
       const who = depth === 1 ? "its wrapper" : `its wrapper ${depth}`;
       parts.push(
         { who, look: lookOf(wrapper) },
@@ -2435,6 +2442,7 @@ export async function measureRules(
       );
       wrapper = up(wrapper);
     }
+    if (kept === null) el.setAttribute(WRAPS, String(depth - 1));
     // Capped, since a focusable grid can hold thousands of cells.
     const children = [...el.querySelectorAll("*")].slice(0, 20);
     for (const [at, child] of children.entries())
@@ -2675,8 +2683,8 @@ export async function measureRules(
       }
       case "clear":
         for (const el of all(document.body))
-          if (el.hasAttribute("data-plautus-mark"))
-            el.removeAttribute("data-plautus-mark");
+          for (const name of ["data-plautus-mark", WRAPS])
+            if (el.hasAttribute(name)) el.removeAttribute(name);
         if (
           (request.rule === "focus" || request.rule === "order") &&
           document.activeElement instanceof HTMLElement
