@@ -31,6 +31,7 @@ import {
   type RulesPage,
 } from "./rules.ts";
 import { settlePage } from "./settle.ts";
+import { didYouMean } from "./suggest.ts";
 
 /** The slice of a page a sweep drives. */
 export interface SweepPage extends RulesPage {
@@ -77,9 +78,37 @@ export interface SweepAxis {
   reset(page: SweepPage, start: SweepStart): Promise<void>;
 }
 
+/**
+ * A setting by its token, as `plautus check --sweep` takes it: a width
+ * in px (`"320"`), `zoom` (twice the root font size) or `zoom=1.5`,
+ * `pseudo` (longer accented text), `spacing` (WCAG 1.4.12), `forced`,
+ * `dark`, `light`, `rtl`, `ltr`, `calm` (reduced motion), or `default`,
+ * the page as it is. A string of several, space-separated, sets
+ * each: `"1280 forced"`.
+ */
+export type SweepToken =
+  (typeof SWEEP_TOKENS)[number] | `${number}` | `zoom=${number}`;
+
+/** A container's width, as a container query or a resizable pane sees it. */
+export interface SweepContainer {
+  /** The elements to size, all of them. */
+  readonly container: string;
+  /** Their width in px, at least and at most. */
+  readonly width: number;
+}
+
+/** One axis of a variant: a token, a width in px, a container, or an axis. */
+export type SweepSetting =
+  | SweepToken
+  | (string & Record<never, never>)
+  | number
+  | SweepContainer
+  | SweepAxis;
+
 /** One combination of axis settings the sweep checks the page under. */
 export interface SweepVariant {
-  readonly axes: readonly SweepAxis[];
+  /** Its settings: `"1280 forced"`, `[1280, "forced"]`, or one setting. */
+  readonly axes: SweepSetting | readonly SweepSetting[];
   /** The name findings carry. Default: the axes' names joined by `-`. */
   readonly name?: string;
   /**
@@ -120,7 +149,7 @@ export interface SweepIgnore {
   readonly reason: string;
 }
 
-/** Options for `sweepRules`, whose hooks get the page it was given. */
+/** Options for `sweep`, whose hooks get the page it was given. */
 export interface SweepOptions<P extends SweepPage = SweepPage>
   extends BaselineOptions, RuleDefaults {
   /** The baseline's name, one per page: `checkout`. */
@@ -131,10 +160,12 @@ export interface SweepOptions<P extends SweepPage = SweepPage>
    */
   readonly rules?: readonly (RuleName | SweepRule)[];
   /**
-   * The variants, in order; an axis alone is a variant of one axis.
-   * Default one variant: the page as it is.
+   * The variants, in order: `[320, "1280 forced", "dark rtl"]`. A
+   * setting alone is a variant of one axis; `{ axes, name, rules }`
+   * names one or picks its rules. Default one variant: the page as it
+   * is, `"default"`.
    */
-  readonly variants?: readonly (SweepVariant | SweepAxis)[];
+  readonly variants?: readonly (SweepSetting | SweepVariant)[];
   /**
    * Loads the page again after a variant's `before-open` axes, so a
    * component that measures itself on mount sees the variant. Default
@@ -221,12 +252,10 @@ const TEXT_RULES: readonly RuleName[] = [
 const RING_GROUPS =
   "[role=listbox], [role=grid], [role=treegrid], [role=tree], [role=tablist], [role=menu], [role=menubar], [role=radiogroup]";
 
-/**
- * The viewport width axis, at `height` (default: the height the page
- * had, else 720). It can change overflow, nested edges, text fit,
- * alignment and pitch.
- */
-export function sweepWidth(
+// The viewport width axis, at `height` (default: the height the page
+// had, else 720). It can change overflow, nested edges, text fit,
+// alignment and pitch.
+function sweepWidth(
   width: number,
   options: { readonly height?: number } = {},
 ): SweepAxis {
@@ -245,12 +274,10 @@ export function sweepWidth(
   };
 }
 
-/**
- * Forced colors, as Windows high contrast themes paint. They repaint
- * transparent outlines and borders, which can nest edges or add rings;
- * text and page width don't change.
- */
-export function sweepForcedColors(): SweepAxis {
+// Forced colors, as Windows high contrast themes paint. They repaint
+// transparent outlines and borders, which can nest edges or add rings;
+// text and page width don't change.
+function sweepForcedColors(): SweepAxis {
   return {
     axis: "forced-colors",
     name: "forced",
@@ -260,11 +287,9 @@ export function sweepForcedColors(): SweepAxis {
   };
 }
 
-/**
- * A color scheme. A theme changes backgrounds and edge colors, so
- * nested edges and rings; it moves no box.
- */
-export function sweepColorScheme(scheme: "light" | "dark"): SweepAxis {
+// A color scheme. A theme changes backgrounds and edge colors, so
+// nested edges and rings; it moves no box.
+function sweepColorScheme(scheme: "light" | "dark"): SweepAxis {
   return {
     axis: "color-scheme",
     name: scheme,
@@ -274,12 +299,10 @@ export function sweepColorScheme(scheme: "light" | "dark"): SweepAxis {
   };
 }
 
-/**
- * Reduced motion, as a user who asked for calm sees the page.
- * Animations a stylesheet gates on the setting stop; ones it
- * does not gate keep running, which the motion rule names.
- */
-export function sweepReducedMotion(): SweepAxis {
+// Reduced motion only, since animations a stylesheet gates on the
+// setting stop and the ones it doesn't gate are what the motion
+// rule names.
+function sweepReducedMotion(): SweepAxis {
   return {
     axis: "reduced-motion",
     name: "calm",
@@ -307,12 +330,10 @@ function restoreDir(): void {
   root.removeAttribute("data-plautus-dir");
 }
 
-/**
- * The document's direction, set on the root element once the page is
- * open. It flips inline edges, so it can change overflow, text fit,
- * nested edges and alignment.
- */
-export function sweepDir(dir: "ltr" | "rtl"): SweepAxis {
+// The document's direction, set on the root element once the page is
+// open. It flips inline edges, so it can change overflow, text fit,
+// nested edges and alignment.
+function sweepDir(dir: "ltr" | "rtl"): SweepAxis {
   return {
     axis: "dir",
     name: dir,
@@ -397,15 +418,9 @@ function restoreLocale(): void {
   Reflect.deleteProperty(window, key);
 }
 
-/**
- * Pseudo-localized text: each text node, placeholder and button label
- * accented and padded by `expand` (default 0.4) of its length, in
- * brackets, as a translation runs longer and shows where it is cut.
- * The same `seed` (default 1) pads the same way on every run, and the
- * reset puts back every original. It can change text fit, overflow,
- * nested edges, alignment, pitch, covered controls, target size,
- * readable text and stray scrolls.
- */
+// Padded and bracketed, because a translation runs longer and the
+// brackets show where it is cut; seeded, so each run pads alike and a
+// baseline holds.
 export function sweepPseudoLocale(
   options: { readonly expand?: number; readonly seed?: number } = {},
 ): SweepAxis {
@@ -442,16 +457,14 @@ function removeTextSpacing(): void {
 const TEXT_SPACING =
   "* { line-height: 1.5 !important; letter-spacing: 0.12em !important; word-spacing: 0.16em !important; } p { margin-bottom: 2em !important; }";
 
-/**
- * WCAG 1.4.12 text spacing: line height 1.5 times the font size,
- * paragraph spacing 2 times, letter spacing 0.12 times and word
- * spacing 0.16 times, which content must take without loss. It can
- * change what longer text changes.
- */
-export function sweepTextSpacing(): SweepAxis {
+// WCAG 1.4.12 text spacing: line height 1.5 times the font size,
+// paragraph spacing 2 times, letter spacing 0.12 times and word
+// spacing 0.16 times, which content must take without loss. It can
+// change what longer text changes.
+function sweepTextSpacing(): SweepAxis {
   return {
     axis: "text-spacing",
-    name: "text-spacing",
+    name: "spacing",
     rules: TEXT_RULES,
     when: "after-open",
     apply: async (page) => {
@@ -504,12 +517,10 @@ function rootFontSize(): number {
   return Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
 }
 
-/**
- * WCAG 1.4.4 resize text: the root font size times `factor` (default
- * 2), so text sized in `rem` or `em` grows as a reader's setting makes
- * it. It can change what longer text changes.
- */
-export function sweepTextZoom(factor = 2): SweepAxis {
+// WCAG 1.4.4 resize text: the root font size times `factor` (default
+// 2), so text sized in `rem` or `em` grows as a reader's setting makes
+// it. It can change what longer text changes.
+function sweepTextZoom(factor = 2): SweepAxis {
   const key = "plautus.text-zoom";
   return {
     axis: "text-zoom",
@@ -530,12 +541,8 @@ export function sweepTextZoom(factor = 2): SweepAxis {
   };
 }
 
-/**
- * The width of the elements `selector` names, as a container query or
- * a resizable pane sees it: `px` wide, at least and at most. It can
- * change anything laid out, as the window's width can. Fails when the
- * selector names nothing.
- */
+// Pinned at least and at most `px`, because a container query or a
+// resizable pane reads the element's own width, not the window's.
 export function sweepContainer(selector: string, px: number): SweepAxis {
   const key = `plautus.container ${selector}`;
   return {
@@ -550,7 +557,7 @@ export function sweepContainer(selector: string, px: number): SweepAxis {
         key,
       ] as const);
       if (found === 0)
-        throw new Error(`plautus: sweepContainer found no ${selector}`);
+        throw new Error(`plautus: sweep found no ${selector} to size`);
     },
     reset: async (page) => {
       await page.evaluate(restoreStyle, key);
@@ -564,12 +571,74 @@ interface Variant {
   readonly rules: readonly RuleName[] | undefined;
 }
 
-function toVariant(variant: SweepVariant | SweepAxis): Variant {
-  if (!("axes" in variant)) {
-    return { name: variant.name, axes: [variant], rules: undefined };
+// One list, so the type, the parser and its error message can't
+// drift apart.
+const SWEEP_TOKENS = [
+  "default",
+  "pseudo",
+  "zoom",
+  "spacing",
+  "forced",
+  "dark",
+  "light",
+  "rtl",
+  "ltr",
+  "calm",
+] as const;
+
+// One token's axes: none for `default`, since it is the page as it is.
+export function axesOfToken(token: string): SweepAxis[] {
+  if (/^\d+$/.test(token)) return [sweepWidth(Number(token))];
+  const zoom = /^zoom=(\d+(?:\.\d+)?)$/.exec(token);
+  if (zoom) return [sweepTextZoom(Number(zoom[1]))];
+  switch (token) {
+    case "default":
+      return [];
+    case "pseudo":
+      return [sweepPseudoLocale()];
+    case "zoom":
+      return [sweepTextZoom(2)];
+    case "spacing":
+      return [sweepTextSpacing()];
+    case "forced":
+      return [sweepForcedColors()];
+    case "dark":
+      return [sweepColorScheme("dark")];
+    case "light":
+      return [sweepColorScheme("light")];
+    case "rtl":
+      return [sweepDir("rtl")];
+    case "ltr":
+      return [sweepDir("ltr")];
+    case "calm":
+      return [sweepReducedMotion()];
+    default:
+      throw new Error(
+        `plautus: a sweep setting is a width in px, zoom=<factor>, or one of ${SWEEP_TOKENS.join(", ")}, not ${JSON.stringify(token)}${didYouMean(token, [...SWEEP_TOKENS])}`,
+      );
   }
+}
+
+function axesOf(setting: SweepSetting): SweepAxis[] {
+  if (typeof setting === "number") return [sweepWidth(setting)];
+  if (typeof setting === "string")
+    return setting.split(/\s+/).filter(Boolean).flatMap(axesOfToken);
+  if ("container" in setting)
+    return [sweepContainer(setting.container, setting.width)];
+  return [setting];
+}
+
+// A variant as the sweep reads it; `plautus check --sweep` reads its
+// tokens here too, so both name and check a variant alike.
+export function toVariant(spec: SweepSetting | SweepVariant): Variant {
+  const variant: SweepVariant =
+    typeof spec === "object" && "axes" in spec ? spec : { axes: spec };
+  const settings: readonly SweepSetting[] = Array.isArray(variant.axes)
+    ? variant.axes
+    : [variant.axes];
+  const axes = settings.flatMap(axesOf);
   const families = new Set<string>();
-  for (const axis of variant.axes) {
+  for (const axis of axes) {
     if (families.has(axis.axis))
       throw new Error(
         `plautus: a sweep variant sets the ${axis.axis} axis twice`,
@@ -578,9 +647,8 @@ function toVariant(variant: SweepVariant | SweepAxis): Variant {
   }
   return {
     name:
-      variant.name ??
-      (variant.axes.map((axis) => axis.name).join("-") || "default"),
-    axes: variant.axes,
+      variant.name ?? (axes.map((axis) => axis.name).join("-") || "default"),
+    axes,
     rules: variant.rules,
   };
 }
@@ -705,7 +773,7 @@ async function collectSweep<P extends SweepPage>(
   // each rule gets only the defaults of the sweep's own options.
   for (const entry of rules) {
     const unread = unreadKey(entry.rule, entry.options ?? {});
-    if (unread !== undefined) throw new Error(`plautus: sweepRules: ${unread}`);
+    if (unread !== undefined) throw new Error(`plautus: sweep: ${unread}`);
   }
   const defaults = defaultsOf(options);
   const ignore = options.ignore ?? [];
@@ -833,7 +901,7 @@ function sweepMessage(
  * the rest as they were. Resolves with the findings when it holds;
  * rejects with a message naming each finding and its principle.
  */
-export async function sweepRules<P extends SweepPage>(
+export async function sweep<P extends SweepPage>(
   page: P,
   options: SweepOptions<P>,
 ): Promise<SweepReport> {
@@ -869,7 +937,7 @@ export async function sweepRules<P extends SweepPage>(
   if (state.status === "missing") {
     throw new Error(
       failureMessage(
-        `sweepRules(${JSON.stringify(options.name)})`,
+        `sweep(${JSON.stringify(options.name)})`,
         baselineFailure(state),
       ),
     );

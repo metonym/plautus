@@ -86,8 +86,8 @@ bunx plautus check http://localhost:5173 --sweep 320 --sweep pseudo --sweep dark
 ```
 
 The CLI reports each variant's findings.
-In tests, `sweepRules` holds them to a named baseline,
-so a known finding is tracked debt and a new one fails;
+In tests, `sweep` takes the same tokens and holds them to a named
+baseline, so a known finding is tracked debt and a new one fails;
 see [sweeps](rules.md#sweeps).
 
 ## 5. Baselines for drift

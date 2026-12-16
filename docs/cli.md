@@ -68,9 +68,11 @@ or the config's rules when it names some.
 A sweep token also checks each page under that variant,
 after the base variant: a width in px,
 `pseudo` (longer accented text, as a translation runs),
-`zoom` (200% text), `spacing` (WCAG 1.4.12 text spacing),
+`zoom` (200% text, or `zoom=1.5`), `spacing` (WCAG 1.4.12 text spacing),
 `forced` (forced colors), `dark` or `light`, `calm` (reduced motion),
 and `rtl` or `ltr`.
+Several in one token set them together, as `--sweep "320 forced"`;
+a test's `sweep` takes the same tokens.
 `--axe` also runs an axe-core sweep; it needs `bun add -d axe-core`.
 Chromium leases statius's daemon browser by default,
 so repeat checks skip the launch; `--no-daemon` launches

@@ -28,18 +28,7 @@ import { isRuleJob } from "./rules-page.ts";
 import { audit, type RuleFinding, type RuleName, RULES } from "./rules.ts";
 import { settlePage } from "./settle.ts";
 import { didYouMean } from "./suggest.ts";
-import {
-  type SweepAxis,
-  sweepColorScheme,
-  sweepDir,
-  sweepForcedColors,
-  type SweepPage,
-  sweepPseudoLocale,
-  sweepReducedMotion,
-  sweepTextSpacing,
-  sweepTextZoom,
-  sweepWidth,
-} from "./sweep.ts";
+import { type SweepAxis, type SweepPage, toVariant } from "./sweep.ts";
 import {
   closingLine,
   failLine,
@@ -124,18 +113,6 @@ function principleOf(rule: RuleName): CheckPrinciple {
   };
 }
 
-const SWEEP_TOKENS = [
-  "pseudo",
-  "zoom",
-  "spacing",
-  "forced",
-  "dark",
-  "light",
-  "rtl",
-  "ltr",
-  "calm",
-] as const;
-
 function isRuleName(value: string): value is RuleName {
   return Object.hasOwn(RULES, value);
 }
@@ -144,31 +121,14 @@ function usage(message: string): PlautusError {
   return new PlautusError("PL_USAGE", `plautus check: ${message}`);
 }
 
-function axisFor(token: string): SweepAxis {
-  if (/^\d+$/.test(token)) return sweepWidth(Number(token));
-  switch (token) {
-    case "pseudo":
-      return sweepPseudoLocale();
-    case "zoom":
-      return sweepTextZoom(2);
-    case "spacing":
-      return sweepTextSpacing();
-    case "forced":
-      return sweepForcedColors();
-    case "dark":
-      return sweepColorScheme("dark");
-    case "light":
-      return sweepColorScheme("light");
-    case "rtl":
-      return sweepDir("rtl");
-    case "ltr":
-      return sweepDir("ltr");
-    case "calm":
-      return sweepReducedMotion();
-    default:
-      throw usage(
-        `--sweep takes a width in px or one of ${SWEEP_TOKENS.join(", ")}, not ${JSON.stringify(token)}${didYouMean(token, [...SWEEP_TOKENS])}`,
-      );
+// Read as `sweep` reads a variant, so a token names and checks the
+// same variant in a test and here.
+function variantFor(value: string): Variant {
+  try {
+    return toVariant(value);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    throw usage(`--sweep: ${reason.replace(/^plautus: /, "")}`);
   }
 }
 
@@ -214,13 +174,7 @@ function effectiveVariants(
   const tokens = args.sweeps.length > 0 ? args.sweeps : (config.sweeps ?? []);
   const base: Variant = { name: "default", axes: [] };
   if (tokens.length === 0) return [base];
-  return [
-    base,
-    ...tokens.map((token) => {
-      const axis = axisFor(token);
-      return { name: axis.name, axes: [axis] };
-    }),
-  ];
+  return [base, ...tokens.map(variantFor)];
 }
 
 /** A sweep page that can open the URL it checks. */

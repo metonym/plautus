@@ -161,27 +161,19 @@ export type {
 export { settle, trackTimers } from "./settle.ts";
 export type {
   SweepAxis,
+  SweepContainer,
   SweepEntry,
   SweepIgnore,
   SweepOptions,
   SweepPage,
   SweepReport,
   SweepRule,
+  SweepSetting,
   SweepStart,
+  SweepToken,
   SweepVariant,
 } from "./sweep.ts";
-export {
-  sweepColorScheme,
-  sweepContainer,
-  sweepDir,
-  sweepForcedColors,
-  sweepPseudoLocale,
-  sweepReducedMotion,
-  sweepRules,
-  sweepTextSpacing,
-  sweepTextZoom,
-  sweepWidth,
-} from "./sweep.ts";
+export { sweep } from "./sweep.ts";
 import { a11yMatchers as a11y } from "./a11y.ts";
 import { imageParityMatchers as imageMatchers } from "./image.ts";
 import { layoutMatchers as layout } from "./layout.ts";

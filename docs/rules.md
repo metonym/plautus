@@ -599,8 +599,8 @@ configure({
 
 ## Sweeps
 
-`sweepRules(page, { name, rules, variants })` runs the page-wide rules
-under each variant and holds the findings to a baseline named `name`,
+`sweep(page, { name, rules, variants })` runs the page-wide rules under
+each variant and holds the findings to a baseline named `name`,
 stored beside the test as [baselines](baselines.md) are,
 in `__plautus__/<test file>/<name>.<browser>.sweep.json`.
 The first run writes it, outside `CI`.
@@ -611,40 +611,38 @@ so a fixed problem can't come back unseen.
 keeping the rest as they were.
 
 ```ts
-import {
-  sweepForcedColors,
-  sweepPseudoLocale,
-  sweepRules,
-  sweepTextZoom,
-  sweepWidth,
-} from "plautus";
+import { sweep } from "plautus";
 
-await sweepRules(page, {
+await sweep(page, {
   name: "checkout",
-  variants: [
-    sweepWidth(1280),
-    sweepWidth(320),
-    { axes: [sweepWidth(1280), sweepForcedColors()] },
-    { axes: [sweepWidth(1280), sweepPseudoLocale()] },
-    { axes: [sweepWidth(1280), sweepTextZoom(2)] },
-  ],
+  variants: [1280, 320, "1280 forced", "1280 pseudo", "1280 zoom"],
   open: (page) => page.goto("/checkout"),
 });
 ```
 
-A variant is a set of axes, or your
-own `{ axis, name, rules, apply, reset }`:
+A variant is written in the same tokens as `plautus check --sweep`,
+several to a string:
 
-| Axis                                  | Sets                                                                                                                                                                                 |
-| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `sweepWidth(px)`                      | the window's width                                                                                                                                                                   |
-| `sweepForcedColors()`                 | forced colors, as Windows high contrast paints                                                                                                                                       |
-| `sweepColorScheme("dark")`            | the color scheme                                                                                                                                                                     |
-| `sweepDir("rtl")`                     | the root's direction                                                                                                                                                                 |
-| `sweepPseudoLocale({ expand, seed })` | each text node, placeholder and button label accented, padded by `expand` (default 0.4) of its length and bracketed, as a translation runs longer; the same `seed` pads the same way |
-| `sweepTextSpacing()`                  | WCAG 1.4.12's line height 1.5, paragraph spacing 2em, letter spacing 0.12em and word spacing 0.16em                                                                                  |
-| `sweepTextZoom(factor)`               | WCAG 1.4.4's root font size times `factor` (default 2)                                                                                                                               |
-| `sweepContainer(selector, px)`        | the width of what `selector` names, as a container query or a dragged pane sees it                                                                                                   |
+| Token                | Sets                                                                                                                                         |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `320`, or a number   | the window's width in px                                                                                                                     |
+| `forced`             | forced colors, as Windows high contrast paints                                                                                               |
+| `dark`, `light`      | the color scheme                                                                                                                             |
+| `rtl`, `ltr`         | the root's direction                                                                                                                         |
+| `pseudo`             | each text node, placeholder and button label accented, padded by 0.4 of its length and bracketed, as a translation runs longer, seeded alike |
+| `spacing`            | WCAG 1.4.12's line height 1.5, paragraph spacing 2em, letter spacing 0.12em and word spacing 0.16em                                          |
+| `zoom`, `zoom=1.5`   | WCAG 1.4.4's root font size times 2, or the factor given                                                                                     |
+| `calm`               | reduced motion                                                                                                                               |
+| `default`            | nothing: the page as it opens                                                                                                                |
+
+A variant is named by its settings, as `1280-forced` or `1280-zoom-200`.
+Where a token can't say it, a variant takes objects:
+`{ container: "#pane", width: 200 }` sets the width of what the selector
+names, as a container query or a dragged pane sees it,
+and `{ axes: [1280, …], name, rules }` names the variant or its rules.
+An axis of your own is `{ axis, name, rules, apply, reset }`.
+An unknown token fails before the page is touched, with the nearest one,
+and so does a variant that sets one axis twice.
 
 Each axis lists the rules it can change,
 and a variant reruns a rule only when it sets one of those axes
