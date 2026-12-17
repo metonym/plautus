@@ -1,12 +1,13 @@
 // Watch: records what a page reports going wrong while a test runs, from
 // statius's page events, so a test can hold the run clean. A console
 // error, an exception or rejection nothing caught, a request that got no
-// answer, and a document or subresource answered 400 or above are each a
-// fault the page's user may never see but will hit. Listeners attach at
-// once, so a watch made before the first `goto` sees the page load. It
-// also installs the timer and request trackers `settle`'s `timers`, the
-// `feedback` rule and `announcements` read, so one call before the first
-// `goto` arms everything plautus records over time.
+// answer, and a document (the page's or a frame's) or subresource
+// answered 400 or above are each a fault the page's user may never see
+// but will hit. Listeners attach at once, so a watch made before the
+// first `goto` sees the page load. It also installs the timer and
+// request trackers `settle`'s `timers`, the `feedback` rule and
+// `announcements` read, so one call before the first `goto` arms
+// everything plautus records over time.
 
 import { PlautusError } from "./errors.ts";
 import type { ExpectMatcherState, MatcherReturnType } from "./matcher.ts";
@@ -35,8 +36,8 @@ export interface WatchOptions {
    */
   readonly warnings?: boolean;
   /**
-   * Record the page's document or a subresource answered with a status
-   * of 400 or above. Default true.
+   * Record a document, the page's or a frame's, or a subresource
+   * answered with a status of 400 or above. Default true.
    */
   readonly status?: boolean;
 }
@@ -46,8 +47,8 @@ export interface WatchEvent {
   /**
    * `error` and `warning`, a console message; `uncaught`, an exception
    * or a promise rejection nothing caught; `failed`, a request that got
-   * no response; `status`, the page's document or a subresource
-   * answered 400 or above.
+   * no response; `status`, a document, the page's or a frame's, or a
+   * subresource answered 400 or above.
    */
   readonly kind: "error" | "warning" | "uncaught" | "failed" | "status";
   /**
@@ -73,8 +74,7 @@ export interface WatchEvent {
 export interface Watch {
   /**
    * What the page reported so far, in order, leaving out what
-   * `ignore` matched. A document answered 400 or above joins once the
-   * page shows it, in the place it arrived.
+   * `ignore` matched.
    */
   readonly events: readonly WatchEvent[];
   /**
@@ -89,7 +89,6 @@ export interface Watch {
 // only WatchPage names it.
 interface WatchRequest {
   url(): string;
-  isNavigationRequest(): boolean;
   failure(): { errorText: string } | null;
 }
 
@@ -100,13 +99,12 @@ type ResponseListener = (response: {
   url(): string;
   status(): number;
   statusText(): string;
-  request(): WatchRequest;
 }) => unknown;
 
 /**
  * The slice of a page `watch` needs: its `console`, `pageerror`,
- * `requestfailed` and `response` events, `off` to stop, `url` to
- * tell its document from a frame's, and `addInitScript` and
+ * `requestfailed` and `response` events, `off` to stop, `url` for
+ * the origins whose URLs print as paths, and `addInitScript` and
  * `evaluate` for the trackers.
  */
 export interface WatchPage extends SettlePage {
@@ -125,7 +123,7 @@ export interface WatchPage extends SettlePage {
 const OPTION_KEYS = ["ignore", "warnings", "status"];
 
 // What toBeClean reads beside the events: how many `ignore` left out,
-// and the origins of the documents the page opened, so a URL on one
+// and the origins of the documents the page showed, so a URL on one
 // prints as its path. Kept under a symbol so the handle's surface is
 // only `events` and `stop`.
 const STATE = Symbol.for("plautus.watch");
@@ -188,21 +186,6 @@ function uncaughtText(error: Error): string {
 const statusLine = (status: number, text: string): string =>
   text === "" ? String(status) : `${status} ${text}`;
 
-const withoutHash = (url: string): string => url.split("#", 1)[0] ?? url;
-
-// A navigation answered 400 or above, held until the page's URL says
-// whether it is the page's document: statius's request doesn't name
-// its frame, and Chromium marks a frame's navigation as one too. The
-// document is the navigation answered at the URL the page shows, so a
-// redirect counts by where it ended. `index` is where in `events`
-// it arrived.
-interface HeldDocument {
-  readonly text: string;
-  readonly url: string;
-  readonly at: number;
-  index: number;
-}
-
 function matchesIgnore(
   ignore: readonly (string | RegExp)[],
   text: string,
@@ -224,7 +207,8 @@ function matchesIgnore(
  * `stop()`:
  * console errors (and warnings, with `warnings: true`), exceptions and
  * promise rejections nothing caught, requests that got no response,
- * and the page's document or a subresource answered 400 or above.
+ * and a document, the page's or a frame's, or a subresource answered
+ * 400 or above.
  * Hold the run with `toBeClean`; an event `ignore` matches is left
  * out. It also tracks the page's timeouts and fetch and
  * XMLHttpRequest calls, in this document and every one after it, for
@@ -249,8 +233,29 @@ export async function watch(
   const statuses = options.status ?? true;
   const start = performance.now();
   const events: WatchEvent[] = [];
-  const state: WatchState = { allowed: 0, origins: [] };
-  const held: HeldDocument[] = [];
+  const origins: string[] = [];
+  let stopped = false;
+  let shown = "";
+  // Read from the URL the page shows, not from navigations, since
+  // Chromium marks a frame's document as one and WebKit doesn't: a
+  // frame on another origin keeps its URL whole in both. Called on
+  // each response, while the page still shows the document before a
+  // navigation's, and on each read.
+  const noteShown = (): void => {
+    if (stopped) return;
+    const url = page.url();
+    if (url === shown) return;
+    shown = url;
+    const origin = URL.canParse(url) ? new URL(url).origin : "null";
+    if (origin !== "null" && !origins.includes(origin)) origins.push(origin);
+  };
+  const state: WatchState = {
+    allowed: 0,
+    get origins(): string[] {
+      noteShown();
+      return origins;
+    },
+  };
   const elapsed = (): number => Math.round(performance.now() - start);
   const record = (
     kind: WatchEvent["kind"],
@@ -263,36 +268,6 @@ export async function watch(
       return;
     }
     events.push({ kind, text, url, line, at: elapsed() });
-  };
-  // Files each held document the page shows, where it arrived. A read
-  // keeps the rest, since a navigation may not have committed yet, and
-  // moves them to the end, so nothing joins before what a reader saw;
-  // the next navigation or `stop` drops them, as a frame's.
-  const fileDocuments = (final: boolean): void => {
-    const shown = withoutHash(page.url());
-    const waiting: HeldDocument[] = [];
-    let added = 0;
-    for (const entry of held.splice(0)) {
-      if (withoutHash(entry.url) !== shown) {
-        if (!final) waiting.push(entry);
-        continue;
-      }
-      if (matchesIgnore(ignore, entry.text, entry.url)) {
-        state.allowed += 1;
-        continue;
-      }
-      const { text, url, at } = entry;
-      events.splice(entry.index + added, 0, {
-        kind: "status",
-        text,
-        url,
-        line: null,
-        at,
-      });
-      added += 1;
-    }
-    for (const entry of waiting) entry.index = events.length;
-    held.push(...waiting);
   };
   const onConsole: ConsoleListener = (message) => {
     const type = message.type();
@@ -313,41 +288,30 @@ export async function watch(
     const text = request.failure()?.errorText ?? "failed";
     if (!ABORTED.test(text)) record("failed", text, request.url());
   };
+  // Every response counts alike, the page's document, a frame's, or a
+  // subresource: statius's response names no frame, and the engines
+  // mark a frame's document apart (Chromium a navigation, WebKit not).
+  // Each answer is one event, so nothing is recorded twice, and a
+  // redirect's hop answers 3xx, so it counts by where it ended.
   const onResponse: ResponseListener = (response) => {
-    const url = response.url();
+    noteShown();
     const status = response.status();
-    const failed = statuses && status >= 400;
-    if (response.request().isNavigationRequest()) {
-      // The page still shows the document before this one.
-      fileDocuments(true);
-      const origin = URL.canParse(url) ? new URL(url).origin : null;
-      if (origin !== null && !state.origins.includes(origin))
-        state.origins.push(origin);
-      if (failed)
-        held.push({
-          text: statusLine(status, response.statusText()),
-          url,
-          at: elapsed(),
-          index: events.length,
-        });
-      return;
-    }
-    if (failed)
-      record("status", statusLine(status, response.statusText()), url);
+    if (statuses && status >= 400)
+      record(
+        "status",
+        statusLine(status, response.statusText()),
+        response.url(),
+      );
   };
   page.on("console", onConsole);
   page.on("pageerror", onError);
   page.on("requestfailed", onFailed);
   page.on("response", onResponse);
-  let stopped = false;
   const handle: Watch = {
-    get events(): readonly WatchEvent[] {
-      if (!stopped) fileDocuments(false);
-      return events;
-    },
+    events,
     stop(): void {
       if (stopped) return;
-      fileDocuments(true);
+      noteShown();
       stopped = true;
       page.off("console", onConsole);
       page.off("pageerror", onError);
@@ -418,7 +382,7 @@ export const EVENT_LABEL: Readonly<Record<WatchEvent["kind"], string>> = {
   status: "status",
 };
 
-// A URL on a document the page opened prints as its path, since the
+// A URL on a document the page showed prints as its path, since the
 // test wrote it so in `goto`; another origin's stays whole.
 export function shortUrl(url: string, origins: readonly string[]): string {
   if (!URL.canParse(url)) return url;
@@ -538,9 +502,9 @@ export const watchMatchers: {
   /**
    * Holds a `watch(page)` handle to a clean run: it fails when the page
    * logged a console error, threw or rejected with nothing to catch it,
-   * lost a request, or got a 400 or above for its document or a
-   * subresource, one line each with its kind, text and where it came
-   * from. It reads what was recorded when it runs, after what `ignore`
+   * lost a request, or got a 400 or above for its document, a frame's
+   * or a subresource, one line each with its kind, text and where it
+   * came from. It reads what was recorded when it runs, after what `ignore`
    * left out.
    *
    * ```ts

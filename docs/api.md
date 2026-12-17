@@ -211,7 +211,7 @@ await expect(received).toBeClean()
 Holds a `watch(page)` handle to a clean run:
 it fails when the page logged a console error,
 threw or rejected with nothing to catch it, lost a request,
-or got a 400 or above for its document or a subresource,
+or got a 400 or above for its document, a frame's or a subresource,
 one line each with its kind, text and where it came from.
 It reads what was recorded when it runs, after what `ignore` left out.
 
@@ -527,7 +527,7 @@ function watch(page: WatchPage, options?: WatchOptions): Promise<Watch>
 Records what the page reports going wrong, from the call until `stop()`:
 console errors (and warnings, with `warnings: true`),
 exceptions and promise rejections nothing caught,
-requests that got no response, and the page's document
+requests that got no response, and a document, the page's or a frame's,
 or a subresource answered 400 or above.
 Hold the run with `toBeClean`; an event `ignore` matches is left out.
 It also tracks the page's timeouts and fetch and XMLHttpRequest calls,
@@ -1030,7 +1030,7 @@ Options for `watch`.
 | --- | --- | --- |
 | `ignore?` | `readonly (string \| RegExp)[]` | What the run may report: a string is found in an event's text or URL, a RegExp tested against each. A match is left out of `events`. |
 | `warnings?` | `boolean` | Also record `console.warn`, which is often a library's deprecation notice. Default false. |
-| `status?` | `boolean` | Record the page's document or a subresource answered with a status of 400 or above. Default true. |
+| `status?` | `boolean` | Record a document, the page's or a frame's, or a subresource answered with a status of 400 or above. Default true. |
 
 **Results**
 
@@ -1354,7 +1354,7 @@ What `watch` returns, and what `toBeClean` reads.
 
 | Field | Type | What it is |
 | --- | --- | --- |
-| `events` | `readonly WatchEvent[]` | What the page reported so far, in order, leaving out what `ignore` matched. A document answered 400 or above joins once the page shows it, in the place it arrived. |
+| `events` | `readonly WatchEvent[]` | What the page reported so far, in order, leaving out what `ignore` matched. |
 | `stop` | `() => void` | Stops recording; what was recorded stays. The timer and request trackers stay in the page, since `settle` and `feedback` still read them. |
 
 ### `WatchEvent`
@@ -1363,7 +1363,7 @@ One thing a page reported going wrong while a watch ran.
 
 | Field | Type | What it is |
 | --- | --- | --- |
-| `kind` | `"error" \| "warning" \| "uncaught" \| "failed" \| "status"` | `error` and `warning`, a console message; `uncaught`, an exception or a promise rejection nothing caught; `failed`, a request that got no response; `status`, the page's document or a subresource answered 400 or above. |
+| `kind` | `"error" \| "warning" \| "uncaught" \| "failed" \| "status"` | `error` and `warning`, a console message; `uncaught`, an exception or a promise rejection nothing caught; `failed`, a request that got no response; `status`, a document, the page's or a frame's, or a subresource answered 400 or above. |
 | `text` | `string` | The message, the exception, the network error, or the status, as `404 Not Found`. A console message or exception keeps every line. |
 | `url` | `string \| null` | The request's URL, or the script an exception came from; null when the browser doesn't say. |
 | `line` | `number \| null` | The line in `url` an exception came from; null when the browser doesn't say. |
@@ -1402,7 +1402,7 @@ One thing a page reported going wrong while a watch ran.
 | `SweepSetting` | One axis of a variant: a token, a width in px, a container, or an axis. |
 | `SweepToken` | A setting by its token, as `plautus check --sweep` takes it: a width in px (`"320"`), a viewport size (`"1280x400"`, for a short screen), `zoom` (twice the root font size) or `zoom=1.5`, `pseudo` (longer accented text), `cjk` (full-width Chinese, Japanese and Korean characters, which break between any two), `emoji` (an emoji added to each text), `bidi` (a right-to-left run with digits in each text), `spacing` (WCAG 1.4.12), `forced`, `dark`, `light`, `rtl`, `ltr`, `calm` (reduced motion), `nofonts` (the fallback fonts, as when web fonts fail to load), `scrollbars` (classic 15 px scrollbars), `print` (print media), `coarse` (a touch screen's coarse pointer and no hover, Chromium only), `slow` (every request answers 2 s late, as a slow mobile network does), `offline` (the browser offline once the page opened), `fail=<glob>` (requests whose URL matches answer 500, as `fail=/api/*`), or `default`, the page as it is. A string of several, space-separated, sets each: `"1280 forced"`. |
 | `TrackTimersPage` | The slice of a page `trackTimers` needs. |
-| `WatchPage` | The slice of a page `watch` needs: its `console`, `pageerror`, `requestfailed` and `response` events, `off` to stop, `url` to tell its document from a frame's, and `addInitScript` and `evaluate` for the trackers. |
+| `WatchPage` | The slice of a page `watch` needs: its `console`, `pageerror`, `requestfailed` and `response` events, `off` to stop, `url` for the origins whose URLs print as paths, and `addInitScript` and `evaluate` for the trackers. |
 
 ## `plautus/test`
 

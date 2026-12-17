@@ -62,12 +62,15 @@ and `at`, in ms since `watch` started.
 | `warning` | `console.warn`, with `warnings: true` | null |
 | `uncaught` | an exception or a promise rejection nothing caught | the script, in Chromium |
 | `failed` | a request that got no response | the request's |
-| `status` | the page's document or a subresource answered 400 or above | the request's |
+| `status` | a document, the page's or a frame's, or a subresource answered 400 or above | the request's |
 
-The page's document is the navigation answered at the URL the page
-shows, `#` aside, so a redirect counts by where it ended,
-and a `goto` to a page that answers 404 fails the run.
-It joins `events` once the page shows it, in the place it arrived.
+A document counts as any other response does, when it answers:
+the page's own, so a `goto` to a page that answers 404 fails the run,
+and each frame's, so does a page holding a frame that answers 404.
+A redirect answers 3xx, so it counts by where it ended:
+a page or a frame redirected to one answering 200 passes.
+A URL on an origin the page showed prints as its path; another origin's,
+such as a frame from another site, stays whole.
 A test that opens a missing page on purpose ignores its
 path: `watch(page, { ignore: ["/no-such-page"] })`.
 
@@ -139,11 +142,6 @@ Both engines report the same kinds, with these differences:
   same load with its URL.
 - **Blocked requests** read `net::ERR_FAILED` in Chromium
   and `Blocked by Web Inspector` in WebKit.
-- **A frame's document.**
-  WebKit reports it as a subresource,
-  so a frame answered 404 is a `status` event.
-  Chromium marks it as a navigation, and only the page's own document
-  counts, so it's left out.
 
 ## Not supported
 
