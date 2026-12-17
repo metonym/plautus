@@ -498,26 +498,6 @@ keeping the rest as they were.
 Resolves with the findings when it holds;
 rejects with a message naming each finding and its principle.
 
-### `trackTimers()`
-
-```ts
-function trackTimers(
-  page: TrackTimersPage,
-  options?: TrackTimersOptions,
-): Promise<void>
-```
-
-Tracks the page's pending timeouts, in this document
-and every one after it, so `settle(page, { timers: true })` can wait
-them out.
-A timeout set before it isn't seen.
-Timeouts of 0 ms and those over `maxDelayMs` (default 1,000) aren't
-tracked, and neither are statius's clock's:
-they fire only when the test runs the clock.
-
-Deprecated.
-Call `watch(page)` before the first `goto`; it tracks timeouts too.
-
 ### `watch()`
 
 ```ts
@@ -1014,14 +994,6 @@ Plus every field of [`RuleDefaults`](#ruledefaults).
 | --- | --- | --- |
 | `max?` | `number` | The most hidden controls to probe with a forced hover. Default every one. |
 
-### `TrackTimersOptions`
-
-Options for `trackTimers`.
-
-| Field | Type | What it is |
-| --- | --- | --- |
-| `maxDelayMs?` | `number` | The longest timeout tracked, in milliseconds; a longer one is a cache or a poll, not a delay to wait out. Default 1,000, the settle cap. |
-
 ### `WatchOptions`
 
 Options for `watch`.
@@ -1031,6 +1003,7 @@ Options for `watch`.
 | `ignore?` | `readonly (string \| RegExp)[]` | What the run may report: a string is found in an event's text or URL, a RegExp tested against each. A match is left out of `events`. |
 | `warnings?` | `boolean` | Also record `console.warn`, which is often a library's deprecation notice. Default false. |
 | `status?` | `boolean` | Record a document, the page's or a frame's, or a subresource answered with a status of 400 or above. Default true. |
+| `maxDelayMs?` | `number` | The longest timeout the timer tracker waits out, in milliseconds; a longer one is a cache or a poll, not a delay. Default 1,000, the settle cap. The first `watch` in a document sets it there. |
 
 **Results**
 
@@ -1401,7 +1374,6 @@ One thing a page reported going wrong while a watch ran.
 | `SweepRule` | A rule a sweep runs, on the page or on what a selector matches, with that rule's own options: `{ rule: "target", options: { min: 44 } }`. |
 | `SweepSetting` | One axis of a variant: a token, a width in px, a container, or an axis. |
 | `SweepToken` | A setting by its token, as `plautus check --sweep` takes it: a width in px (`"320"`), a viewport size (`"1280x400"`, for a short screen), `zoom` (twice the root font size) or `zoom=1.5`, `pseudo` (longer accented text), `cjk` (full-width Chinese, Japanese and Korean characters, which break between any two), `emoji` (an emoji added to each text), `bidi` (a right-to-left run with digits in each text), `spacing` (WCAG 1.4.12), `forced`, `dark`, `light`, `rtl`, `ltr`, `calm` (reduced motion), `nofonts` (the fallback fonts, as when web fonts fail to load), `scrollbars` (classic 15 px scrollbars), `print` (print media), `coarse` (a touch screen's coarse pointer and no hover, Chromium only), `slow` (every request answers 2 s late, as a slow mobile network does), `offline` (the browser offline once the page opened), `fail=<glob>` (requests whose URL matches answer 500, as `fail=/api/*`), or `default`, the page as it is. A string of several, space-separated, sets each: `"1280 forced"`. |
-| `TrackTimersPage` | The slice of a page `trackTimers` needs. |
 | `WatchPage` | The slice of a page `watch` needs: its `console`, `pageerror`, `requestfailed` and `response` events, `off` to stop, `url` for the origins whose URLs print as paths, and `addInitScript` and `evaluate` for the trackers. |
 
 ## `plautus/test`

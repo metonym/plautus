@@ -51,7 +51,8 @@ await expect(run).toBeClean();
 Under `freeze`, in either order with `watch`,
 the clock's timers aren't tracked: they fire only when the test runs the
 clock, so `settle` doesn't wait on them.
-`trackTimers(page)`, deprecated, installs the timer tracker alone.
+A timeout over 1,000 ms is a cache or a poll and isn't waited out;
+`watch(page, { maxDelayMs: 5000 })` raises that cap.
 
 Given a locator, `settle(scroller)` waits until it holds still:
 its scroll offsets, its scroll size,

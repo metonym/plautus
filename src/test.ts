@@ -19,7 +19,7 @@ import type { perfMatchers } from "./perf-sample.ts";
 import type { orderMatchers } from "./request-order.ts";
 
 // The root's functions, so one import line serves a test file; its
-// types stay in `plautus`, and the deprecated `trackTimers` stays out.
+// types stay in `plautus`.
 export {
   contrastOf,
   contrastRatio,

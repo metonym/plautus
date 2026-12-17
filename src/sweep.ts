@@ -35,8 +35,8 @@ import {
 } from "./rules.ts";
 import {
   settlePage,
+  type TrackerPage,
   trackRequests,
-  type TrackTimersPage,
   urlPattern,
 } from "./settle.ts";
 import { didYouMean } from "./suggest.ts";
@@ -1053,7 +1053,7 @@ async function networkOff(page: SweepPage): Promise<void> {
   await state.undo();
 }
 
-function canTrack(page: SweepPage): page is SweepPage & TrackTimersPage {
+function canTrack(page: SweepPage): page is SweepPage & TrackerPage {
   return typeof page.addInitScript === "function";
 }
 

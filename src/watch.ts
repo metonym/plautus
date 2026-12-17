@@ -40,6 +40,12 @@ export interface WatchOptions {
    * answered with a status of 400 or above. Default true.
    */
   readonly status?: boolean;
+  /**
+   * The longest timeout the timer tracker waits out, in milliseconds;
+   * a longer one is a cache or a poll, not a delay. Default 1,000, the
+   * settle cap. The first `watch` in a document sets it there.
+   */
+  readonly maxDelayMs?: number;
 }
 
 /** One thing a page reported going wrong while a watch ran. */
@@ -120,7 +126,7 @@ export interface WatchPage extends SettlePage {
   off(event: "response", listener: ResponseListener): unknown;
 }
 
-const OPTION_KEYS = ["ignore", "warnings", "status"];
+const OPTION_KEYS = ["ignore", "warnings", "status", "maxDelayMs"];
 
 // What toBeClean reads beside the events: how many `ignore` left out,
 // and the origins of the documents the page showed, so a URL on one
@@ -156,6 +162,15 @@ function checkOptions(options: WatchOptions): void {
       `plautus: watch doesn't take ${key}; it takes ${OPTION_KEYS.join(", ")}${didYouMean(key, OPTION_KEYS)}`,
     );
   }
+  const { maxDelayMs } = options;
+  if (
+    maxDelayMs !== undefined &&
+    !(Number.isFinite(maxDelayMs) && maxDelayMs > 0)
+  )
+    throw new PlautusError(
+      "PL_USAGE",
+      `plautus: watch: maxDelayMs takes a number of milliseconds above 0, not ${JSON.stringify(maxDelayMs)}`,
+    );
   for (const pattern of options.ignore ?? []) {
     if (pattern instanceof RegExp || (typeof pattern === "string" && pattern))
       continue;
@@ -323,7 +338,7 @@ export async function watch(
   // The listeners are on before this first await, so nothing the page
   // reports while the trackers install is missed.
   try {
-    await trackPageTimers(page);
+    await trackPageTimers(page, options.maxDelayMs);
     await trackRequests(page);
   } catch (error) {
     handle.stop();

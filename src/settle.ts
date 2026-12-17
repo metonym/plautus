@@ -36,19 +36,10 @@ export interface SettlePage {
   ): Promise<Awaited<R>>;
 }
 
-/** The slice of a page `trackTimers` needs. */
-export interface TrackTimersPage extends SettlePage {
+// The slice of a page the trackers need: an init script, so they
+// install in every document after this one too.
+export interface TrackerPage extends SettlePage {
   addInitScript(script: string): Promise<void>;
-}
-
-/** Options for `trackTimers`. */
-export interface TrackTimersOptions {
-  /**
-   * The longest timeout tracked, in milliseconds; a longer one is a
-   * cache or a poll, not a delay to wait out. Default 1,000, the
-   * settle cap.
-   */
-  readonly maxDelayMs?: number;
 }
 
 /** The slice of a locator `settle` needs: one evaluate. */
@@ -133,33 +124,16 @@ function trackTimersInPage(maxDelayMs: number): void {
   });
 }
 
-// In this document and every one after it, for `watch` and the
-// deprecated `trackTimers`. The first install in a document wins, so a
-// second one with another `maxDelayMs` changes nothing there.
+// In this document and every one after it, for `watch`. The first
+// install in a document wins, so a second one with another
+// `maxDelayMs` changes nothing there.
 export async function trackPageTimers(
-  page: TrackTimersPage,
+  page: TrackerPage,
   maxDelayMs: number = SETTLE_TIMEOUT_MS,
 ): Promise<void> {
   const source = `(${trackTimersInPage.toString()})(${JSON.stringify(maxDelayMs)});`;
   await page.addInitScript(source);
   await page.evaluate(source);
-}
-
-/**
- * Tracks the page's pending timeouts, in this document and every one
- * after it, so `settle(page, { timers: true })` can wait them out.
- * A timeout set before it isn't seen. Timeouts of 0 ms and those over
- * `maxDelayMs` (default 1,000) aren't tracked, and neither are
- * statius's clock's: they fire only when the test runs the clock.
- *
- * @deprecated Call `watch(page)` before the first `goto`; it tracks
- * timeouts too.
- */
-export async function trackTimers(
-  page: TrackTimersPage,
-  options: TrackTimersOptions = {},
-): Promise<void> {
-  await trackPageTimers(page, options.maxDelayMs ?? SETTLE_TIMEOUT_MS);
 }
 
 // This document only, with no init script, since a check that waits
@@ -332,7 +306,7 @@ function trackRequestsInPage(): void {
 // hold what the page showed while each request was in flight. `watch`
 // calls it, and so do the `slow`, `offline` and `fail=<glob>` sweep
 // settings, for a page no watch armed.
-export async function trackRequests(page: TrackTimersPage): Promise<void> {
+export async function trackRequests(page: TrackerPage): Promise<void> {
   const source = `(${trackRequestsInPage.toString()})();`;
   await page.addInitScript(source);
   await page.evaluate(source);

@@ -86,7 +86,7 @@ in the current document and every one after it:
 
 | Script | Tracks | Read by |
 | --- | --- | --- |
-| timers | each pending `setTimeout` longer than 0 ms and up to 1,000 | `settle(page, { timers: true })` ([Page capture](pages.md)), `announcements` ([Announcements](a11y.md#announcements)) |
+| timers | each pending `setTimeout` longer than 0 ms and up to `maxDelayMs` (1,000) | `settle(page, { timers: true })` ([Page capture](pages.md)), `announcements` ([Announcements](a11y.md#announcements)) |
 | requests | each fetch and XMLHttpRequest, and when the page first showed it was busy | the `feedback` rule ([Design rules](rules.md#feedback)), `announcements` |
 
 Without them, `settle(page, { timers: true })` and the `feedback` rule
