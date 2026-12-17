@@ -16,6 +16,7 @@ import {
   messagePaint,
   type Paint,
 } from "./message.ts";
+import type { SendOnceOptions } from "./send-once.ts";
 import { aligned, MEASURE, plural, textWidth } from "./terminal.ts";
 
 // The ring buffer wraps past this, so a long run keeps only the
@@ -1141,11 +1142,25 @@ function toRequestInOrder(
   };
 }
 
+// Loaded on first use, since the order entry's other matchers read
+// logs and need none of the page waits `send-once.ts` brings.
+async function sendOnce(
+  this: ExpectMatcherState,
+  received: unknown,
+  urlGlob: string,
+  action: () => unknown,
+  options?: SendOnceOptions,
+): Promise<MatcherReturnType> {
+  const { sendOnce: hold } = await import("./send-once.ts");
+  return hold.call(this, received, urlGlob, action, options);
+}
+
 /**
- * `toRequestInOrder` and `toRenderLatestResponse`, for
+ * `toRequestInOrder`, `toRenderLatestResponse` and `toSendOnce`, for
  * `expect.extend(orderMatchers)`: a log, entries or URLs against an
- * expected order, and a page or its rendered sequence against the
- * responses in arrival order, each failing with the sequences it read.
+ * expected order, a page or its rendered sequence against the
+ * responses in arrival order, each failing with the sequences it read,
+ * and an action against the requests it sent.
  */
 export const orderMatchers: {
   /**
@@ -1170,4 +1185,18 @@ export const orderMatchers: {
    * ```
    */
   readonly toRenderLatestResponse: typeof toRenderLatestResponse;
-} = { toRequestInOrder, toRenderLatestResponse };
+  /**
+   * Holds an action to one request: hears the page's requests from before
+   * `action` until it resolves and the page goes quiet (two frames with no
+   * timeout or request pending, so a debounced or retried duplicate counts),
+   * then passes when exactly one URL matched `urlGlob`. Fails with the count
+   * and each method and URL, or says no request matched. `method` counts one
+   * method only. Takes no `.not`.
+   *
+   * ```ts
+   * const save = () => page.dblclick("#save");
+   * await expect(page).toSendOnce("/api/save", save);
+   * ```
+   */
+  readonly toSendOnce: typeof sendOnce;
+} = { toRequestInOrder, toRenderLatestResponse, toSendOnce: sendOnce };

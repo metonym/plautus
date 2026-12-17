@@ -151,6 +151,18 @@ export async function trackTimers(
   await page.evaluate(source);
 }
 
+// This document only, with no init script, since a check that waits
+// out one action's delays would otherwise leave a script behind for
+// every document after it, one per call.
+export async function trackTimersInDocument(
+  page: SettlePage,
+  maxDelayMs: number = SETTLE_TIMEOUT_MS,
+): Promise<void> {
+  await page.evaluate(
+    `(${trackTimersInPage.toString()})(${JSON.stringify(maxDelayMs)});`,
+  );
+}
+
 // Page side, self-contained since it runs as an init script. Each
 // fetch and XMLHttpRequest counts from its call until its response
 // arrives or it fails, with the time the page first showed it was

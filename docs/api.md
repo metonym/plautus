@@ -69,6 +69,7 @@ sees what this page says.
 | fail a test whose page logged an error, threw, or lost a request | `const run = watch(page)` before the first `goto`, then `await expect(run).toBeClean()` ([Clean runs](watch.md)) | a test |
 | hold what a screen reader is told after an action: a status, an alert, or nothing | `await announcements(page, () => page.click("#save"))` ([Announcements](a11y.md#announcements)) | a test |
 | catch an older response rendered over a newer one | `startResponseOrder` with `toRenderLatestResponse` from [`plautus/order`](#plautusorder) | a test |
+| catch a double click, a retry or a debounce that sends a save twice | `await expect(page).toSendOnce("/api/save", () => page.dblclick("#save"))` from [`plautus/order`](#plautusorder) ([One send per action](request-order.md#one-send-per-action)) | a test |
 | hold a web component to its SwiftUI twin | `toMatchNative` from [`plautus/native`](#plautusnative) | a test on macOS |
 | mount many fixtures on one page load | `createTest(fixtureMode())` | a component suite |
 | check a page with no test file | `bunx plautus check <url> --json` ([CLI](cli.md)) | CI, an agent loop |
@@ -1762,7 +1763,7 @@ What a warm run measured.
 ## `plautus/order`
 
 The order a page sends requests in and renders their responses in,
-for a race a fast network hides.
+for a race a fast network hides, and how many requests one action sends.
 
 **Matchers**
 
@@ -1772,11 +1773,12 @@ for a race a fast network hides.
 const expect = base.extend(orderMatchers);
 ```
 
-`toRequestInOrder` and `toRenderLatestResponse`,
+`toRequestInOrder`, `toRenderLatestResponse` and `toSendOnce`,
 for `expect.extend(orderMatchers)`: a log,
 entries or URLs against an expected order,
-and a page or its rendered sequence against the responses in arrival
-order, each failing with the sequences it read.
+a page or its rendered sequence against the responses in arrival order,
+each failing with the sequences it read,
+and an action against the requests it sent.
 
 ### `toRequestInOrder()`
 
@@ -1812,6 +1814,31 @@ older response that overwrote a newer one fails.
 ```ts
 const responses = startResponseOrder(page, { filter: "/intent" });
 await expect(page).toRenderLatestResponse(responses);
+```
+
+### `toSendOnce()`
+
+```ts
+await expect(received).toSendOnce(
+  urlGlob: string,
+  action: () => unknown,
+  options?: SendOnceOptions,
+)
+```
+
+Holds an action to one request: hears the page's requests from before
+`action` until it resolves and the page goes quiet
+(two frames with no timeout or request pending, so a debounced or
+retried duplicate counts), then passes
+when exactly one URL matched `urlGlob`.
+Fails with the count and each method and URL,
+or says no request matched.
+`method` counts one method only.
+Takes no `.not`.
+
+```ts
+const save = () => page.dblclick("#save");
+await expect(page).toSendOnce("/api/save", save);
 ```
 
 **Functions**
@@ -1957,6 +1984,15 @@ Plus every field of [`RequestOrderOptions`](#requestorderoptions).
 | Field | Type | What it is |
 | --- | --- | --- |
 | `seq?` | `SeqReader` | Reads each response URL's sequence. Default `extractSeq`. |
+
+### `SendOnceOptions`
+
+Options for `toSendOnce`.
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `method?` | `string` | Count only requests with this HTTP method, as `POST`, so a save followed by a reload of the same URL counts the save alone. Default any method. |
+| `timeoutMs?` | `number` | The longest wait in ms after the action for the page to go quiet. Default the `expect`'s timeout. |
 
 **Results**
 
