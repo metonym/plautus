@@ -10,6 +10,7 @@ export interface ReportData {
   readonly browser: string;
   readonly preset: string | undefined;
   readonly urlsFile: string | undefined;
+  readonly clean?: boolean;
   readonly findings: readonly CheckFinding[];
   readonly budget:
     | {
@@ -79,6 +80,25 @@ footer { margin-top: 2.5rem; color: #333333; font-size: 0.875rem; }
 // small shift reads 0.000466 instead of rounding to 0.000.
 export function significant(value: number): string {
   return value === 0 ? "0" : String(Number(value.toPrecision(3)));
+}
+
+// The rule name `check --clean` files its problems under, beside the
+// design rules, so a baseline, a budget and every format take them.
+export const CLEAN_RULE = "clean";
+
+// A rule finding and a problem the page reported are counted apart,
+// so a reader knows whether to fix the layout or the page's code.
+export function findingCounts(
+  findings: readonly Pick<CheckFinding, "rule">[],
+): string[] {
+  const problems = findings.filter(
+    (finding) => finding.rule === CLEAN_RULE,
+  ).length;
+  const ruled = findings.length - problems;
+  return [
+    ...(ruled === 0 ? [] : [plural(ruled, "finding")]),
+    ...(problems === 0 ? [] : [`${plural(problems, "problem")} while loading`]),
+  ];
 }
 
 /** What a check run concluded: one word, then the facts behind it. */
@@ -154,7 +174,7 @@ export function checkVerdict(
         reasons.push(`${plural(baseline.fresh, "new finding")}`);
       if (baseline.gone > 0)
         reasons.push(`${baseline.gone} gone from baseline ${baseline.name}`);
-    } else if (findings > 0) reasons.push(plural(findings, "finding"));
+    } else reasons.push(...findingCounts(data.findings));
     if (budget !== undefined && budget.over > 0)
       reasons.push(`over the budget of ${budget.limit} by ${budget.over}`);
   }
@@ -175,7 +195,7 @@ export function renderExperiencePage(data: ReportData): string {
     data.elapsedMs >= 1000
       ? `${significant(data.elapsedMs / 1000)} s`
       : `${significant(data.elapsedMs)} ms`;
-  const meta = `${data.urls.length} ${data.urls.length === 1 ? "page" : "pages"} &middot; ${data.rules} rules &middot; variants ${escapeHtml(data.variants.join(", "))} &middot; ${escapeHtml(data.browser)}${data.preset === undefined ? "" : ` &middot; preset ${escapeHtml(data.preset)}`}${data.urlsFile === undefined ? "" : ` &middot; pages from <code>${escapeHtml(data.urlsFile)}</code>`} &middot; checked in ${elapsed}`;
+  const meta = `${data.urls.length} ${data.urls.length === 1 ? "page" : "pages"} &middot; ${data.rules} rules &middot; variants ${escapeHtml(data.variants.join(", "))} &middot; ${escapeHtml(data.browser)}${data.preset === undefined ? "" : ` &middot; preset ${escapeHtml(data.preset)}`}${data.urlsFile === undefined ? "" : ` &middot; pages from <code>${escapeHtml(data.urlsFile)}</code>`}${data.clean === true ? " &middot; clean run" : ""} &middot; checked in ${elapsed}`;
   const pages = data.urls
     .map((url) => `<li><code>${escapeHtml(url)}</code></li>`)
     .join("");

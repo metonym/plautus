@@ -20,13 +20,15 @@ import type { ResolvedConfig, RuleEntry } from "./load-config.ts";
 import {
   type CheckVerdict,
   checkVerdict,
+  CLEAN_RULE,
+  findingCounts,
   findingsPass,
   renderExperiencePage,
   significant,
 } from "./report.ts";
 import { isRuleJob, readLayoutShift } from "./rules-page.ts";
 import { audit, type RuleFinding, type RuleName, RULES } from "./rules.ts";
-import { settlePage, trackRequests } from "./settle.ts";
+import { settlePage, trackRequests, urlPattern } from "./settle.ts";
 import { didYouMean } from "./suggest.ts";
 import {
   type SweepAxis,
@@ -40,7 +42,21 @@ import {
   type Paint,
   plural,
   SEPARATOR,
+  truncateWords,
 } from "./terminal.ts";
+import {
+  CLEAN_PRINCIPLE,
+  EVENT_LABEL,
+  firstLine,
+  matchesIgnore,
+  type ResponseListener,
+  shortUrl,
+  statusLine,
+  type Watch,
+  watch,
+  watchOrigins,
+  type WatchPage,
+} from "./watch.ts";
 
 export interface CheckPrinciple {
   readonly name: string;
@@ -100,7 +116,13 @@ function usage(message: string): PlautusError {
 // same variant in a test and here.
 function variantFor(value: string): Variant {
   try {
-    return toVariant(value);
+    return {
+      ...toVariant(value),
+      failGlobs: value
+        .split(/\s+/)
+        .filter((token) => token.startsWith("fail="))
+        .map((token) => token.slice("fail=".length)),
+    };
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     throw usage(`--sweep: ${reason.replace(/^plautus: /, "")}`);
@@ -156,6 +178,9 @@ function effectiveUrls(args: Args, config: ResolvedConfig): readonly string[] {
 interface Variant {
   readonly name: string;
   readonly axes: readonly SweepAxis[];
+  // Kept from the token, since `--clean` asks whether a `fail=` route
+  // answered the page's own document.
+  readonly failGlobs: readonly string[];
 }
 
 function effectiveVariants(
@@ -163,23 +188,145 @@ function effectiveVariants(
   config: ResolvedConfig,
 ): readonly Variant[] {
   const tokens = args.sweeps.length > 0 ? args.sweeps : (config.sweeps ?? []);
-  const base: Variant = { name: "default", axes: [] };
+  const base: Variant = { name: "default", axes: [], failGlobs: [] };
   if (tokens.length === 0) return [base];
   return [base, ...tokens.map(variantFor)];
 }
 
-/** A sweep page that can open the URL it checks. */
-interface CheckPage extends SweepPage {
-  goto(url: string): Promise<unknown>;
-  addInitScript(script: string): Promise<void>;
-  close(): Promise<void>;
-}
+/** A sweep page that can open the URL it checks, and be watched. */
+type CheckPage = SweepPage &
+  WatchPage & {
+    goto(url: string): Promise<unknown>;
+    url(): string;
+    addInitScript(script: string): Promise<void>;
+    close(): Promise<void>;
+  };
 
 /** One page and variant's layout shift on mount. */
 interface ClsScore {
   readonly url: string;
   readonly variant: string;
   readonly score: number;
+}
+
+/** What `--clean` leaves out, as `watch` takes it. */
+interface CleanRun {
+  readonly ignore: readonly (string | RegExp)[];
+}
+
+/** One navigation's answer, as `--clean` reads the page's document. */
+interface DocumentResponse {
+  readonly url: string;
+  readonly status: number;
+  readonly statusText: string;
+}
+
+/** What `--clean` watches on one page, from before it opens. */
+interface Watched {
+  readonly run: Watch;
+  readonly ignore: readonly (string | RegExp)[];
+  // Every navigation's answer, in order: `watch` leaves the document
+  // to a test's `goto`, and statius's `goto` returns no response, so
+  // check reads it here, or a page that answers 404 would pass.
+  readonly documents: DocumentResponse[];
+  stop(): void;
+}
+
+function watchDocuments(
+  page: CheckPage,
+  run: Watch,
+  ignore: readonly (string | RegExp)[],
+): Watched {
+  const documents: DocumentResponse[] = [];
+  const onResponse: ResponseListener = (response) => {
+    if (!response.request().isNavigationRequest()) return;
+    documents.push({
+      url: response.url(),
+      status: response.status(),
+      statusText: response.statusText(),
+    });
+  };
+  page.on("response", onResponse);
+  return {
+    run,
+    ignore,
+    documents,
+    stop(): void {
+      run.stop();
+      page.off("response", onResponse);
+    },
+  };
+}
+
+const withoutHash = (url: string): string => url.split("#", 1)[0] ?? url;
+
+// The document the page shows: the last navigation answered at its
+// URL, so a redirect chain counts by where it ended, and a frame's
+// navigation, which Chromium also marks as one, doesn't count. A
+// `fail=` route that matched it broke it on purpose, as it breaks
+// a subresource.
+function documentFinding(
+  page: CheckPage,
+  watched: Watched,
+  from: number,
+  url: string,
+  variant: Variant,
+): CheckFinding | undefined {
+  const shown = withoutHash(page.url());
+  const document = watched.documents
+    .slice(from)
+    .findLast((response) => withoutHash(response.url) === shown);
+  if (document === undefined || document.status < 400) return undefined;
+  const message = statusLine(document.status, document.statusText);
+  if (matchesIgnore(watched.ignore, message, document.url)) return undefined;
+  if (variant.failGlobs.some((glob) => urlPattern(glob).test(document.url)))
+    return undefined;
+  return {
+    rule: CLEAN_RULE,
+    kind: EVENT_LABEL.status,
+    path: shortUrl(document.url, watchOrigins(watched.run)),
+    message,
+    principle: CLEAN_PRINCIPLE,
+    url,
+    variant: variant.name,
+  };
+}
+
+// Wide enough for a stack's first line, short enough that a minified
+// bundle's one-line error doesn't fill the screen.
+const PROBLEM_WIDTH = 200;
+
+// Each problem `run` recorded from `from` on, as a finding keyed by
+// what holds from run to run: its kind, where it came from without a
+// line, and its text's first line. A sweep that breaks requests on
+// purpose (`fail=`, `offline`) checks how the page copes, so the
+// requests it broke aren't the page's fault; the default variant
+// reports the page's own.
+function cleanFindings(
+  run: Watch,
+  from: number,
+  url: string,
+  variant: Variant,
+): CheckFinding[] {
+  const breaksRequests = variant.axes.some(
+    (axis) => axis.axis === "network" && axis.name !== "slow",
+  );
+  const origins = watchOrigins(run);
+  return run.events
+    .slice(from)
+    .filter(
+      (event) =>
+        !breaksRequests || (event.kind !== "status" && event.kind !== "failed"),
+    )
+    .map((event) => ({
+      rule: CLEAN_RULE,
+      kind: EVENT_LABEL[event.kind],
+      path: event.url === null ? "page" : shortUrl(event.url, origins),
+      message: truncateWords(firstLine(event.text), PROBLEM_WIDTH),
+      principle: CLEAN_PRINCIPLE,
+      url,
+      variant: variant.name,
+    }));
 }
 
 /** What one page and variant yielded: its findings and mount shift. */
@@ -201,16 +348,42 @@ async function collectVariant(
   entries: readonly RuleEntry[],
   axe: boolean,
   clsBudget: number | undefined,
+  watched: Watched | undefined,
 ): Promise<Collected> {
   const findings: CheckFinding[] = [];
   const start = { viewport: page.viewportSize() };
   const before = variant.axes.filter((axis) => axis.when !== "after-open");
   const after = variant.axes.filter((axis) => axis.when === "after-open");
   try {
+    // `--clean` holds a variant to its own load, or for one set after
+    // the page opens to what follows its setting, since the load
+    // before it is the default variant's and is reported there.
+    // Its document is read only when it loaded one.
+    let from = 0;
+    let documentsFrom: number | undefined = 0;
     for (const axis of before) await axis.apply(page, start);
-    if (before.length > 0) await page.goto(url);
+    if (before.length > 0) {
+      from = watched?.run.events.length ?? 0;
+      documentsFrom = watched?.documents.length ?? 0;
+      await page.goto(url);
+    } else if (watched !== undefined && after.length > 0) {
+      await settlePage(page);
+      from = watched.run.events.length;
+      documentsFrom = undefined;
+    }
     for (const axis of after) await axis.apply(page, start);
     await settlePage(page);
+    // Stopped here, before the rules' probes hover, press and click,
+    // so a problem names the load and not a probe.
+    if (watched !== undefined) {
+      const document =
+        documentsFrom === undefined
+          ? undefined
+          : documentFinding(page, watched, documentsFrom, url, variant);
+      if (document !== undefined) findings.push(document);
+      findings.push(...cleanFindings(watched.run, from, url, variant));
+      watched.stop();
+    }
     // Read the mount shift now, as the `shift` rule scores it,
     // because rule probes after this point move things it could
     // count. A sweep applied after the page opens (rtl, pseudo, text
@@ -304,12 +477,14 @@ async function collectVariant(
 
 /** Inputs a run resolved that its output names back. */
 interface RunInputs {
+  readonly clean: boolean;
   readonly preset: string | undefined;
   readonly urlsFile: string | undefined;
   readonly report: string | undefined;
 }
 
 const inputNotes = (inputs: RunInputs): string[] => [
+  ...(inputs.clean ? ["clean run"] : []),
   ...(inputs.preset === undefined ? [] : [`preset ${inputs.preset}`]),
   ...(inputs.urlsFile === undefined ? [] : [`pages from ${inputs.urlsFile}`]),
 ];
@@ -354,13 +529,16 @@ function humanText(
       }
       // A rule's message already leads with its path; an axe one doesn't.
       lines.push(
-        `    ${finding.message.startsWith(finding.path) ? finding.message : `${finding.path}: ${finding.message}`}`,
+        finding.rule === CLEAN_RULE
+          ? cleanRow(paint, finding)
+          : `    ${finding.message.startsWith(finding.path) ? finding.message : `${finding.path}: ${finding.message}`}`,
       );
     }
     if (!findingsPass({ findings, budget, baseline }))
       lines.push(
         "",
-        failLine(paint, plural(findings.length, "finding"), "fix and rerun"),
+        failLine(paint, findingCounts(findings).join(", "), "fix and rerun"),
+        ...cleanHints(findings).map((line) => `  ${paint.dim(line)}`),
       );
   }
   if (baseline !== undefined) lines.push(`  ${paint.dim(baseline.note)}`);
@@ -370,6 +548,31 @@ function humanText(
   if (inputs.report !== undefined)
     lines.push(`  ${paint.dim(`report written to ${inputs.report}`)}`);
   return lines.join("\n");
+}
+
+// As `toBeClean` prints a problem: its kind, its text, then where it
+// came from, which a console message doesn't say.
+const KIND_WIDTH = Math.max(
+  ...Object.values(EVENT_LABEL).map((label) => label.length),
+);
+
+const cleanRow = (paint: Paint, finding: CheckFinding): string =>
+  `    ${finding.kind.padEnd(KIND_WIDTH)}  ${finding.message}${finding.path === "page" ? "" : paint.dim(`${SEPARATOR}${finding.path}`)}`;
+
+// The first problem as an ignore entry, so the footer shows the
+// config that would let it through: a request's path, which its URL
+// holds, else the first words of what the page said.
+function cleanHints(findings: readonly CheckFinding[]): string[] {
+  const first = findings.find((finding) => finding.rule === CLEAN_RULE);
+  if (first === undefined) return [];
+  const request = first.kind === "status" || first.kind === "failed";
+  const example = request
+    ? (first.path.split("?", 1)[0] ?? first.path)
+    : truncateWords(first.message, 32).replace(/…$/, "");
+  return [
+    `to ignore one, set the config's clean: { ignore: [${JSON.stringify(example)}] }`,
+    CLEAN_PRINCIPLE.why,
+  ];
 }
 
 const budgetLine = (budget: BudgetOutcome): string =>
@@ -413,6 +616,8 @@ function agentText(
   if (baseline !== undefined) lines.push(baseline.note);
   if (budget !== undefined) lines.push(budgetLine(budget));
   if (clsOutcome !== undefined) lines.push(...clsLines(clsOutcome));
+  if (!findingsPass({ findings, budget, baseline }))
+    lines.push(...cleanHints(findings).slice(0, 1));
   for (const finding of findings)
     lines.push(
       `${finding.rule}\t${finding.kind}\t${finding.path}\t${finding.message}\t${finding.url}\t${finding.variant}`,
@@ -470,12 +675,21 @@ async function collectJob(
   entries: readonly RuleEntry[],
   axe: boolean,
   clsBudget: number | undefined,
+  clean: CleanRun | undefined,
 ): Promise<Collected> {
   const page = await openPage();
+  let watched: Watched | undefined;
   try {
-    // `feedback` holds the requests the page sends as it loads, so
-    // they're tracked from before it opens.
-    if (entries.some((entry) => entry.rule === "feedback"))
+    // Both watch the page from before it opens: `--clean` for what it
+    // reports as it loads, `feedback` for the requests it sends, whose
+    // tracker `watch` installs too.
+    if (clean !== undefined)
+      watched = watchDocuments(
+        page,
+        await watch(page, { ignore: clean.ignore }),
+        clean.ignore,
+      );
+    else if (entries.some((entry) => entry.rule === "feedback"))
       await trackRequests(page);
     try {
       await page.goto(url);
@@ -487,8 +701,17 @@ async function collectJob(
         { cause: error },
       );
     }
-    return await collectVariant(page, url, variant, entries, axe, clsBudget);
+    return await collectVariant(
+      page,
+      url,
+      variant,
+      entries,
+      axe,
+      clsBudget,
+      watched,
+    );
   } finally {
+    watched?.stop();
     await page.close().catch(() => undefined);
   }
 }
@@ -502,6 +725,7 @@ async function collectAll(
   entries: readonly RuleEntry[],
   axe: boolean,
   clsBudget: number | undefined,
+  clean: CleanRun | undefined,
 ): Promise<CollectedAll> {
   const jobs = urls.flatMap((url) =>
     variants.map((variant) => ({ url, variant })),
@@ -525,6 +749,7 @@ async function collectAll(
           entries,
           axe,
           clsBudget,
+          clean,
         );
       } catch (error) {
         failures[index] =
@@ -544,7 +769,11 @@ async function collectAll(
   for (const found of perJob) {
     if (found.cls !== undefined) cls.push(found.cls);
     for (const finding of found.findings) {
-      const key = `${finding.url}\n${finding.variant}\n${finding.rule}\n${finding.kind}\n${finding.path}\n${finding.message}`;
+      // A problem the page reports under every variant is the page's:
+      // it is named once, under the first variant that hit it, the
+      // default first, so a variant names only what its load added.
+      const variant = finding.rule === CLEAN_RULE ? "" : finding.variant;
+      const key = `${finding.url}\n${variant}\n${finding.rule}\n${finding.kind}\n${finding.path}\n${finding.message}`;
       if (seen.has(key)) continue;
       seen.add(key);
       findings.push(finding);
@@ -740,6 +969,17 @@ export async function runCheck(
   const variants = effectiveVariants(args, config);
   const browserName = args.browser ?? config.browser ?? "chromium";
   const clsLimit = args.cls ?? config.cls;
+  // The flag wins over the config, so `--clean=false` turns the
+  // config's off; the ignore list is the config's either way, since
+  // no flag sets one.
+  const cleanConfig = config.clean;
+  const clean: CleanRun | undefined =
+    (args.clean ?? (cleanConfig !== undefined && cleanConfig !== false))
+      ? {
+          ignore:
+            typeof cleanConfig === "object" ? (cleanConfig.ignore ?? []) : [],
+        }
+      : undefined;
   const shiftRule = entries.some((entry) => entry.rule === "shift");
   if (browserName !== "chromium" && (clsLimit !== undefined || shiftRule))
     throw new PlautusError(
@@ -781,6 +1021,7 @@ export async function runCheck(
       entries,
       args.axe,
       clsLimit,
+      clean,
     );
     findings = collected.findings;
     clsScores = collected.cls;
@@ -854,6 +1095,7 @@ export async function runCheck(
   const reportPath = args.report ?? config.report;
   // The urls file is the pages' source only when no URL was passed.
   const inputs: RunInputs = {
+    clean: clean !== undefined,
     preset: args.preset,
     urlsFile: args.positionals.length > 0 ? undefined : config.urlsFile,
     report: reportPath,
@@ -867,6 +1109,7 @@ export async function runCheck(
       browser: browserName,
       preset: inputs.preset,
       urlsFile: inputs.urlsFile,
+      clean: inputs.clean,
       findings,
       budget,
       cls: clsOutcome,
@@ -899,6 +1142,7 @@ export async function runCheck(
         rules: entries.length,
         variants: variants.map((variant) => variant.name),
         browser: browserName,
+        ...(inputs.clean ? { clean: true } : {}),
         ...(inputs.preset === undefined ? {} : { preset: inputs.preset }),
         ...(inputs.urlsFile === undefined ? {} : { urlsFile: inputs.urlsFile }),
         ...(inputs.report === undefined ? {} : { report: inputs.report }),

@@ -33,6 +33,7 @@ const CHECK_FLAGS = (p: Paint) =>
     ),
     flag(p, "--budget <n>", "fail only past n findings", "default 0"),
     flag(p, "--cls <max>", "fail past this layout shift on mount", "off"),
+    flag(p, "--clean", "fail on errors and failed loads", "off"),
     flag(p, "--report <file>", "write an HTML experience page", "off"),
     flag(p, "--preset <name>", "apply a named preset from the config"),
   ].join("\n");
@@ -65,7 +66,7 @@ ${example(p, "a local page, machine-read for an agent", "plautus check http://lo
 ${example(p, "why rows keep one pitch", "plautus why pitch")}
 
 ${p.bold("For agents")}
-  Run check --json; read ok and summary. Exit 0 pass, 1 fail,
+  Run check --clean --json; read ok and summary. Exit 0 pass, 1 fail,
   2 called wrong. A finding carries rule, kind, path, message, its
   principle, url and variant; fix by kind and path, then rerun.`;
 }
@@ -84,7 +85,9 @@ ${p.bold("Usage")}
   plus any rule the config or --rule names. URLs default to the
   config's, resolved against its baseUrl. Exits 1 when the verdict
   fails: findings, baseline drift, a missing baseline, or a findings
-  or layout-shift budget run over. Needs statius, loaded to drive
+  or layout-shift budget run over. With --clean, a console error, an
+  uncaught error, or a request that failed or answered 400 or above
+  as a page loads is a finding too. Needs statius, loaded to drive
   the browser.
 
 ${p.bold("Options")}
@@ -96,7 +99,8 @@ ${p.bold("Examples")}
 ${example(p, "a deployed page", "plautus check https://example.com")}
 ${example(p, "tokens from the config, plus axe", "plautus check --axe")}
 ${example(p, "the config's ci preset, with a page to share", "plautus check --preset ci --report out/check.html")}
-${example(p, "fail when the page shifts on mount", "plautus check http://localhost:5173 --cls 0.1")}`,
+${example(p, "fail when the page shifts on mount", "plautus check http://localhost:5173 --cls 0.1")}
+${example(p, "also fail on console errors and broken requests", "plautus check http://localhost:5173 --clean")}`,
 
   why: (
     p,

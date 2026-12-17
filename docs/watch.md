@@ -159,6 +159,8 @@ Both engines report the same kinds, with these differences:
 ## Related
 
 - [API](api.md): `watch`, `toBeClean` and their types
+- [CLI](cli.md): `plautus check --clean`,
+  the same watch on a page with no test file
 - [Design rules](rules.md): robustness, and the sweeps that test it
 - [Page capture](pages.md): settling and freezing a page
 - [Request order](request-order.md): the other recorder of a

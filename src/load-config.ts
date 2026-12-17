@@ -18,6 +18,7 @@ const KEYS = [
   "baseline",
   "budget",
   "cls",
+  "clean",
   "report",
   "presets",
   "rules",
@@ -64,6 +65,7 @@ const RULE_KEYS = [
   "hoverBudgetMs",
 ];
 const BROWSERS = ["chromium", "webkit"] as const;
+const CLEAN_KEYS = ["ignore"];
 
 // A rule entry once parsed: its keys were checked against its rule,
 // so the shape is one bag the compiler no longer pairs with the name.
@@ -728,6 +730,7 @@ function resolveFields(
     }
   }
 
+  const clean = parseClean(config.clean, where, problems);
   const report = optionalString(config, "report", where, problems);
 
   const rules: RuleEntry[] = [];
@@ -750,11 +753,44 @@ function resolveFields(
     ...(baseline === undefined ? {} : { baseline }),
     ...(budget === undefined ? {} : { budget }),
     ...(cls === undefined ? {} : { cls }),
+    ...(clean === undefined ? {} : { clean }),
     ...(report === undefined ? {} : { report }),
     ...(config.rules === undefined ? {} : { rules }),
     ...(sweeps === undefined ? {} : { sweeps }),
     ...(cases === undefined ? {} : { cases }),
   };
+}
+
+// `true`, `false` or `{ ignore }`, the ignore list as `watch` takes
+// it, so a config and a test leave the same problems out.
+function parseClean(
+  value: unknown,
+  where: string,
+  problems: string[],
+): ResolvedConfig["clean"] {
+  if (value === undefined || typeof value === "boolean") return value;
+  if (!isRecord(value)) {
+    problems.push(
+      `${where}clean: expected true, false or { ignore: [...] }, not ${JSON.stringify(value)}`,
+    );
+    return undefined;
+  }
+  unknownKeys(`${where}clean.`, value, CLEAN_KEYS, problems);
+  const ignore = value["ignore"];
+  if (ignore === undefined) return {};
+  const patterns = Array.isArray(ignore)
+    ? ignore.filter(
+        (item): item is string | RegExp =>
+          item instanceof RegExp || (typeof item === "string" && item !== ""),
+      )
+    : [];
+  if (!Array.isArray(ignore) || patterns.length !== ignore.length) {
+    problems.push(
+      `${where}clean.ignore: expected a list of non-empty strings found in a problem's text or URL, or RegExps`,
+    );
+    return undefined;
+  }
+  return { ignore: patterns };
 }
 
 // The config `--config` names, else the one found from `cwd`, else none.

@@ -40,6 +40,7 @@ const FLAGS = new Map<string, FlagSpec>([
   ["update", { type: "boolean", commands: CHECK }],
   ["budget", { type: "string", commands: CHECK }],
   ["cls", { type: "string", commands: CHECK }],
+  ["clean", { type: "boolean", commands: CHECK }],
   ["report", { type: "string", commands: CHECK }],
   ["preset", { type: "string", commands: CHECK }],
 ]);
@@ -71,6 +72,9 @@ export interface Args {
   updateBaseline: boolean;
   budget: number | undefined;
   cls: number | undefined;
+  // Undefined unless a flag names it, so `--clean=false` can turn off
+  // the config's.
+  clean: boolean | undefined;
   report: string | undefined;
   preset: string | undefined;
 }
@@ -285,6 +289,7 @@ export function parseArgs(argv: readonly string[]): Args {
     updateBaseline,
     budget,
     cls,
+    clean: booleans.get("clean"),
     report,
     preset: strings.get("preset"),
   };
@@ -307,6 +312,7 @@ const EMPTY: Args = {
   updateBaseline: false,
   budget: undefined,
   cls: undefined,
+  clean: undefined,
   report: undefined,
   preset: undefined,
 };

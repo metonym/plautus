@@ -59,10 +59,12 @@ async function printError(
 }
 
 async function outcomeWhy(args: Args): Promise<Outcome> {
-  const [{ RULES }, { SCHEMA_VERSION }] = await Promise.all([
-    import("./rules.ts"),
-    import("./format.ts"),
-  ]);
+  const [{ RULES }, { SCHEMA_VERSION }, { CLEAN_PRINCIPLE }] =
+    await Promise.all([
+      import("./rules.ts"),
+      import("./format.ts"),
+      import("./watch.ts"),
+    ]);
   const input = args.positionals[0];
   if (input === undefined || args.positionals.length !== 1) {
     throw new PlautusError(
@@ -70,7 +72,12 @@ async function outcomeWhy(args: Args): Promise<Outcome> {
       "plautus why: takes one rule name; see plautus why --help",
     );
   }
-  const entries = Object.entries(RULES);
+  // `clean` is no rule `toHold` takes, but `check --clean` files its
+  // problems under it, so a finding's rule always explains.
+  const entries = [
+    ...Object.entries(RULES),
+    ["clean", CLEAN_PRINCIPLE] as const,
+  ];
   const found = entries.find(([name]) => name === input);
   if (found === undefined) {
     const choices = entries.map(([name]) => name);
@@ -80,7 +87,8 @@ async function outcomeWhy(args: Args): Promise<Outcome> {
     );
   }
   const [rule, entry] = found;
-  const matcher = `toHold(${JSON.stringify(rule)})`;
+  const matcher =
+    rule === "clean" ? "toBeClean()" : `toHold(${JSON.stringify(rule)})`;
   const principle = {
     name: entry.name,
     principle: entry.principle,

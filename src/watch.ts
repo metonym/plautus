@@ -94,7 +94,7 @@ interface WatchRequest {
 type ConsoleListener = (message: { type(): string; text(): string }) => unknown;
 type ErrorListener = (error: Error) => unknown;
 type FailedListener = (request: WatchRequest) => unknown;
-type ResponseListener = (response: {
+export type ResponseListener = (response: {
   url(): string;
   status(): number;
   statusText(): string;
@@ -164,7 +164,7 @@ function checkOptions(options: WatchOptions): void {
   }
 }
 
-const firstLine = (text: string): string => text.split("\n", 1)[0] ?? "";
+export const firstLine = (text: string): string => text.split("\n", 1)[0] ?? "";
 
 // Each engine reports the type its own way, so the text reads alike:
 // Chromium's error is the whole V8 description, its type in the
@@ -179,7 +179,13 @@ function uncaughtText(error: Error): string {
   return `${error.name}: ${message}`;
 }
 
-function matchesIgnore(
+// Exported so `check --clean` words a document's status as a
+// subresource's: `404 Not Found`, or the bare code when the server
+// sends no reason.
+export const statusLine = (status: number, text: string): string =>
+  text === "" ? String(status) : `${status} ${text}`;
+
+export function matchesIgnore(
   ignore: readonly (string | RegExp)[],
   text: string,
   url: string | null,
@@ -267,8 +273,7 @@ export async function watch(
     }
     const status = response.status();
     if (!statuses || status < 400) return;
-    const text = response.statusText();
-    record("status", text === "" ? String(status) : `${status} ${text}`, url);
+    record("status", statusLine(status, response.statusText()), url);
   };
   page.on("console", onConsole);
   page.on("pageerror", onError);
@@ -299,6 +304,21 @@ export async function watch(
   return handle;
 }
 
+// The principle a failure ends with, shared by `toBeClean`, `check
+// --clean` and `why clean`, so the three can't word it apart.
+export const CLEAN_PRINCIPLE: {
+  readonly name: string;
+  readonly principle: string;
+  readonly source: string;
+  readonly why: string;
+} = {
+  name: "Robustness",
+  principle: "a clean run; no WCAG criterion covers it",
+  source:
+    "https://github.com/metonym/plautus/blob/master/docs/watch.md#why-a-clean-run",
+  why: "a page that logs errors has a fault its user may never see, but will hit",
+};
+
 function stateOf(value: unknown): WatchState | undefined {
   if (typeof value !== "object" || value === null) return undefined;
   const state: unknown = Reflect.get(value, STATE);
@@ -321,7 +341,12 @@ function isWatch(value: unknown): value is Watch {
   );
 }
 
-const LABEL: Readonly<Record<WatchEvent["kind"], string>> = {
+// Exported because `check` prints a URL on a document the page opened
+// as its path, as `toBeClean` does.
+export const watchOrigins = (run: Watch): readonly string[] =>
+  stateOf(run)?.origins ?? [];
+
+export const EVENT_LABEL: Readonly<Record<WatchEvent["kind"], string>> = {
   error: "console.error",
   warning: "console.warn",
   uncaught: "uncaught",
@@ -331,7 +356,7 @@ const LABEL: Readonly<Record<WatchEvent["kind"], string>> = {
 
 // A URL on a document the page opened prints as its path, since the
 // test wrote it so in `goto`; another origin's stays whole.
-function shortUrl(url: string, origins: readonly string[]): string {
+export function shortUrl(url: string, origins: readonly string[]): string {
   if (!URL.canParse(url)) return url;
   const parsed = new URL(url);
   return origins.includes(parsed.origin)
@@ -360,7 +385,7 @@ function eventRows(
         ? ""
         : `${SEPARATOR}${truncatePath(url, WHERE_WIDTH)}${event.line === null ? "" : `:${event.line}`}`;
     const text = truncateWords(firstLine(event.text), TEXT_WIDTH);
-    return [LABEL[event.kind], `${text}${paint.dim(where)}`];
+    return [EVENT_LABEL[event.kind], `${text}${paint.dim(where)}`];
   });
 }
 
@@ -395,8 +420,8 @@ function cleanFailure(run: Watch, state: WatchState, paint: Paint): Failure {
     body: rows,
     footer: [
       `to ignore one, name its text or URL: watch(page, { ignore: [${ignoreExample(first, state.origins)}] })`,
-      "a page that logs errors has a fault its user may never see, but will hit",
-      "Robustness (a clean run; no WCAG criterion covers it)",
+      CLEAN_PRINCIPLE.why,
+      `${CLEAN_PRINCIPLE.name} (${CLEAN_PRINCIPLE.principle})`,
     ],
   };
 }

@@ -27,6 +27,15 @@ export type RuleConfig = {
       : unknown);
 }[RuleName];
 
+/** What `check --clean` leaves out, as `watch` takes it. */
+export interface CleanConfig {
+  /**
+   * Problems the run may report: a string is found in a problem's
+   * text or URL, a RegExp tested against each.
+   */
+  readonly ignore?: readonly (string | RegExp)[];
+}
+
 /** One named set of config fields a preset applies over the base. */
 export interface PresetConfig {
   /** One page, when `urls` is more than one needs. */
@@ -48,6 +57,14 @@ export interface PresetConfig {
    * as the `shift` rule scores it.
    */
   readonly cls?: number;
+  /**
+   * Also fail on what the page reports going wrong as it loads and
+   * settles: a console error, an uncaught exception or rejection, the
+   * page or a subresource answered 400 or above, a request that got
+   * no answer.
+   * `{ ignore }` leaves some out. `--clean` turns it on. Default off.
+   */
+  readonly clean?: boolean | CleanConfig;
   /** An HTML experience page `check` writes for the run. */
   readonly report?: string;
   /** The rules to run, replacing the page-wide defaults. */
@@ -79,6 +96,14 @@ export interface PlautusConfig {
    * as the `shift` rule scores it.
    */
   readonly cls?: number;
+  /**
+   * Also fail on what the page reports going wrong as it loads and
+   * settles: a console error, an uncaught exception or rejection, the
+   * page or a subresource answered 400 or above, a request that got
+   * no answer.
+   * `{ ignore }` leaves some out. `--clean` turns it on. Default off.
+   */
+  readonly clean?: boolean | CleanConfig;
   /** An HTML experience page `check` writes for the run. */
   readonly report?: string;
   /**

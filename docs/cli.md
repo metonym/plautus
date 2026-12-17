@@ -137,6 +137,54 @@ instead of passing unmeasured, for `--cls` and the `shift` rule alike.
 and the `coarse` sweep turns on touch through it,
 so on another browser check exits 2 before it launches.
 
+`--clean` also fails on what a page reports going wrong as it loads
+and settles, as [`toBeClean`](watch.md) holds a test's run:
+a console error, an exception or promise rejection nothing caught,
+the page or a subresource answered 400 or above,
+and a request that got no answer.
+Each is a finding under the rule `clean`, its `kind` `console.error`,
+`uncaught`, `status` or `failed`, its `path` the request
+or the script that threw (as a path on the page's own origin),
+or `page` where the browser names neither,
+and its `message` the text's first line.
+No line number or time goes in, so the key holds from run to run,
+and `--baseline`, `--budget`, `--report` and every format take a problem
+as they take a rule's finding.
+The watch starts before the page opens and stops once it settles,
+before the rules' probes hover, press and click.
+A sweep that reloads the page is watched through its own load;
+one set after the page opens, from its setting to the settle.
+A problem is named once per page, under the first variant that hit it,
+the default first, so a variant names only what its load added.
+`plautus why clean` prints the principle.
+
+What only a test run produces is left out,
+and what a person on the page would hit is kept:
+
+- `fail=` and `offline` break requests on purpose,
+  so under them a `status` or `failed` request is left out;
+  what the page logs or throws in reply is kept.
+- An aborted request is the page's own choice
+  (a navigation away, an `AbortController`), and is left out.
+- WebKit logs each failed load a second time as a console error;
+  the `status` or `failed` problem names it once.
+- A headless browser fetches no favicon, declared or not,
+  so a missing one never shows.
+- The page's own document is held too, unlike in `watch`,
+  where a test checks its `goto`: a URL that answers 400
+  or above is a `status` problem under its path,
+  and a redirect counts by the page it ended on.
+  Under `fail=`, a document its glob matches is left out,
+  as the sweep broke it on purpose.
+
+`clean: true` in the config turns it on,
+and `clean: { ignore: [...] }` turns it on leaving out what an entry
+matches: a string found in a problem's text or URL,
+or a RegExp tested against each, as `watch` takes them
+(a `.json` config takes strings).
+`--clean=false` turns the config's off for one run,
+and a preset's `clean` replaces the base's.
+
 `--report <file>` also writes a standalone HTML experience page:
 the verdict, the budgets and baseline drift, counts by rule,
 and every finding.
@@ -151,27 +199,51 @@ so one repo keeps several stances in one file.
 a preset that names any of them replaces all three.
 
 Exit 0 is a passing verdict, 1 a failing one
-(findings, baseline drift, a missing baseline in CI, or a findings or
-layout-shift budget run over), and 2 is called wrong:
-a bad flag or config, no statius or browser, or a page that didn't open.
+(findings, problems while loading under `--clean`, baseline drift, a
+missing baseline in CI, or a findings or layout-shift budget run over),
+and 2 is called wrong: a bad flag or config, no statius or browser,
+or a page that didn't open.
 Every error names what to run next.
 
 ## Output
 
 Every format leads with the same verdict: Clean, Held, Recorded,
 Within budget, No baseline or Failed, with the reasons behind it.
-Each names what it checked: the pages, the browser,
+Each names what it checked: the pages, the browser, a clean run,
 the preset and the pages' file when they apply,
 and where `--report` wrote its page
-(`summary.preset`, `summary.urlsFile`, `summary.report`);
-JSON carries the verdict as `summary.verdict`, its word and reasons.
+(`summary.clean`, `summary.preset`, `summary.urlsFile`,
+`summary.report`); JSON carries the verdict as `summary.verdict`,
+its word and reasons.
 
 `--format human` (the default in a terminal) prints the verdict,
 then findings grouped by rule with the principle each breaks.
+The verdict counts rule findings and `--clean` problems apart,
+as `2 findings · 3 problems while loading`.
+A problem prints as `toBeClean` prints it, its kind, text,
+and where it came from, and the footer names the `clean: { ignore }`
+entry that would leave the first out:
+
+```
+✗ Failed · 3 problems while loading
+  checked http://localhost:5173/ · chromium · clean run
+
+  clean · Robustness (a clean run; no WCAG criterion covers it)
+    status         404 Not Found · /missing.png
+    console.error  logged on purpose
+    uncaught       TypeError: thrown on purpose · /
+
+✗ 3 problems while loading · fix and rerun
+  to ignore one, set the config's clean: { ignore: ["/missing.png"] }
+  a page that logs errors has a fault its user may never see, but will hit
+```
+
 `--format agent` is the default for a coding agent: the verdict line,
 a line of what was checked, one line per baseline,
 budget and report fact, then one tab-separated line per finding:
 rule, kind, path, message, url, variant.
+A failing `--clean` run adds the `clean: { ignore }` line before
+the findings.
 `--json` prints one object: data on stdout, logs on stderr.
 
 ```json

@@ -21,7 +21,12 @@ export {
 export type { Announcement, AnnouncementsOptions } from "./announcements.ts";
 export { announcements } from "./announcements.ts";
 export type { BaselineOptions } from "./baseline.ts";
-export type { PlautusConfig, PresetConfig, RuleConfig } from "./config.ts";
+export type {
+  CleanConfig,
+  PlautusConfig,
+  PresetConfig,
+  RuleConfig,
+} from "./config.ts";
 export type { PlautusErrorCode, PlautusErrorKind } from "./errors.ts";
 export { PlautusError } from "./errors.ts";
 export type { FixtureModeOptions } from "./fixture-mode.ts";

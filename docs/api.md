@@ -72,7 +72,7 @@ sees what this page says.
 | catch a double click, a retry or a debounce that sends a save twice | `await expect(page).toSendOnce("/api/save", () => page.dblclick("#save"))` from [`plautus/order`](#plautusorder) ([One send per action](request-order.md#one-send-per-action)) | a test |
 | hold a web component to its SwiftUI twin | `toMatchNative` from [`plautus/native`](#plautusnative) | a test on macOS |
 | mount many fixtures on one page load | `createTest(fixtureMode())` | a component suite |
-| check a page with no test file | `bunx plautus check <url> --json` ([CLI](cli.md)) | CI, an agent loop |
+| check a page with no test file, its console and requests too | `bunx plautus check <url> --clean --json` ([CLI](cli.md)) | CI, an agent loop |
 | tell a usage error from a failed check | `PlautusError`'s `kind` and `code` | a script, a tool |
 
 ## Choosing between neighbors
@@ -635,6 +635,14 @@ Where a named baseline lives and when it is written.
 | `missing?` | `"write" \| "fail"` | A missing baseline is written and passes (`"write"`), or fails naming its path (`"fail"`). Default `"fail"` when `CI` is set, else `"write"`, so CI never passes on an expectation it just made. |
 | `variant?` | `string` | What the baseline's file name is kept apart by, as `home.chromium-darwin.png`. Default: the browser (`STATIUS_BROWSER`, else `chromium`) and `process.platform` for an image or a layout, the browser alone for a sweep, none for an aria template. `""` shares one baseline everywhere. |
 
+### `CleanConfig`
+
+What `check --clean` leaves out, as `watch` takes it.
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `ignore?` | `readonly (string \| RegExp)[]` | Problems the run may report: a string is found in a problem's text or URL, a RegExp tested against each. |
+
 ### `ContrastOfOptions`
 
 Options for `contrastOf`.
@@ -797,6 +805,7 @@ The config file's shape, as a user writes it.
 | `baseline?` | `string` | Baseline name `check` holds findings to. Default none. |
 | `budget?` | `number` | Findings `check` tolerates before it fails. Default 0. |
 | `cls?` | `number` | Layout shift on mount `check` tolerates before it fails, scored as the `shift` rule scores it. |
+| `clean?` | `boolean \| CleanConfig` | Also fail on what the page reports going wrong as it loads and settles: a console error, an uncaught exception or rejection, the page or a subresource answered 400 or above, a request that got no answer. `{ ignore }` leaves some out. `--clean` turns it on. Default off. |
 | `report?` | `string` | An HTML experience page `check` writes for the run. |
 | `rules?` | `readonly RuleConfig[]` | The rules to run, replacing the page-wide defaults. A rule a `--rule` flag names joins them on the page when it isn't there. |
 | `sweeps?` | `readonly string[]` | Sweep tokens to also check each page under, one variant per token: a width in px, `pseudo`, `zoom`, `spacing`, `forced`, `dark`, `light`, `rtl`, `ltr` or `calm`. |
@@ -817,6 +826,7 @@ One named set of config fields a preset applies over the base.
 | `baseline?` | `string` | Baseline name `check` holds findings to. Default none. |
 | `budget?` | `number` | Findings `check` tolerates before it fails. Default 0. |
 | `cls?` | `number` | Layout shift on mount `check` tolerates before it fails, scored as the `shift` rule scores it. |
+| `clean?` | `boolean \| CleanConfig` | Also fail on what the page reports going wrong as it loads and settles: a console error, an uncaught exception or rejection, the page or a subresource answered 400 or above, a request that got no answer. `{ ignore }` leaves some out. `--clean` turns it on. Default off. |
 | `report?` | `string` | An HTML experience page `check` writes for the run. |
 | `rules?` | `readonly RuleConfig[]` | The rules to run, replacing the page-wide defaults. |
 | `sweeps?` | `readonly string[]` | Sweep tokens to also check each page under. |
@@ -2454,8 +2464,9 @@ A rule's principle as the line every failure ends with,
 
 The types of `plautus.config.ts`, which `plautus check` reads.
 
-It also exports, as the root does: [`PlautusConfig`](#plautusconfig),
-[`PresetConfig`](#presetconfig), `RuleConfig`.
+It also exports, as the root does: [`CleanConfig`](#cleanconfig),
+[`PlautusConfig`](#plautusconfig), [`PresetConfig`](#presetconfig),
+`RuleConfig`.
 
 ## `plautus/errors`
 
