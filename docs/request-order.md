@@ -147,8 +147,9 @@ Quiet is two frames with no timeout pending and no request the action
 started in flight, read again until a round starts no request,
 so a send that a debounce or a response's handler makes after the click
 still counts.
-Timeouts up to 1,000 ms are waited on, as `trackTimers` tracks them;
-`timeoutMs` caps the whole wait, the `expect`'s timeout by default.
+Timeouts up to 1,000 ms are waited on,
+as `settle`'s `timers` waits them; `timeoutMs` caps the whole wait,
+the `expect`'s timeout by default.
 Two sends fail with each method and URL,
 and how long after the first the others went:
 

@@ -29,27 +29,29 @@ await settle(page, { timeoutMs: 2_000 });
 
 A hover or close delay is a `setTimeout`, not an animation,
 so a settled page can still have a tooltip about to open.
-`trackTimers(page)` tracks the page's pending timeouts,
-in this document and every one after it;
-call it before the action whose delays count.
+[`watch(page)`](watch.md#what-it-arms) tracks the page's pending
+timeouts, in this document and every one after it,
+so await it before the first `goto`.
 `settle(page, { timers: true })` then also waits until none is pending
 and the animations they start have ended, up to the same cap.
-Timeouts of 0 ms and those over `maxDelayMs` (default 1,000, the cap)
-aren't tracked: a longer one is a cache or a poll,
-not a delay to wait out.
-Without `trackTimers`, `timers: true` throws.
+Timeouts of 0 ms and those over 1,000 ms, the cap, aren't tracked:
+a longer one is a cache or a poll, not a delay to wait out.
+Without `watch`, `timers: true` throws.
 
 ```ts
-import { settle, trackTimers } from "plautus";
+import { settle, watch } from "plautus";
 
-await trackTimers(page);
+const run = await watch(page);
+await page.goto("/");
 await page.hover(".tooltip-trigger");
 await settle(page, { timers: true });
+await expect(run).toBeClean();
 ```
 
-Under `freeze`, in either order with `trackTimers`,
+Under `freeze`, in either order with `watch`,
 the clock's timers aren't tracked: they fire only when the test runs the
 clock, so `settle` doesn't wait on them.
+`trackTimers(page)`, deprecated, installs the timer tracker alone.
 
 Given a locator, `settle(scroller)` waits until it holds still:
 its scroll offsets, its scroll size,

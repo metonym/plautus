@@ -695,7 +695,7 @@ Sources:
 [WCAG 4.1.3 Status Messages](https://www.w3.org/WAI/WCAG22/Understanding/status-messages).
 
 `toHold("feedback", { within, include })` holds each fetch
-and XMLHttpRequest the page sent since `trackRequests(page)`,
+and XMLHttpRequest the page sent since `watch(page)`,
 or since the last `feedback` hold.
 It waits a frame at a time until none is in flight, for 10 s at most,
 and holds one still running then as it stands.
@@ -708,7 +708,7 @@ while it ran.
 It fails naming the request's path and method, how long it ran,
 and that nothing showed busy (`no busy state`),
 or how late busy showed (`late busy state`).
-The page times it all itself, from a script `trackRequests` adds,
+The page times it all itself, from a script `watch` adds,
 which reads the indicators when a request starts and on each mutation,
 so a slow test process can't move the numbers.
 `include` takes a URL glob or several, as `/api/*`,
@@ -721,16 +721,16 @@ Locally a request ends before anyone would wait on it,
 so sweep the page under the `slow` [token](#sweeps),
 which tracks requests itself, with `open`, so the page loads,
 and sends its requests, under it.
-A test outside a sweep calls `trackRequests(page)` before the action,
-as `trackTimers` is called, and slows the network its own way,
+A test outside a sweep awaits [`watch(page)`](watch.md#what-it-arms)
+before the first `goto`, and slows the network its own way,
 as a `page.route` that waits before it answers.
 An indicator that shows before the request counts too,
 and one inside a shadow root or a frame isn't seen.
-Under statius's clock, call `trackRequests` before `freeze`,
+Under statius's clock, await `watch` before `freeze`,
 so its times come from the real clock.
 
 ```ts
-import { sweep, trackRequests } from "plautus";
+import { sweep, watch } from "plautus";
 
 await sweep(page, {
   name: "orders",
@@ -739,7 +739,8 @@ await sweep(page, {
   open: (page) => page.goto("/orders"),
 });
 
-await trackRequests(page);
+await watch(page);
+await page.goto("/orders");
 await page.getByRole("button", { name: "Load" }).click();
 await expect(page).toHold("feedback");
 ```

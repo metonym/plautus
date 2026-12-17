@@ -1556,7 +1556,7 @@ async function holdStill(steps: Steps): Promise<RuleResult> {
 
 const ms = (n: number): string => `${count(Math.round(n))} ms`;
 
-// Waits out the requests `trackRequests` saw since the last hold, then
+// Waits out the requests `watch`'s tracker saw since the last hold, then
 // holds each that ran at least `within` ms to the page having shown it
 // was busy by `within` ms after it started. Timed in the page, from
 // the tracker's own timestamps, so a slow evaluate can't move them.
@@ -1566,7 +1566,7 @@ async function holdFeedback(steps: Steps): Promise<RuleResult> {
   const read = await readRequests(steps.page, FEEDBACK_TIMEOUT_MS);
   if (read === null)
     throw new Error(
-      "plautus: feedback holds the requests trackRequests(page) tracks; call it before the action, or sweep with slow, offline or fail=<glob>",
+      "plautus: feedback holds the requests watch(page) tracks; call it before the first goto, or sweep with slow, offline or fail=<glob>",
     );
   const held = read.requests.filter(
     (request) =>

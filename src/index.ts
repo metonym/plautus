@@ -110,7 +110,7 @@ export type {
   TrackTimersOptions,
   TrackTimersPage,
 } from "./settle.ts";
-export { settle, trackRequests, trackTimers } from "./settle.ts";
+export { settle, trackTimers } from "./settle.ts";
 export type {
   SweepAxis,
   SweepCase,

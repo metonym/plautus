@@ -51,7 +51,7 @@ sees what this page says.
 | check contrast or run axe | `toHold("contrast")`, `toHold("axe", { tags: ["wcag2aa"] })` | a test |
 | keep content from jumping as the page loads, or after an action | `await expect(page).toHold("shift")`, again after the action | a test, in Chromium |
 | hold an overlay's round trip: focus moves in and stays, the page behind is out of reach, Escape closes it, focus comes back | `await expect(page.getByRole("button", { name: "Delete" })).toHold("dialog", { scrollLock: true })` | a test |
-| show a person the page is busy while a request is slow | `sweep(page, { name, rules: ["feedback"], variants: ["slow"], open })`, or `trackRequests(page)` before the action, then `toHold("feedback")` | a test |
+| show a person the page is busy while a request is slow | `sweep(page, { name, rules: ["feedback"], variants: ["slow"], open })`, or `await watch(page)` before the first `goto`, then `toHold("feedback")` | a test |
 | catch any change to pixels, layout or the aria tree since the last accepted run | `await expect(page).toMatchBaseline("home")` | a test |
 | catch layout drift without holding pixels, which font rendering shifts | `toMatchBaseline("home", { layout: true })` | a test |
 | hold the rules across widths, forced colors, dark, RTL, zoom, long text, CJK, emoji and mixed-direction text, fallback fonts, scrollbars, print, touch, and a slow, offline or failing network | `sweep(page, { name, variants: [1280, 320, "1280 forced"] })` | a test |
@@ -66,7 +66,7 @@ sees what this page says.
 | measure one element's contrast, or two colors' | `contrastOf(locator, { property: "border-top-color" })`, `contrastRatio(fg, bg)` | a test |
 | hold the aria tree to a template written by hand | `matchesAriaTemplate(await readAriaSnapshot(page), template)` | a test |
 | hold scroll frames or input latency to a budget | `toScrollFrames`, `sampleInteractions` with `toLatency` from [`plautus/perf`](#plautusperf) | a perf suite |
-| fail a test whose page logged an error, threw, or lost a request | `const run = watch(page)` before the first `goto`, then `await expect(run).toBeClean()` ([Clean runs](watch.md)) | a test |
+| fail a test whose page logged an error, threw, or lost a request | `const run = await watch(page)` before the first `goto`, then `await expect(run).toBeClean()` ([Clean runs](watch.md)) | a test |
 | hold what a screen reader is told after an action: a status, an alert, or nothing | `await announcements(page, () => page.click("#save"))` ([Announcements](a11y.md#announcements)) | a test |
 | catch an older response rendered over a newer one | `startResponseOrder` with `toRenderLatestResponse` from [`plautus/order`](#plautusorder) | a test |
 | catch a double click, a retry or a debounce that sends a save twice | `await expect(page).toSendOnce("/api/save", () => page.dblclick("#save"))` from [`plautus/order`](#plautusorder) ([One send per action](request-order.md#one-send-per-action)) | a test |
@@ -203,7 +203,7 @@ text and where it came from.
 It reads what was recorded when it runs, after what `ignore` left out.
 
 ```ts
-const run = watch(page, { ignore: [/favicon/] });
+const run = await watch(page, { ignore: [/favicon/] });
 await page.goto("/");
 await expect(run).toBeClean();
 ```
@@ -457,7 +457,7 @@ function settle(
 Waits until `target` holds still.
 A page waits on its fonts, images in view,
 finite animations and a frame, and with `timers`,
-on the timeouts `trackTimers` saw.
+on the timeouts the page set since `watch(page)`.
 A locator waits until its scroll offsets,
 scroll size and contents read the same for two frames,
 as a virtual list does once it has rendered what a scroll brought in;
@@ -485,20 +485,6 @@ keeping the rest as they were.
 Resolves with the findings when it holds;
 rejects with a message naming each finding and its principle.
 
-### `trackRequests()`
-
-```ts
-function trackRequests(page: TrackTimersPage): Promise<void>
-```
-
-Tracks the page's fetch and XMLHttpRequest calls,
-in this document and every one after it,
-so the `feedback` rule can hold what the page showed
-while each was in flight.
-Call it before the action whose requests count;
-the `slow`, `offline` and `fail=<glob>` sweep settings call
-it themselves.
-
 ### `trackTimers()`
 
 ```ts
@@ -511,28 +497,34 @@ function trackTimers(
 Tracks the page's pending timeouts, in this document
 and every one after it, so `settle(page, { timers: true })` can wait
 them out.
-Call it before the action whose delays count:
-a timeout set before it isn't seen.
-Timeouts of 0 ms and those over `maxDelayMs` (default 1,000)
-aren't tracked.
-Under statius's clock its timers aren't tracked either:
+A timeout set before it isn't seen.
+Timeouts of 0 ms and those over `maxDelayMs` (default 1,000) aren't
+tracked, and neither are statius's clock's:
 they fire only when the test runs the clock.
+
+Deprecated.
+Call `watch(page)` before the first `goto`; it tracks timeouts too.
 
 ### `watch()`
 
 ```ts
-function watch(page: WatchPage, options?: WatchOptions): Watch
+function watch(page: WatchPage, options?: WatchOptions): Promise<Watch>
 ```
 
 Records what the page reports going wrong, from the call until `stop()`:
 console errors (and warnings, with `warnings: true`),
 exceptions and promise rejections nothing caught,
 requests that got no response, and subresources answered 400 or above.
-Call it before the first `goto`; hold the run with `toBeClean`.
-An event `ignore` matches is left out.
+Hold the run with `toBeClean`; an event `ignore` matches is left out.
+It also tracks the page's timeouts and fetch and XMLHttpRequest calls,
+in this document and every one after it,
+for `settle(page, { timers: true })`,
+the `feedback` rule and `announcements`.
+Await it before the first `goto`, and before `freeze`,
+so request times come from the real clock.
 
 ```ts
-const run = watch(page, { ignore: [/favicon/] });
+const run = await watch(page, { ignore: [/favicon/] });
 await page.goto("/");
 await expect(run).toBeClean();
 ```
@@ -874,7 +866,7 @@ Options for `settle`.
 | Field | Type | What it is |
 | --- | --- | --- |
 | `timeoutMs?` | `number` | Per wait cap for fonts, images, animations, and timers. Default 1,000. |
-| `timers?` | `boolean` | Also wait until no timeout `trackTimers` saw is pending, and the animations they start have ended. Throws without `trackTimers`. Default false. |
+| `timers?` | `boolean` | Also wait until no timeout of up to 1,000 ms the page set since `watch(page)` is pending, and the animations they start have ended. Throws without `watch`. Default false. |
 | `finish?` | `boolean` | First finish every finite CSS and Web animation and pause every infinite one at time 0, so a shot meets one fixed frame. Default false. |
 
 ### `ShiftOptions`
@@ -1339,7 +1331,7 @@ What `watch` returns, and what `toBeClean` reads.
 | Field | Type | What it is |
 | --- | --- | --- |
 | `events` | `readonly WatchEvent[]` | What the page reported so far, in order, leaving out what `ignore` matched. |
-| `stop` | `() => void` | Stops recording; what was recorded stays. |
+| `stop` | `() => void` | Stops recording; what was recorded stays. The timer and request trackers stay in the page, since `settle` and `feedback` still read them. |
 
 ### `WatchEvent`
 
@@ -1385,8 +1377,8 @@ One thing a page reported going wrong while a watch ran.
 | `SweepRule` | A rule a sweep runs, on the page or on what a selector matches, with that rule's own options: `{ rule: "target", options: { min: 44 } }`. |
 | `SweepSetting` | One axis of a variant: a token, a width in px, a container, or an axis. |
 | `SweepToken` | A setting by its token, as `plautus check --sweep` takes it: a width in px (`"320"`), a viewport size (`"1280x400"`, for a short screen), `zoom` (twice the root font size) or `zoom=1.5`, `pseudo` (longer accented text), `cjk` (full-width Chinese, Japanese and Korean characters, which break between any two), `emoji` (an emoji added to each text), `bidi` (a right-to-left run with digits in each text), `spacing` (WCAG 1.4.12), `forced`, `dark`, `light`, `rtl`, `ltr`, `calm` (reduced motion), `nofonts` (the fallback fonts, as when web fonts fail to load), `scrollbars` (classic 15 px scrollbars), `print` (print media), `coarse` (a touch screen's coarse pointer and no hover, Chromium only), `slow` (every request answers 2 s late, as a slow mobile network does), `offline` (the browser offline once the page opened), `fail=<glob>` (requests whose URL matches answer 500, as `fail=/api/*`), or `default`, the page as it is. A string of several, space-separated, sets each: `"1280 forced"`. |
-| `TrackTimersPage` | The slice of a page `trackTimers` and `trackRequests` need. |
-| `WatchPage` | The slice of a page `watch` needs: its `console`, `pageerror`, `requestfailed` and `response` events, and `off` to stop. |
+| `TrackTimersPage` | The slice of a page `trackTimers` needs. |
+| `WatchPage` | The slice of a page `watch` needs: its `console`, `pageerror`, `requestfailed` and `response` events, `off` to stop, and `addInitScript` and `evaluate` for the trackers. |
 
 ## `plautus/perf`
 

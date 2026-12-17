@@ -4,6 +4,9 @@
 // that got no answer, and a subresource answered 400 or above are each
 // a fault the page's user may never see but will hit. Listeners attach
 // at once, so a watch made before the first `goto` sees the page load.
+// It also installs the timer and request trackers `settle`'s `timers`,
+// the `feedback` rule and `announcements` read, so one call before the
+// first `goto` arms everything plautus records over time.
 
 import { PlautusError } from "./errors.ts";
 import type { ExpectMatcherState, MatcherReturnType } from "./matcher.ts";
@@ -15,6 +18,7 @@ import {
   nameRows,
   type Paint,
 } from "./message.ts";
+import { type SettlePage, trackPageTimers, trackRequests } from "./settle.ts";
 import { didYouMean } from "./suggest.ts";
 import { SEPARATOR, truncatePath, truncateWords } from "./terminal.ts";
 
@@ -71,7 +75,11 @@ export interface Watch {
    * `ignore` matched.
    */
   readonly events: readonly WatchEvent[];
-  /** Stops recording; what was recorded stays. */
+  /**
+   * Stops recording; what was recorded stays. The timer and request
+   * trackers stay in the page, since `settle` and `feedback` still
+   * read them.
+   */
   stop(): void;
 }
 
@@ -95,9 +103,11 @@ type ResponseListener = (response: {
 
 /**
  * The slice of a page `watch` needs: its `console`, `pageerror`,
- * `requestfailed` and `response` events, and `off` to stop.
+ * `requestfailed` and `response` events, `off` to stop, and
+ * `addInitScript` and `evaluate` for the trackers.
  */
-export interface WatchPage {
+export interface WatchPage extends SettlePage {
+  addInitScript(script: string): Promise<void>;
   on(event: "console", listener: ConsoleListener): unknown;
   on(event: "pageerror", listener: ErrorListener): unknown;
   on(event: "requestfailed", listener: FailedListener): unknown;
@@ -190,17 +200,24 @@ function matchesIgnore(
  * `stop()`:
  * console errors (and warnings, with `warnings: true`), exceptions and
  * promise rejections nothing caught, requests that got no response,
- * and subresources answered 400 or above. Call it before the first
- * `goto`; hold the run with `toBeClean`. An event `ignore` matches is
- * left out.
+ * and subresources answered 400 or above. Hold the run with
+ * `toBeClean`; an event `ignore` matches is left out. It also tracks
+ * the page's timeouts and fetch and XMLHttpRequest calls, in this
+ * document and every one after it, for `settle(page, { timers: true })`,
+ * the `feedback` rule and `announcements`. Await it before the first
+ * `goto`, and before `freeze`, so request times come from the
+ * real clock.
  *
  * ```ts
- * const run = watch(page, { ignore: [/favicon/] });
+ * const run = await watch(page, { ignore: [/favicon/] });
  * await page.goto("/");
  * await expect(run).toBeClean();
  * ```
  */
-export function watch(page: WatchPage, options: WatchOptions = {}): Watch {
+export async function watch(
+  page: WatchPage,
+  options: WatchOptions = {},
+): Promise<Watch> {
   checkOptions(options);
   const ignore = options.ignore ?? [];
   const warnings = options.warnings ?? false;
@@ -270,6 +287,15 @@ export function watch(page: WatchPage, options: WatchOptions = {}): Watch {
     },
   };
   Object.defineProperty(handle, STATE, { value: state });
+  // The listeners are on before this first await, so nothing the page
+  // reports while the trackers install is missed.
+  try {
+    await trackPageTimers(page);
+    await trackRequests(page);
+  } catch (error) {
+    handle.stop();
+    throw error;
+  }
   return handle;
 }
 
@@ -396,7 +422,7 @@ function toBeClean(
         failureMessage(hint, {
           verdict: `${name} reads what watch(page) recorded`,
           footer:
-            "const run = watch(page) before the first goto, then expect(run).toBeClean()",
+            "const run = await watch(page) before the first goto, then expect(run).toBeClean()",
         }),
     };
   }
@@ -428,7 +454,7 @@ export const watchMatchers: {
    * recorded when it runs, after what `ignore` left out.
    *
    * ```ts
-   * const run = watch(page, { ignore: [/favicon/] });
+   * const run = await watch(page, { ignore: [/favicon/] });
    * await page.goto("/");
    * await expect(run).toBeClean();
    * ```

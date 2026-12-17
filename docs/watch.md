@@ -4,6 +4,8 @@ A clean run is a test during which the page logged no console error,
 threw or rejected nothing it left uncaught, lost no request,
 and got no status of 400 or above for anything it loaded.
 `watch(page)` records the run, and `toBeClean` holds it.
+It is also the one setup call for everything plautus records over time:
+await it before the first `goto`.
 
 ```ts
 // tests/home.spec.ts
@@ -13,7 +15,7 @@ import { expect as base, test } from "statius/test";
 const expect = base.extend(matchers);
 
 test("the home page runs clean", async ({ page }) => {
-  const run = watch(page, { ignore: [/favicon/] });
+  const run = await watch(page, { ignore: [/favicon/] });
   await page.goto("/");
   await expect(run).toBeClean();
 });
@@ -70,6 +72,30 @@ An error a timer throws after the test's last step isn't seen,
 so wait for what that step shows before holding the run.
 `run.stop()` detaches the listeners and keeps what was recorded.
 
+## What it arms
+
+Besides its listeners, `watch` adds two scripts to the page,
+in the current document and every one after it:
+
+| Script | Tracks | Read by |
+| --- | --- | --- |
+| timers | each pending `setTimeout` longer than 0 ms and up to 1,000 | `settle(page, { timers: true })` ([Page capture](pages.md)), `announcements` ([Announcements](a11y.md#announcements)) |
+| requests | each fetch and XMLHttpRequest, and when the page first showed it was busy | the `feedback` rule ([Design rules](rules.md#feedback)), `announcements` |
+
+Without them, `settle(page, { timers: true })` and the `feedback` rule
+outside a sweep throw, and `announcements` doesn't wait for a pending
+timeout or request.
+Both change nothing the page does: a timeout still fires when it would,
+and a request still goes out as sent.
+
+`run.stop()` leaves both in the page,
+since `settle` and `feedback` may still read them after the
+recording ends.
+Under `freeze`, await `watch` first,
+so the request tracker times requests by the real clock;
+the clock's own timeouts are never tracked,
+since they fire only when the test runs the clock.
+
 ## Allowing a known problem
 
 `ignore` takes strings, found anywhere in an event's text or URL,
@@ -77,7 +103,7 @@ and RegExps, tested against each.
 A match is left out of `events`, and the failure counts it as allowed.
 
 ```ts
-const run = watch(page, {
+const run = await watch(page, {
   ignore: ["/favicon.ico", /ResizeObserver loop/],
   warnings: true, // also record console.warn; default false
   status: false, // leave out 400 and above; default true

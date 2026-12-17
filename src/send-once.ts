@@ -153,8 +153,9 @@ function usageOf(
 
 // Page side, self-contained as every function statius evaluates must
 // be: waits a frame at a time, on the real frame and timer freeze kept,
-// until two frames pass with no timeout `trackTimers` saw pending and
-// no request `trackRequests` saw in flight, or `timeoutMs` passed.
+// until two frames pass with no timeout the timer tracker saw pending
+// and no request `watch`'s tracker saw in flight, or
+// `timeoutMs` passed.
 async function quietInPage(timeoutMs: number): Promise<void> {
   const kept: unknown = Reflect.get(window, "__plautusTimers");
   const keep = (name: string): unknown =>
@@ -170,7 +171,7 @@ async function quietInPage(timeoutMs: number): Promise<void> {
       else requestAnimationFrame(() => resolve());
     });
   let expired = false;
-  // Marked, since trackTimers would otherwise count this cap as a
+  // Marked, since the timer tracker would otherwise count this cap as a
   // delay the page has pending.
   const expire = (): void => {
     expired = true;

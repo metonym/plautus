@@ -326,8 +326,8 @@ function startInPage(arg: {
 
 // Page side: waits a frame at a time, on the real frame and timer
 // freeze kept, until two frames pass with no change to a live region,
-// no busy region holds a change, and no timeout `trackTimers` saw and
-// no request `trackRequests` saw is pending, or `timeoutMs` passed.
+// no busy region holds a change, and no timeout or request `watch`'s
+// trackers saw is pending, or `timeoutMs` passed.
 // Then it reads what was said and takes the observer out. Null when
 // the recording is gone, as it is after a navigation.
 async function readInPage(arg: {
@@ -352,7 +352,7 @@ async function readInPage(arg: {
       else requestAnimationFrame(() => resolve());
     });
   let expired = false;
-  // Marked, since trackTimers would otherwise count this cap as a
+  // Marked, since the timer tracker would otherwise count this cap as a
   // delay the page has pending.
   const expire = (): void => {
     expired = true;

@@ -3,8 +3,8 @@
 // late image. Infinite animations are skipped, never waited on, and the
 // wait caps at timeoutMs. Under a frozen clock it waits on the real
 // timers `freeze` kept, since the clock's own never fire unless run.
-// With `timers`, it also waits out the timeouts `trackTimers` saw, so a
-// hover or close delay that was going to fire has fired.
+// With `timers`, it also waits out the timeouts `watch`'s tracker saw,
+// so a hover or close delay that was going to fire has fired.
 
 // A font or animation that never ends can't hold the settle
 // past this.
@@ -15,9 +15,9 @@ export interface SettleOptions {
   /** Per wait cap for fonts, images, animations, and timers. Default 1,000. */
   readonly timeoutMs?: number;
   /**
-   * Also wait until no timeout `trackTimers` saw is pending, and the
-   * animations they start have ended. Throws without `trackTimers`.
-   * Default false.
+   * Also wait until no timeout of up to 1,000 ms the page set since
+   * `watch(page)` is pending, and the animations they start have ended.
+   * Throws without `watch`. Default false.
    */
   readonly timers?: boolean;
   /**
@@ -36,7 +36,7 @@ export interface SettlePage {
   ): Promise<Awaited<R>>;
 }
 
-/** The slice of a page `trackTimers` and `trackRequests` need. */
+/** The slice of a page `trackTimers` needs. */
 export interface TrackTimersPage extends SettlePage {
   addInitScript(script: string): Promise<void>;
 }
@@ -133,22 +133,33 @@ function trackTimersInPage(maxDelayMs: number): void {
   });
 }
 
+// In this document and every one after it, for `watch` and the
+// deprecated `trackTimers`. The first install in a document wins, so a
+// second one with another `maxDelayMs` changes nothing there.
+export async function trackPageTimers(
+  page: TrackTimersPage,
+  maxDelayMs: number = SETTLE_TIMEOUT_MS,
+): Promise<void> {
+  const source = `(${trackTimersInPage.toString()})(${JSON.stringify(maxDelayMs)});`;
+  await page.addInitScript(source);
+  await page.evaluate(source);
+}
+
 /**
  * Tracks the page's pending timeouts, in this document and every one
  * after it, so `settle(page, { timers: true })` can wait them out.
- * Call it before the action whose delays count: a timeout set before
- * it isn't seen. Timeouts of 0 ms and those over `maxDelayMs` (default
- * 1,000) aren't tracked. Under statius's clock its timers aren't
- * tracked either: they fire only when the test runs the clock.
+ * A timeout set before it isn't seen. Timeouts of 0 ms and those over
+ * `maxDelayMs` (default 1,000) aren't tracked, and neither are
+ * statius's clock's: they fire only when the test runs the clock.
+ *
+ * @deprecated Call `watch(page)` before the first `goto`; it tracks
+ * timeouts too.
  */
 export async function trackTimers(
   page: TrackTimersPage,
   options: TrackTimersOptions = {},
 ): Promise<void> {
-  const maxDelayMs = options.maxDelayMs ?? SETTLE_TIMEOUT_MS;
-  const source = `(${trackTimersInPage.toString()})(${JSON.stringify(maxDelayMs)});`;
-  await page.addInitScript(source);
-  await page.evaluate(source);
+  await trackPageTimers(page, options.maxDelayMs ?? SETTLE_TIMEOUT_MS);
 }
 
 // This document only, with no init script, since a check that waits
@@ -317,13 +328,10 @@ function trackRequestsInPage(): void {
   });
 }
 
-/**
- * Tracks the page's fetch and XMLHttpRequest calls, in this document
- * and every one after it, so the `feedback` rule can hold what the
- * page showed while each was in flight. Call it before the action
- * whose requests count; the `slow`, `offline` and `fail=<glob>` sweep
- * settings call it themselves.
- */
+// In this document and every one after it, so the `feedback` rule can
+// hold what the page showed while each request was in flight. `watch`
+// calls it, and so do the `slow`, `offline` and `fail=<glob>` sweep
+// settings, for a page no watch armed.
 export async function trackRequests(page: TrackTimersPage): Promise<void> {
   const source = `(${trackRequestsInPage.toString()})();`;
   await page.addInitScript(source);
@@ -393,7 +401,7 @@ function isTracked(value: unknown): value is TrackedRequest {
   );
 }
 
-// The requests `trackRequests` saw since the last read, once none is
+// The requests the tracker saw since the last read, once none is
 // in flight or `timeoutMs` passed, with the page's time then; null
 // when the page doesn't track them.
 export async function readRequests(
@@ -436,7 +444,7 @@ export function urlPattern(glob: string): RegExp {
 // requestAnimationFrames, in one evaluate. An animation
 // whose end time is not a finite number never blocks the
 // wait: it is either infinite, or has no effect to end.
-// With `timers`, it first waits until no timeout `trackTimers`
+// With `timers`, it first waits until no timeout the timer tracker
 // saw is pending and the animations they started have ended.
 // Each wait caps at `timeoutMs` (default 1,000), so a
 // slow font or a long animation cannot hang the suite.
@@ -461,7 +469,7 @@ export async function settlePage(
           : undefined;
       const keptTimeout = keep("setTimeout");
       const keptFrame = keep("requestAnimationFrame");
-      // Marked, since trackTimers would otherwise count settle's own
+      // Marked, since the timer tracker would otherwise count settle's own
       // caps as delays the page has pending.
       const mark = Symbol.for("plautus.settle");
       const after = (ms: number, done: () => void): void => {
@@ -523,7 +531,7 @@ export async function settlePage(
             : undefined;
         if (!(timeouts instanceof Map)) {
           throw new Error(
-            "plautus: settlePage({ timers: true }) needs trackTimers(page) before the action",
+            "plautus: settle(page, { timers: true }) needs watch(page) before the first goto",
           );
         }
         let expired = false;
@@ -651,12 +659,12 @@ export interface SettleTargetPage extends SettlePage {
 }
 
 /**
- * Waits until `target` holds still. A page waits on its fonts, images
- * in view, finite animations and a frame, and with `timers`, on the
- * timeouts `trackTimers` saw. A locator waits until its scroll offsets,
- * scroll size and contents read the same for two frames, as a virtual
- * list does once it has rendered what a scroll brought in; it reads
- * only `timeoutMs`. Each wait caps at `timeoutMs` (default 1,000).
+ * Waits until `target` holds still. A page waits on its fonts, images in
+ * view, finite animations and a frame, and with `timers`, on the timeouts
+ * the page set since `watch(page)`. A locator waits until its scroll
+ * offsets, scroll size and contents read the same for two frames, as a
+ * virtual list does once it has rendered what a scroll brought in; it
+ * reads only `timeoutMs`. Each wait caps at `timeoutMs` (default 1,000).
  */
 export async function settle(
   target: SettleTargetPage | SettleLocator,
