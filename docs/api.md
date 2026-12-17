@@ -66,6 +66,7 @@ sees what this page says.
 | hold the aria tree to a template written by hand | `matchesAriaTemplate(await readAriaSnapshot(page), template)` | a test |
 | hold scroll frames or input latency to a budget | `toScrollFrames`, `sampleInteractions` with `toLatency` from [`plautus/perf`](#plautusperf) | a perf suite |
 | fail a test whose page logged an error, threw, or lost a request | `const run = watch(page)` before the first `goto`, then `await expect(run).toBeClean()` ([Clean runs](watch.md)) | a test |
+| hold what a screen reader is told after an action: a status, an alert, or nothing | `await announcements(page, () => page.click("#save"))` ([Announcements](a11y.md#announcements)) | a test |
 | catch an older response rendered over a newer one | `startResponseOrder` with `toRenderLatestResponse` from [`plautus/order`](#plautusorder) | a test |
 | hold a web component to its SwiftUI twin | `toMatchNative` from [`plautus/native`](#plautusnative) | a test on macOS |
 | mount many fixtures on one page load | `createTest(fixtureMode())` | a component suite |
@@ -206,6 +207,35 @@ await expect(run).toBeClean();
 ```
 
 **Functions**
+
+### `announcements()`
+
+```ts
+function announcements(
+  page: SettlePage,
+  action: () => unknown,
+  options?: AnnouncementsOptions,
+): Promise<readonly Announcement[]>
+```
+
+Records what the page's live regions announce while `action` runs,
+in order: changes to an `aria-live` region, a `role` of `status`,
+`alert` or `log`, or an `<output>`.
+An atomic region (`aria-atomic`, or an alert or status) says its whole
+text, any other the text a change added;
+a region `aria-busy` holds says it once busy clears,
+and a hidden one says nothing.
+A region inserted already holding its text is left out
+unless it is an alert, since screen readers mostly miss it.
+After the action, it waits for the page to settle and two quiet frames,
+each wait capped at `timeoutMs`.
+
+```ts
+const said = await announcements(page, () => page.click("#save"));
+expect(said).toEqual([
+  { text: "Saved", politeness: "polite", path: "p#status", inserted: false },
+]);
+```
 
 ### `audit()`
 
@@ -548,6 +578,15 @@ Plus every field of [`RuleDefaults`](#ruledefaults).
 | --- | --- | --- |
 | `edge` | `RuleEdge` | The edge the elements share. |
 | `ink?` | `boolean` | `true` measures the text and icons, `false` the border box. Default: the text of an element with its own text on an inline edge, else the box. |
+
+### `AnnouncementsOptions`
+
+Options for `announcements`.
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `timeoutMs?` | `number` | How long in ms each wait after the action lasts: settling, then the quiet that ends the recording. Default 1,000. |
+| `inserted?` | `boolean` | Also return what a region inserted already holding its text said, which screen readers mostly miss, marked `inserted`. Default false. |
 
 ### `AxeOptions`
 
@@ -972,6 +1011,17 @@ Options for `watch`.
 | `status?` | `boolean` | Record a subresource answered with a status of 400 or above. Default true. |
 
 **Results**
+
+### `Announcement`
+
+One thing a live region said while an `announcements` action ran.
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `text` | `string` | What it said, whitespace collapsed: the whole region's visible text when it is atomic, else the text the change added. |
+| `politeness` | `"polite" \| "assertive"` | `assertive` interrupts the reader, `polite` waits for a pause: `aria-live`'s value, else `assertive` for `role="alert"` and `polite` for `status`, `log` and `<output>`. |
+| `path` | `string` | The region, as a short CSS path such as `div#toast`. |
+| `inserted` | `boolean` | Whether the region was inserted already holding its text. Only an alert is returned so by default, since screen readers announce an inserted alert and mostly miss any other inserted region. |
 
 ### `AriaNode`
 

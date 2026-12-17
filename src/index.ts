@@ -1,9 +1,9 @@
 // plautus: UI quality checks for statius. The root holds what a test
 // writes: the matchers, the design rules and their sweep, settling and
 // freezing a page, reading its pixels, contrast and aria tree, and
-// sampling its speed and request order; `watch` records a run's
-// errors. The SwiftUI harness is `plautus/native`; defaults are
-// documented, not exported.
+// sampling its speed and request order; `watch` records a run's errors and
+// `announcements` what its live regions said. The SwiftUI harness is
+// `plautus/native`; defaults are documented, not exported.
 
 export type {
   A11yPage,
@@ -18,6 +18,8 @@ export {
   matchesAriaTemplate,
   readAriaSnapshot,
 } from "./a11y.ts";
+export type { Announcement, AnnouncementsOptions } from "./announcements.ts";
+export { announcements } from "./announcements.ts";
 export type { BaselineOptions } from "./baseline.ts";
 export type { PlautusConfig, PresetConfig, RuleConfig } from "./config.ts";
 export type { PlautusErrorCode, PlautusErrorKind } from "./errors.ts";
