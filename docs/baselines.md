@@ -3,13 +3,22 @@
 A baseline is the expected image, layout or aria tree `toMatchBaseline`
 reads from a file beside the test, written by the first run
 and committed.
-One name holds all of a page's:
+One name holds all of a page's, and without one the running test
+names it:
 
 ```ts
-await expect(page).toMatchBaseline("home");
-await expect(page).toMatchBaseline("home", { pixels: false });
-await expect(page).toMatchBaseline("home", { layout: true });
-await expect(page.locator(".card")).toMatchBaseline("card");
+test("home", async ({ page }) => {
+  await page.goto("/");
+  await expect(page).toMatchBaseline();
+});
+```
+
+Each of these holds one test's baseline:
+
+```ts
+await expect(page).toMatchBaseline({ pixels: false });
+await expect(page).toMatchBaseline({ layout: true });
+await expect(page.locator(".card")).toMatchBaseline();
 await expect(png).toMatchBaseline("home");
 ```
 
@@ -52,6 +61,38 @@ commit one per runner.
   with a line on stderr naming it and what changed;
   one that held is left as it was.
   `bun test -u` doesn't reach the test process, so it can't.
+
+## Names
+
+Without a name, a baseline takes the running test's:
+its describe titles and its own, lowercase,
+each run of other characters a `-`, so `test.describe("Checkout")` with
+`test("pays with a card")` holds `checkout-pays-with-a-card`.
+Accents drop to their letter; a title past 100 characters keeps its
+start and a hash of the whole.
+`sweep` names its baseline the same way.
+Retitling a test renames its baseline: the next run writes a fresh one,
+and the old file stays until you delete it.
+
+Pass a name, used as written, when the title can't give one:
+
+- A test holds a second state, as after a
+  click: `toMatchBaseline("saved")`.
+  A second unnamed call in one test throws, asking for a name,
+  rather than numbering the second, since a number shifts every later
+  baseline when a call is added above it.
+  So does a loop or a helper that holds a baseline more than once.
+- The call runs outside a test, as in a script or a `beforeAll`:
+  it throws before reading the page.
+- Two tests in a file share a title: the later one throws.
+  Two such tests side by side read as one test retried,
+  as Bun runs a retry or a repeat, and share one baseline.
+- A title has no letter or digit, as one in Japanese alone.
+
+A name is one path segment of letters, digits, `.`, `_` or `-`.
+In a `test.concurrent`, name each baseline: after its first await,
+bun:test reports no running test, so an unnamed call there throws as one
+outside a test does.
 
 Baselines are written whole: to a temporary name beside the file,
 then renamed into place.

@@ -731,7 +731,6 @@ so its times come from the real clock.
 import { sweep, watch } from "plautus";
 
 await sweep(page, {
-  name: "orders",
   rules: ["feedback"],
   variants: ["slow"],
   open: (page) => page.goto("/orders"),
@@ -832,10 +831,14 @@ configure({
 
 ## Sweeps
 
-`sweep(page, { name, rules, variants })` runs the page-wide rules under
-each variant and holds the findings to a baseline named `name`,
-stored beside the test as [baselines](baselines.md) are,
+`sweep(page, { rules, variants })` runs the page-wide rules under each
+variant and holds the findings to a baseline named after the running
+test, as `toMatchBaseline` names one ([names](baselines.md#names)),
+or `name` when given, stored beside the test as
+[baselines](baselines.md) are,
 in `__plautus__/<test file>/<name>.<browser>.sweep.json`.
+Pass `name` outside a test, and for a second sweep in one test,
+which otherwise throw before the page is touched.
 The first run writes it, outside `CI`.
 After that a finding it doesn't list fails,
 and so does a listed one the page doesn't show,
@@ -847,7 +850,6 @@ keeping the rest as they were.
 import { sweep } from "plautus";
 
 await sweep(page, {
-  name: "checkout",
   variants: [1280, 320, "1280 forced", "1280 pseudo", "1280 zoom"],
   open: (page) => page.goto("/checkout"),
 });
@@ -916,7 +918,6 @@ as a component's props pick how it looks:
 
 ```ts
 await sweep(page, {
-  name: "button",
   variants: [1280, 320],
   cases: { kind: ["primary", "secondary"], size: ["sm", "lg"] },
 });

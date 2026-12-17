@@ -21,12 +21,14 @@ test("holds the design rules", async ({ page }) => {
   await expect(page.locator("nav a")).toHold("aligned", { edge: "baseline" });
 });
 
+// Baselines named after their tests:
+// __plautus__/home.spec.ts/looks-as-it-did-when-accepted.*
 test("looks as it did when accepted", async ({ page }) => {
-  await expect(page).toMatchBaseline("home");
+  await expect(page).toMatchBaseline();
 });
 
 test("reflows at every width and setting", async ({ page }) => {
-  await sweep(page, { name: "home", variants: [1280, 320, "1280 forced"] });
+  await sweep(page, { variants: [1280, 320, "1280 forced"] });
 });
 
 test("an agent reads the findings as data", async ({ page }) => {
@@ -50,11 +52,12 @@ sees what this page says.
 | check contrast or run axe | `toHold("contrast")`, `toHold("axe", { tags: ["wcag2aa"] })` | a test |
 | keep content from jumping as the page loads, or after an action | `await expect(page).toHold("shift")`, again after the action | a test, in Chromium |
 | hold an overlay's round trip: focus moves in and stays, the page behind is out of reach, Escape closes it, focus comes back | `await expect(page.getByRole("button", { name: "Delete" })).toHold("dialog", { scrollLock: true })` | a test |
-| show a person the page is busy while a request is slow | `sweep(page, { name, rules: ["feedback"], variants: ["slow"], open })`, or `await watch(page)` before the first `goto`, then `toHold("feedback")` | a test |
-| catch any change to pixels, layout or the aria tree since the last accepted run | `await expect(page).toMatchBaseline("home")` | a test |
-| catch layout drift without holding pixels, which font rendering shifts | `toMatchBaseline("home", { layout: true })` | a test |
-| hold the rules across widths, forced colors, dark, RTL, zoom, long text, CJK, emoji and mixed-direction text, fallback fonts, scrollbars, print, touch, and a slow, offline or failing network | `sweep(page, { name, variants: [1280, 320, "1280 forced"] })` | a test |
-| hold one page under every combination of its query params, as a component's props | `sweep(page, { name, variants, cases: { kind: ["primary", "secondary"], size: ["sm", "lg"] } })` ([Sweeps](rules.md#sweeps)) | a test |
+| show a person the page is busy while a request is slow | `sweep(page, { rules: ["feedback"], variants: ["slow"], open })`, or `await watch(page)` before the first `goto`, then `toHold("feedback")` | a test |
+| catch any change to pixels, layout or the aria tree since the last accepted run | `await expect(page).toMatchBaseline()`, named after the test ([names](baselines.md#names)) | a test |
+| catch layout drift without holding pixels, which font rendering shifts | `toMatchBaseline({ layout: true })` | a test |
+| hold a second state in one test, or a baseline outside a test | `toMatchBaseline("saved")`, `sweep(page, { name: "saved", variants })` | a test, a script |
+| hold the rules across widths, forced colors, dark, RTL, zoom, long text, CJK, emoji and mixed-direction text, fallback fonts, scrollbars, print, touch, and a slow, offline or failing network | `sweep(page, { variants: [1280, 320, "1280 forced"] })` | a test |
+| hold one page under every combination of its query params, as a component's props | `sweep(page, { variants, cases: { kind: ["primary", "secondary"], size: ["sm", "lg"] } })` ([Sweeps](rules.md#sweeps)) | a test |
 | read every finding as data | `audit(page, rules)` | a script, an agent, a report |
 | fail outside `expect` | `hold(page, rules)` | a script, a setup hook |
 | set what every rule reads once | `configure({ hidden, tooltips, unstableIds })` | a suite's setup |
@@ -151,12 +154,12 @@ and `plautus/order`.
 
 ```ts
 await expect(received).toMatchBaseline(
-  name: string | Uint8Array,
-  options?: BaselineMatchOptions,
+  nameOrOptions?: string | Uint8Array | BaselineMatchOptions,
+  maybeOptions?: BaselineMatchOptions,
 )
 ```
 
-Holds a page to the baselines stored under `name`:
+Holds a page to the baselines stored under one name:
 its pixels, its aria tree, and the layout of its `data-plautus` nodes
 when it has some or a layout baseline exists.
 A page that breaks two fails once, naming both.
@@ -166,9 +169,20 @@ with no file.
 The first run writes each baseline and passes; with `CI` set,
 a missing one fails.
 
+Without a name, the running test names it:
+its describe titles and its own, lowercase,
+each run of other characters a `-`, so `describe("checkout")` with
+`test("pays")` holds `checkout-pays`.
+A second unnamed call in one test, a test sharing its title with an
+earlier one in the file, and a call outside a test each throw before
+reading the page, asking for a name.
+Name the second state a test holds, and any baseline a helper
+or loop holds.
+
 ```ts
-await expect(page).toMatchBaseline("home");
-await expect(page).toMatchBaseline("home", { pixels: false });
+await expect(page).toMatchBaseline();
+await expect(page).toMatchBaseline({ pixels: false });
+await expect(page).toMatchBaseline("saved");
 ```
 
 ### `toHold()`
@@ -475,7 +489,7 @@ function sweep<P extends SweepPage, const C extends SweepCases = SweepCases>(
 Runs the design rules on a page under each variant,
 for each case of `cases` when it has them,
 and holds the findings to the baseline named `name`,
-beside the test file.
+or after the running test, beside the test file.
 The first run writes it (outside `CI`);
 after that a finding it doesn't list fails,
 and so does a listed one the page doesn't produce.
@@ -630,7 +644,7 @@ Where a named baseline lives and when it is written.
 
 | Field | Type | What it is |
 | --- | --- | --- |
-| `testFile?` | `string` | The test file the baseline sits beside. Default `Bun.main`, the file `bun test` is running. |
+| `testFile?` | `string` | The test file the baseline sits beside. Default: the running test's file, as `bun test` reports it, else `Bun.main`. |
 | `update?` | `boolean` | Rewrite the baseline from the received value and pass. Default: `PLAUTUS_UPDATE=1` in the environment. |
 | `missing?` | `"write" \| "fail"` | A missing baseline is written and passes (`"write"`), or fails naming its path (`"fail"`). Default `"fail"` when `CI` is set, else `"write"`, so CI never passes on an expectation it just made. |
 | `variant?` | `string` | What the baseline's file name is kept apart by, as `home.chromium-darwin.png`. Default: the browser (`STATIUS_BROWSER`, else `chromium`) and `process.platform` for an image or a layout, the browser alone for a sweep, none for an aria template. `""` shares one baseline everywhere. |
@@ -938,7 +952,7 @@ and [`RuleDefaults`](#ruledefaults).
 
 | Field | Type | What it is |
 | --- | --- | --- |
-| `name` | `string` | The baseline's name, one per page: `checkout`. |
+| `name?` | `string` | The baseline's name, one per page: `checkout`. Default: the running test's describe titles and its own, lowercase, each run of other characters a `-`, as `checkout-pays`. Outside a test, or for a second unnamed sweep in one test, the sweep throws before it starts, asking for one. |
 | `rules?` | `readonly (RuleName \| SweepRule)[]` | Default `overflow`, `borders`, `fits`, `ring`, `clickable`, `target`, `readable`, `scroll`, `images` and `motion`. |
 | `variants?` | `readonly (SweepSetting \| SweepVariant)[]` | The variants, in order: `[320, "1280 forced", "dark rtl"]`. A setting alone is a variant of one axis; `{ axes, name, rules }` names one or picks its rules. Default one variant: the page as it is, `"default"`. |
 | `cases?` | `C` | Query params to check the page under, every combination of their values, each case under every variant: `{ kind: ["primary", "secondary"], size: ["sm", "lg"] }` is 4 cases, the first `kind=primary,size=sm`, the last `kind=secondary,size=lg`. `open` gets each case; without `open`, each case's params are set on the page's URL, beside the ones it has, and the page loaded. Each finding is named by its case first, so one baseline holds them all. At most 256 cases. Default none: the page as it is. |
@@ -1311,7 +1325,7 @@ What a sweep that held found.
 
 | Field | Type | What it is |
 | --- | --- | --- |
-| `name` | `string` | The baseline's name, as `SweepOptions.name` gave it. |
+| `name` | `string` | The baseline's name, as `SweepOptions.name` gave it or the running test's title made it. |
 | `path` | `string` | The baseline file. |
 | `status` | `"held" \| "written" \| "updated"` | `written` when it made the baseline, `updated` when it rewrote it. |
 | `findings` | `readonly SweepEntry[]` | Every finding, in baseline order. |

@@ -23,13 +23,15 @@ import {
 import { basename, dirname, join, relative } from "node:path";
 
 import { processEnv } from "./env.ts";
+import { PlautusError } from "./errors.ts";
 import { type Failure, messagePaint } from "./message.ts";
 
 /** Where a named baseline lives and when it is written. */
 export interface BaselineOptions {
   /**
    * The test file the baseline sits beside.
-   * Default `Bun.main`, the file `bun test` is running.
+   * Default: the running test's file, as `bun test` reports it,
+   * else `Bun.main`.
    */
   readonly testFile?: string;
   /**
@@ -181,6 +183,181 @@ export function baselinePaths(
   return {
     baseline: join(dir, "__plautus__", file, `${stem}${extensions.baseline}`),
     artifact: artifactPath(testFile, stem, extensions.artifact),
+  };
+}
+
+// Read from bun:test rather than statius's `test.info()`, so a suite
+// on bun:test alone names its baselines too; the title is the describe
+// titles and the test's joined by a space, and both are undefined
+// outside a test.
+interface RunningTest {
+  readonly title: string | undefined;
+  readonly file: string | undefined;
+}
+
+interface TestRuntime {
+  readonly expect: {
+    getState(): { currentTestName?: string; testPath?: string };
+  };
+  readonly onTestFinished: (fn: () => void) => void;
+}
+
+function isTestRuntime(value: unknown): value is TestRuntime {
+  if (!isRecord(value) || typeof value["onTestFinished"] !== "function") {
+    return false;
+  }
+  const expect = value["expect"];
+  return (
+    typeof expect === "function" &&
+    typeof Reflect.get(expect, "getState") === "function"
+  );
+}
+
+// bun:test loads at the first baseline call, not on import, so
+// importing plautus loads no more than it did; outside `bun test` its
+// state names no test.
+function loadTestRuntime(): TestRuntime | undefined {
+  try {
+    const runtime: unknown = import.meta.require("bun:test");
+    return isTestRuntime(runtime) ? runtime : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function readRunningTest(runtime: TestRuntime | undefined): RunningTest {
+  const state = runtime?.expect.getState();
+  return { title: state?.currentTestName, file: state?.testPath };
+}
+
+// Leaves room for the variant and the longest extension in a 255-byte
+// file name, since a longer one fails to write, and keeps a name short
+// enough to read in a diff.
+const SLUG_MAX = 100;
+
+// "Checkout as a guest: pays" -> "checkout-as-a-guest-pays". Lowercase,
+// since macOS and Windows fold case and two titles that differ only in
+// case would share a file there alone; accents drop to their letter;
+// anything else is a hyphen, so no dot splits the variant off early.
+// A title past SLUG_MAX keeps its start and a hash of the whole.
+export function toBaselineSlug(title: string): string {
+  const slug = title
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  if (slug.length <= SLUG_MAX) return slug;
+  const hash = Bun.hash.crc32(title).toString(16).padStart(8, "0");
+  return `${slug.slice(0, SLUG_MAX - 9).replace(/-+$/, "")}-${hash}`;
+}
+
+type BaselineCall = "toMatchBaseline" | "sweep";
+
+const NAMED_EXAMPLE: Record<BaselineCall, string> = {
+  toMatchBaseline: 'toMatchBaseline("saved")',
+  sweep: 'sweep(page, { name: "saved", variants })',
+};
+
+// Kept per baseline file, since only titles in one file can share a
+// baseline: the titles whose tests finished, the one that finished
+// last, and the calls each running test has named after its title.
+interface TitleRuns {
+  readonly finished: Set<string>;
+  last: string | undefined;
+  readonly running: Map<string, Set<BaselineCall>>;
+}
+
+const titleRunsByFile = new Map<string, TitleRuns>();
+
+function usage(message: string): PlautusError {
+  return new PlautusError("PL_USAGE", `plautus: ${message}`);
+}
+
+// A test's first unnamed call of each kind takes the title's slug; a
+// second in the same run would hold two states to one file, so it
+// fails asking for a name rather than counting, since a count shifts
+// every later baseline when a call is added above it. A run ends at
+// `onTestFinished`, so a retry or a repeat, which bun runs right
+// after, starts clean; a title that finished before another test ran
+// is a second test with the same title, and fails. Two such tests
+// side by side, with no unnamed call between, read as one test
+// repeated and share a baseline.
+export function claimTestName(
+  call: BaselineCall,
+  running: RunningTest,
+  file: string,
+  onFinished: ((fn: () => void) => void) | undefined,
+  runsByFile: Map<string, TitleRuns> = titleRunsByFile,
+): string {
+  const example = NAMED_EXAMPLE[call];
+  const { title } = running;
+  if (title === undefined) {
+    throw usage(
+      `${call} runs outside a test, or after an await in a concurrent one, which bun:test doesn't name, so there's no test title to name its baseline after; pass a name, as ${example}`,
+    );
+  }
+  const slug = toBaselineSlug(title);
+  if (slug === "") {
+    throw usage(
+      `the test title ${JSON.stringify(title)} has no letter or digit to name a baseline after; pass a name, as ${example}`,
+    );
+  }
+  const runs = runsByFile.get(file) ?? {
+    finished: new Set<string>(),
+    last: undefined,
+    running: new Map<string, Set<BaselineCall>>(),
+  };
+  runsByFile.set(file, runs);
+  const calls = runs.running.get(title);
+  if (calls === undefined) {
+    if (runs.finished.has(title) && runs.last !== title) {
+      throw usage(
+        `two tests in ${basename(file)} are titled ${JSON.stringify(title)}, so both would hold the baseline ${JSON.stringify(slug)}; retitle one, or pass a name, as ${example}`,
+      );
+    }
+    // Without the end of the run the next retry would read as a second
+    // call, so a call that can't learn it, as in a hook, isn't tracked.
+    if (onFinished === undefined) return slug;
+    try {
+      onFinished(() => {
+        runs.running.delete(title);
+        runs.finished.add(title);
+        runs.last = title;
+      });
+    } catch {
+      return slug;
+    }
+    runs.running.set(title, new Set([call]));
+    return slug;
+  }
+  if (calls.has(call)) {
+    throw usage(
+      `this test already holds a baseline named ${JSON.stringify(slug)} after its title; name each one after the first, as ${example}`,
+    );
+  }
+  calls.add(call);
+  return slug;
+}
+
+// An explicit name wins; without one, the running test's title names
+// the baseline. The file is the option's, else the running test's,
+// which is `Bun.main` under `bun test`, else `Bun.main`.
+export function resolveBaseline(
+  call: BaselineCall,
+  name: string | undefined,
+  testFile: string | undefined,
+): { readonly name: string; readonly testFile: string } {
+  if (name !== undefined && testFile !== undefined) {
+    return { name, testFile };
+  }
+  const runtime = loadTestRuntime();
+  const running = readRunningTest(runtime);
+  const file = testFile ?? running.file ?? Bun.main;
+  if (name !== undefined) return { name, testFile: file };
+  return {
+    name: claimTestName(call, running, file, runtime?.onTestFinished),
+    testFile: file,
   };
 }
 

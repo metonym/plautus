@@ -11,7 +11,7 @@ and a diff sheet to open.
 import { expect } from "plautus/test";
 
 await expect(actualPng).toMatchBaseline(expectedPng);
-await expect(page.locator(".card")).toMatchBaseline("card");
+await expect(page.locator(".card")).toMatchBaseline();
 ```
 
 A page or locator is shot first.

@@ -9,6 +9,7 @@ import {
   type BaselineOptions,
   baselinePaths,
   defaultVariant,
+  resolveBaseline,
 } from "./baseline.ts";
 import { processEnv } from "./env.ts";
 import { type ImageMatchOptions, isShootable, matchImage } from "./image.ts";
@@ -154,21 +155,34 @@ function combine(
 }
 
 // Named apart from its matcher key, since it does I/O, which a `to`
-// name would hide.
+// name would hide. The name resolves before any read, so a call
+// outside a test, or a second unnamed one in a test, fails before the
+// page is touched. It throws rather than rejects, since bun:test
+// replaces a rejected matcher's message with its own.
 function holdBaseline(
   this: ExpectMatcherState,
   received: unknown,
-  name: string | Uint8Array,
-  options: BaselineMatchOptions = {},
+  nameOrOptions?: string | Uint8Array | BaselineMatchOptions,
+  maybeOptions: BaselineMatchOptions = {},
 ): Promise<MatcherReturnType> {
-  const shownName = typeof name === "string" ? JSON.stringify(name) : "png";
-  const hint = this.utils.matcherHint(
+  const hintOf = (expected: string): string =>
+    this.utils.matcherHint("toMatchBaseline", "received", expected, {
+      isNot: this.isNot,
+    });
+  if (nameOrOptions instanceof Uint8Array) {
+    return matchBaseline(hintOf("png"), received, nameOrOptions, maybeOptions);
+  }
+  const options =
+    typeof nameOrOptions === "object" ? nameOrOptions : maybeOptions;
+  const { name, testFile } = resolveBaseline(
     "toMatchBaseline",
-    "received",
-    shownName,
-    { isNot: this.isNot },
+    typeof nameOrOptions === "string" ? nameOrOptions : undefined,
+    options.testFile,
   );
-  return matchBaseline(hint, received, name, options);
+  return matchBaseline(hintOf(JSON.stringify(name)), received, name, {
+    ...options,
+    testFile,
+  });
 }
 
 async function matchBaseline(
@@ -213,17 +227,26 @@ async function matchBaseline(
 // one object.
 export const baselineMatchers: {
   /**
-   * Holds a page to the baselines stored under `name`: its pixels, its
-   * aria tree, and the layout of its `data-plautus` nodes when it has
-   * some or a layout baseline exists. A page that breaks two fails
+   * Holds a page to the baselines stored under one name: its pixels,
+   * its aria tree, and the layout of its `data-plautus` nodes when it
+   * has some or a layout baseline exists. A page that breaks two fails
    * once, naming both. A locator or PNG bytes hold pixels alone, a
    * layout snapshot its layout, an aria snapshot string its tree; PNG
    * bytes as `name` compare inline, with no file. The first run writes
    * each baseline and passes; with `CI` set, a missing one fails.
    *
+   * Without a name, the running test names it: its describe titles and
+   * its own, lowercase, each run of other characters a `-`, so
+   * `describe("checkout")` with `test("pays")` holds `checkout-pays`.
+   * A second unnamed call in one test, a test sharing its title with
+   * an earlier one in the file, and a call outside a test each throw
+   * before reading the page, asking for a name. Name the second state
+   * a test holds, and any baseline a helper or loop holds.
+   *
    * ```ts
-   * await expect(page).toMatchBaseline("home");
-   * await expect(page).toMatchBaseline("home", { pixels: false });
+   * await expect(page).toMatchBaseline();
+   * await expect(page).toMatchBaseline({ pixels: false });
+   * await expect(page).toMatchBaseline("saved");
    * ```
    */
   readonly toMatchBaseline: typeof holdBaseline;

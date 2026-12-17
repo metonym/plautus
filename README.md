@@ -53,8 +53,9 @@ test.beforeEach(async ({ page }) => {
   await settle(page);
 });
 
-test("pixels, layout and aria tree", async ({ page }) => {
-  await expect(page).toMatchBaseline("home");
+// Named after the test: __plautus__/home.spec.ts/home.*
+test("home", async ({ page }) => {
+  await expect(page).toMatchBaseline();
 });
 
 test("contrast", async ({ page }) => {
@@ -92,7 +93,8 @@ const expect = base.extend(matchers);
 Outside `expect`, `hold` throws as `toHold` does,
 `audit` returns the findings as data, for a script or an agent,
 and `sweep` holds the rules across widths and settings to one baseline,
-in the tokens the CLI's `--sweep` takes:
+in the tokens the CLI's `--sweep` takes, named after the running test,
+or by `name` outside one:
 
 ```ts
 import { audit, sweep } from "plautus";

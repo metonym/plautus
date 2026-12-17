@@ -14,6 +14,7 @@ import {
   type BaselineOptions,
   baselinePaths,
   defaultVariant,
+  resolveBaseline,
   settleBaseline,
   shownPath,
   writeFileAtomic,
@@ -240,8 +241,14 @@ export interface SweepOptions<
   C extends SweepCases = SweepCases,
 >
   extends BaselineOptions, RuleDefaults {
-  /** The baseline's name, one per page: `checkout`. */
-  readonly name: string;
+  /**
+   * The baseline's name, one per page: `checkout`. Default: the
+   * running test's describe titles and its own, lowercase, each run of
+   * other characters a `-`, as `checkout-pays`. Outside a test, or
+   * for a second unnamed sweep in one test, the sweep throws before it
+   * starts, asking for one.
+   */
+  readonly name?: string;
   /**
    * Default `overflow`, `borders`, `fits`, `ring`, `clickable`, `target`,
    * `readable`, `scroll`, `images` and `motion`.
@@ -304,7 +311,10 @@ export interface SweepEntry {
 
 /** What a sweep that held found. */
 export interface SweepReport {
-  /** The baseline's name, as `SweepOptions.name` gave it. */
+  /**
+   * The baseline's name, as `SweepOptions.name` gave it or the running
+   * test's title made it.
+   */
   readonly name: string;
   /** The baseline file. */
   readonly path: string;
@@ -1749,7 +1759,7 @@ function sweepMessage(
 /**
  * Runs the design rules on a page under each variant, for each case
  * of `cases` when it has them, and holds the findings to the baseline
- * named `name`, beside the test file. The
+ * named `name`, or after the running test, beside the test file. The
  * first run writes it (outside `CI`); after that a finding it doesn't
  * list fails, and so does a listed one the page doesn't produce.
  * `PLAUTUS_UPDATE=1` rewrites only the entries that moved, keeping
@@ -1760,12 +1770,17 @@ export async function sweep<
   P extends SweepPage,
   const C extends SweepCases = SweepCases,
 >(page: P, options: SweepOptions<P, C>): Promise<SweepReport> {
+  const { name, testFile } = resolveBaseline(
+    "sweep",
+    options.name,
+    options.testFile,
+  );
   const found = await collectSweep(page, options);
   const env = processEnv();
   const ignore = options.ignore ?? [];
   const paths = baselinePaths(
-    options.testFile ?? Bun.main,
-    options.name,
+    testFile,
+    name,
     "sweep",
     options.variant ?? defaultVariant("sweep", env),
   );
@@ -1782,24 +1797,21 @@ export async function sweep<
     ...fresh,
   ];
   const state = settleBaseline(
-    options.name,
+    name,
     "sweep",
     sweepJson(merged),
-    options,
+    { ...options, testFile },
     () => `${count(fresh.length)} new, ${count(stale.length)} gone`,
   );
   const findings = sorted([...found.values()]);
   if (state.status === "missing") {
     throw new Error(
-      failureMessage(
-        `sweep(${JSON.stringify(options.name)})`,
-        baselineFailure(state),
-      ),
+      failureMessage(`sweep(${JSON.stringify(name)})`, baselineFailure(state)),
     );
   }
   if (state.status === "written") {
     return {
-      name: options.name,
+      name,
       path: state.path,
       status: state.reason === "update" ? "updated" : "written",
       findings,
@@ -1808,8 +1820,8 @@ export async function sweep<
   if (fresh.length > 0 || stale.length > 0) {
     writeFileAtomic(state.artifactPath, sweepJson([...found.values()]));
     throw new Error(
-      sweepMessage(options.name, fresh, stale, shownPath(state.artifactPath)),
+      sweepMessage(name, fresh, stale, shownPath(state.artifactPath)),
     );
   }
-  return { name: options.name, path: state.path, status: "held", findings };
+  return { name, path: state.path, status: "held", findings };
 }

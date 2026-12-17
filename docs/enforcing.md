@@ -94,10 +94,11 @@ see [sweeps](rules.md#sweeps).
 
 Pixel and layout parity is a different question: not "is this right?"
 but "did this change?"
-Named baselines answer it, per browser and platform.
+Baselines answer it, per browser and platform,
+each named after its test.
 
 ```ts
-await expect(page).toMatchBaseline("checkout");
+await expect(page).toMatchBaseline();
 ```
 
 The first run writes each baseline beside the test in `__plautus__/`;
