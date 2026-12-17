@@ -28,7 +28,12 @@ import { isRuleJob, readLayoutShift } from "./rules-page.ts";
 import { audit, type RuleFinding, type RuleName, RULES } from "./rules.ts";
 import { settlePage, trackRequests } from "./settle.ts";
 import { didYouMean } from "./suggest.ts";
-import { type SweepAxis, type SweepPage, toVariant } from "./sweep.ts";
+import {
+  type SweepAxis,
+  type SweepPage,
+  toVariant,
+  withParams,
+} from "./sweep.ts";
 import {
   closingLine,
   failLine,
@@ -129,12 +134,23 @@ function effectiveRules(
   return entries;
 }
 
-function effectiveUrls(args: Args, config: ResolvedConfig): readonly string[] {
+function pageUrls(args: Args, config: ResolvedConfig): readonly string[] {
   if (args.positionals.length > 0) return args.positionals;
   if (config.urls !== undefined && config.urls.length > 0) return config.urls;
   if (config.url !== undefined) return [config.url];
   const where = config.file ?? "plautus.config.ts";
   throw usage(`no URL: pass one or more, or set url or urls in ${where}`);
+}
+
+// Each page once per case, its params set on the URL, so a finding
+// and a baseline entry name the case by the URL they carry.
+function effectiveUrls(args: Args, config: ResolvedConfig): readonly string[] {
+  const urls = pageUrls(args, config);
+  const cases = config.cases;
+  if (cases === undefined) return urls;
+  return urls.flatMap((url) =>
+    cases.map((visit) => withParams(url, visit.params)),
+  );
 }
 
 interface Variant {

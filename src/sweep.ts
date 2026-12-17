@@ -19,6 +19,7 @@ import {
   writeFileAtomic,
 } from "./baseline.ts";
 import { processEnv } from "./env.ts";
+import { PlautusError } from "./errors.ts";
 import { count, failureMessage } from "./message.ts";
 import { defaultsOf, isRuleJob, isStepped, unreadKey } from "./rules-page.ts";
 import {
@@ -65,6 +66,10 @@ export interface SweepPage extends RulesPage {
     newCDPSession(page: RulesPage): Promise<RulesCdpSession>;
     setOffline?(offline: boolean): Promise<void>;
   };
+  /** `cases` without `open` reads the page's address through it. */
+  url?(): string;
+  /** `cases` without `open` loads each case's address through it. */
+  goto?(url: string): Promise<unknown>;
 }
 
 /** The slice of a routed request the network sweep settings answer. */
@@ -191,6 +196,11 @@ export type SweepRule = {
  */
 export interface SweepIgnore {
   /**
+   * Leaves out what this case found, by name (`kind=primary,size=sm`)
+   * or pattern, as `/size=lg/`.
+   */
+  readonly case?: string | RegExp;
+  /**
    * Leaves out what this variant found, by name (`320`, `dark rtl`)
    * or pattern.
    */
@@ -205,8 +215,28 @@ export interface SweepIgnore {
   readonly reason: string;
 }
 
+/** One value a case sets its query param to. */
+export type SweepCaseValue = string | number | boolean;
+
+/**
+ * The query params a sweep's cases vary, each with its values in
+ * order: `{ kind: ["primary", "secondary"], size: ["sm", "lg"] }`.
+ */
+export type SweepCases = Readonly<Record<string, readonly SweepCaseValue[]>>;
+
+/**
+ * One case of `cases`: each param set to one of its values,
+ * as `{ kind: "primary", size: "sm" }`.
+ */
+export type SweepCase<C extends SweepCases = SweepCases> = {
+  readonly [K in keyof C]: C[K][number];
+};
+
 /** Options for `sweep`, whose hooks get the page it was given. */
-export interface SweepOptions<P extends SweepPage = SweepPage>
+export interface SweepOptions<
+  P extends SweepPage = SweepPage,
+  C extends SweepCases = SweepCases,
+>
   extends BaselineOptions, RuleDefaults {
   /** The baseline's name, one per page: `checkout`. */
   readonly name: string;
@@ -223,11 +253,24 @@ export interface SweepOptions<P extends SweepPage = SweepPage>
    */
   readonly variants?: readonly (SweepSetting | SweepVariant)[];
   /**
-   * Loads the page again after a variant's `before-open` axes, so a
-   * component that measures itself on mount sees the variant. Default
-   * none: the page stays loaded and is only resized and restyled.
+   * Query params to check the page under, every combination of their
+   * values, each case under every variant: `{ kind: ["primary",
+   * "secondary"], size: ["sm", "lg"] }` is 4 cases, the first
+   * `kind=primary,size=sm`, the last `kind=secondary,size=lg`. `open`
+   * gets each case; without `open`, each case's params are set on the
+   * page's URL, beside the ones it has, and the page loaded. Each
+   * finding is named by its case first, so one baseline holds them
+   * all. At most 256 cases. Default none: the page as it is.
    */
-  readonly open?: (page: P) => Promise<unknown>;
+  readonly cases?: C;
+  /**
+   * Loads the page again after a variant's `before-open` axes, so a
+   * component that measures itself on mount sees the variant; with
+   * `cases`, it gets the case to open, as `{ kind: "primary", size:
+   * "sm" }`. Default none: the page stays loaded and is only resized
+   * and restyled, and each case is opened at its URL.
+   */
+  readonly open?: (page: P, params: SweepCase<C>) => Promise<unknown>;
   /**
    * Waits the page out before the rules run. Default: finish finite
    * animations, stop infinite ones at their start, then wait the fonts
@@ -240,6 +283,11 @@ export interface SweepOptions<P extends SweepPage = SweepPage>
 
 /** One finding as the sweep and its baseline name it. */
 export interface SweepEntry {
+  /**
+   * The case that found it, as `kind=primary,size=sm`, when the sweep
+   * has `cases`; a sweep without them leaves it out.
+   */
+  readonly case?: string;
   /** The name of the variant that found it. */
   readonly variant: string;
   /** The rule that found it. */
@@ -1227,6 +1275,127 @@ export function toVariant(spec: SweepSetting | SweepVariant): Variant {
   };
 }
 
+// One case with its name kept beside its params, so a finding names
+// it without encoding the params again.
+export interface CaseOf {
+  readonly params: Readonly<Record<string, SweepCaseValue>>;
+  readonly name: string;
+}
+
+// Past this many, a list grown by one value multiplies the run, so a
+// sweep says so rather than run for hours.
+const MAX_CASES = 256;
+
+// A query param name a URL carries as written, so a case's name reads
+// the same in the baseline as in the address bar.
+const PARAM_NAME = /^[\w.-]+$/;
+
+// A value as an error names it; JSON can't write a function, a
+// symbol, a bigint or a cycle, so those are named by their type.
+function shown(value: unknown): string {
+  if (typeof value === "number") return String(value);
+  try {
+    return JSON.stringify(value) ?? typeof value;
+  } catch {
+    return typeof value;
+  }
+}
+
+// Every combination of `cases`' values, the first param's slowest, in
+// the order given, or a reason it can't be read: no param, a bad
+// name, an empty list, a value that isn't a string, finite number or
+// boolean, a value listed twice, or more than `MAX_CASES` cases. The
+// sweep and `plautus check`'s config read it alike.
+export function casesOf(cases: unknown): CaseOf[] {
+  if (typeof cases !== "object" || cases === null || Array.isArray(cases))
+    throw new Error(
+      `expected an object of query params, each a list of values, as { kind: ["primary", "secondary"] }, not ${shown(cases)}`,
+    );
+  const entries = Object.entries(cases);
+  if (entries.length === 0)
+    throw new Error(
+      'names no query param: give one or more, each a list of values, as { kind: ["primary", "secondary"] }',
+    );
+  const lists: [string, SweepCaseValue[]][] = [];
+  for (const [key, values] of entries) {
+    if (!PARAM_NAME.test(key))
+      throw new Error(
+        `${JSON.stringify(key)} isn't a query param name: use letters, digits, ".", "_" or "-"`,
+      );
+    if (!Array.isArray(values))
+      throw new Error(
+        `${key}: expected a list of values, not ${shown(values)}`,
+      );
+    if (values.length === 0) throw new Error(`${key} lists no value`);
+    const list: SweepCaseValue[] = [];
+    for (const value of values) {
+      const ok =
+        typeof value === "string" ||
+        typeof value === "boolean" ||
+        (typeof value === "number" && Number.isFinite(value));
+      if (!ok)
+        throw new Error(
+          `${key}: a value is a string, a finite number or a boolean, not ${shown(value)}`,
+        );
+      if (list.some((seen) => String(seen) === String(value)))
+        throw new Error(`${key} lists ${shown(value)} twice`);
+      list.push(value);
+    }
+    lists.push([key, list]);
+  }
+  const total = lists.reduce((product, [, list]) => product * list.length, 1);
+  if (total > MAX_CASES)
+    throw new Error(
+      `make ${total} cases (${lists.map(([, list]) => list.length).join(" x ")}), more than the ${MAX_CASES} a sweep takes: split them across sweeps`,
+    );
+  let product: { params: Record<string, SweepCaseValue>; parts: string[] }[] = [
+    { params: {}, parts: [] },
+  ];
+  for (const [key, list] of lists)
+    product = product.flatMap((before) =>
+      list.map((value) => ({
+        params: { ...before.params, [key]: value },
+        parts: [...before.parts, `${key}=${encodeURIComponent(value)}`],
+      })),
+    );
+  return product.map(({ params, parts }) => ({
+    params,
+    name: parts.join(","),
+  }));
+}
+
+// `url` with `params` set, beside the params it has. A relative URL
+// stays relative, so `plautus check` resolves it against `baseUrl`.
+export function withParams(
+  url: string,
+  params: Readonly<Record<string, SweepCaseValue>>,
+): string {
+  const absolute = URL.canParse(url);
+  const parsed = new URL(url, "http://plautus.invalid");
+  for (const [key, value] of Object.entries(params))
+    parsed.searchParams.set(key, String(value));
+  if (absolute) return parsed.href;
+  const path = url.startsWith("/") ? parsed.pathname : parsed.pathname.slice(1);
+  return `${path}${parsed.search}${parsed.hash}`;
+}
+
+// The URL each case's params are set on, when no `open` loads a case:
+// the page's own, which must be a document's address to load again.
+function caseBase(page: SweepPage): string {
+  const reason =
+    !page.url || !page.goto
+      ? "this page has no url() and goto() to load it with"
+      : undefined;
+  const at = page.url?.() ?? "";
+  const protocol = URL.canParse(at) ? new URL(at).protocol : "";
+  if (reason === undefined && ["http:", "https:", "file:"].includes(protocol))
+    return at;
+  throw new PlautusError(
+    "PL_USAGE",
+    `plautus: sweep: cases opens each case by setting its params on the page's URL, and ${reason ?? `the page is at ${at === "" ? "no URL" : at}, which has no params to set`}: goto the page first, or pass open, which gets each case`,
+  );
+}
+
 // The compiler pairs `{ rule }` with a union of at most 25 rules, so a
 // bare name is narrowed to its entry by the check a parsed one takes.
 function toRule(rule: RuleName | SweepRule): SweepRule {
@@ -1246,8 +1415,16 @@ function signature(variant: Variant, rule: RuleName): string {
     .join(" ");
 }
 
+// A case leads, so a sweep without cases names its findings as it
+// always has, and its baseline doesn't churn.
 const keyOf = (entry: Omit<SweepEntry, "message">): string =>
-  [entry.variant, entry.rule, entry.kind, entry.path].join(" | ");
+  [
+    ...(entry.case === undefined ? [] : [entry.case]),
+    entry.variant,
+    entry.rule,
+    entry.kind,
+    entry.path,
+  ].join(" | ");
 
 // `search` ignores a RegExp's `lastIndex`, so a `g` flag can't make
 // every other finding slip past.
@@ -1258,6 +1435,8 @@ const matches = (want: string | RegExp | undefined, value: string): boolean =>
 function ignored(entry: SweepEntry, ignore: readonly SweepIgnore[]): boolean {
   return ignore.some(
     (match) =>
+      (match.case === undefined ||
+        (entry.case !== undefined && matches(match.case, entry.case))) &&
       matches(match.variant, entry.variant) &&
       matches(match.rule, entry.rule) &&
       matches(match.kind, entry.kind) &&
@@ -1279,6 +1458,7 @@ function isEntry(value: unknown): value is SweepEntry {
   if (typeof value !== "object" || value === null) return false;
   const field = (name: string): unknown => Reflect.get(value, name);
   return (
+    (field("case") === undefined || typeof field("case") === "string") &&
     typeof field("variant") === "string" &&
     isRuleName(field("rule")) &&
     typeof field("kind") === "string" &&
@@ -1315,7 +1495,8 @@ const sorted = (entries: readonly SweepEntry[]): SweepEntry[] =>
 // two commits reads one finding at a time.
 function sweepJson(entries: readonly SweepEntry[]): Uint8Array {
   const fields = sorted(entries).map(
-    ({ variant, rule, kind, path, message }) => ({
+    ({ case: name, variant, rule, kind, path, message }) => ({
+      ...(name === undefined ? {} : { case: name }),
       variant,
       rule,
       kind,
@@ -1326,13 +1507,46 @@ function sweepJson(entries: readonly SweepEntry[]): Uint8Array {
   return new TextEncoder().encode(`${JSON.stringify(fields, null, 2)}\n`);
 }
 
-// Runs every variant and returns the findings by name, the first of
-// each kept. Axes left set by one variant are reset before the next
-// that doesn't set them, and all are reset at the end.
-async function collectSweep<P extends SweepPage>(
+// A usage error, because the list a test passes is what's wrong.
+function readCases(cases: unknown): CaseOf[] {
+  try {
+    return casesOf(cases);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new PlautusError("PL_USAGE", `plautus: sweep: cases ${reason}`, {
+      cause: error,
+    });
+  }
+}
+
+// A check rather than a cast, so `open` gets its typed case only when
+// each param is one of the values `cases` lists, as `casesOf` built.
+function isCaseOf<C extends SweepCases>(
+  params: unknown,
+  cases: C | undefined,
+): params is SweepCase<C> {
+  return Object.entries(cases ?? {}).every(([key, values]) =>
+    values.some((value) => value === Reflect.get(Object(params), key)),
+  );
+}
+
+// Runs every variant of every case and returns the findings by name,
+// the first of each kept. Axes left set by one variant are reset
+// before the next that doesn't set them, and all are reset at the
+// end; a sweep that loaded its cases at their URLs loads the page's
+// own again.
+async function collectSweep<P extends SweepPage, C extends SweepCases>(
   page: P,
-  options: SweepOptions<P>,
+  options: SweepOptions<P, C>,
 ): Promise<Map<string, SweepEntry>> {
+  // Read before the page is touched, so a bad list fails at once, as
+  // does a page whose URL can't carry the params.
+  const cases =
+    options.cases === undefined ? undefined : readCases(options.cases);
+  const base =
+    cases === undefined || options.open !== undefined
+      ? undefined
+      : caseBase(page);
   const variants = (options.variants ?? [{ axes: [] }]).map(toVariant);
   const listed = (options.rules ?? DEFAULT_RULES).map(toRule);
   // A rule a variant names runs there even when the sweep's list lacks
@@ -1366,7 +1580,6 @@ async function collectSweep<P extends SweepPage>(
   if (rules.some((entry) => entry.rule === "feedback"))
     await trackSweepRequests(page, "the feedback rule");
   const applied = new Map<string, SweepAxis>();
-  const ran = rules.map(() => new Set<string>());
   const found = new Map<string, SweepEntry>();
   const setAxes = async (variant: Variant, when: string): Promise<void> => {
     for (const axis of variant.axes) {
@@ -1392,7 +1605,11 @@ async function collectSweep<P extends SweepPage>(
       applied.delete(family);
     }
   };
-  const runRule = async (variant: Variant, entry: SweepRule): Promise<void> => {
+  const runRule = async (
+    visit: CaseOf | undefined,
+    variant: Variant,
+    entry: SweepRule,
+  ): Promise<void> => {
     const scope =
       entry.scope ?? (entry.rule === "ring" ? RING_GROUPS : undefined);
     const job = {
@@ -1407,36 +1624,67 @@ async function collectSweep<P extends SweepPage>(
       [job],
     );
     for (const finding of findings) {
-      const named: SweepEntry = { variant: variant.name, ...finding };
+      const named: SweepEntry = {
+        ...(visit === undefined ? {} : { case: visit.name }),
+        variant: variant.name,
+        ...finding,
+      };
       const name = keyOf(named);
       if (!ignored(named, ignore) && !found.has(name)) found.set(name, named);
     }
   };
+  const open = async (
+    visit: CaseOf | undefined,
+    first: boolean,
+  ): Promise<void> => {
+    const params = visit?.params ?? {};
+    if (options.open) {
+      // invariant: casesOf built each case from `cases`' own values.
+      if (!isCaseOf(params, options.cases))
+        throw new Error(`plautus: sweep: ${visit?.name} isn't a case`);
+      await options.open(page, params);
+    } else if (first && base !== undefined)
+      await page.goto?.(withParams(base, params));
+  };
+  // One variant on one case, apart from the loops so they stay
+  // shallow; `ran` is this case's, since each case is another page.
+  const runVariant = async (
+    visit: CaseOf | undefined,
+    variant: Variant,
+    first: boolean,
+    ran: readonly Set<string>[],
+  ): Promise<void> => {
+    await resetOthers(variant);
+    await setAxes(variant, "before-open");
+    await open(visit, first);
+    await setAxes(variant, "after-open");
+    await settle(page);
+    // An axis set after the page opened moves the page itself, which
+    // `shift` would charge to the page, so it waits for a variant
+    // without one.
+    const moved = variant.axes.some((axis) => axis.when === "after-open");
+    for (const [index, entry] of rules.entries()) {
+      if (moved && entry.rule === "shift") continue;
+      const seen = ran[index];
+      const key = signature(variant, entry.rule);
+      const runs = variant.rules
+        ? variant.rules.includes(entry.rule)
+        : !onlyNamed.has(entry.rule) && seen !== undefined && !seen.has(key);
+      seen?.add(key);
+      if (runs) await runRule(visit, variant, entry);
+    }
+  };
   try {
-    for (const variant of variants) {
-      await resetOthers(variant);
-      await setAxes(variant, "before-open");
-      if (options.open) await options.open(page);
-      await setAxes(variant, "after-open");
-      await settle(page);
-      // An axis set after the page opened moves the page itself, which
-      // `shift` would charge to the page, so it waits for a variant
-      // without one.
-      const moved = variant.axes.some((axis) => axis.when === "after-open");
-      for (const [index, entry] of rules.entries()) {
-        if (moved && entry.rule === "shift") continue;
-        const seen = ran[index];
-        const key = signature(variant, entry.rule);
-        const runs = variant.rules
-          ? variant.rules.includes(entry.rule)
-          : !onlyNamed.has(entry.rule) && seen !== undefined && !seen.has(key);
-        seen?.add(key);
-        if (runs) await runRule(variant, entry);
-      }
+    for (const visit of cases ?? [undefined]) {
+      // Each case is another page, so every rule runs on it afresh.
+      const ran = rules.map(() => new Set<string>());
+      for (const [at, variant] of variants.entries())
+        await runVariant(visit, variant, at === 0, ran);
     }
   } finally {
     for (const axis of applied.values()) await axis.reset(page, start);
   }
+  if (base !== undefined) await page.goto?.(base);
   return found;
 }
 
@@ -1494,18 +1742,19 @@ function sweepMessage(
 }
 
 /**
- * Runs the design rules on a page under each variant and holds the
- * findings to the baseline named `name`, beside the test file. The
+ * Runs the design rules on a page under each variant, for each case
+ * of `cases` when it has them, and holds the findings to the baseline
+ * named `name`, beside the test file. The
  * first run writes it (outside `CI`); after that a finding it doesn't
  * list fails, and so does a listed one the page doesn't produce.
  * `PLAUTUS_UPDATE=1` rewrites only the entries that moved, keeping
  * the rest as they were. Resolves with the findings when it holds;
  * rejects with a message naming each finding and its principle.
  */
-export async function sweep<P extends SweepPage>(
-  page: P,
-  options: SweepOptions<P>,
-): Promise<SweepReport> {
+export async function sweep<
+  P extends SweepPage,
+  const C extends SweepCases = SweepCases,
+>(page: P, options: SweepOptions<P, C>): Promise<SweepReport> {
   const found = await collectSweep(page, options);
   const env = processEnv();
   const ignore = options.ignore ?? [];

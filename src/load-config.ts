@@ -6,6 +6,7 @@ import { PlautusError } from "./errors.ts";
 import { type AnyRuleOptions, isDefaultKey, ownKeys } from "./rules-page.ts";
 import { type RuleName, RULES } from "./rules.ts";
 import { didYouMean } from "./suggest.ts";
+import { type CaseOf, casesOf } from "./sweep.ts";
 
 const NAMES = ["plautus.config.ts", "plautus.config.json"];
 const KEYS = [
@@ -21,6 +22,7 @@ const KEYS = [
   "presets",
   "rules",
   "sweeps",
+  "cases",
 ];
 const RULE_KEYS = [
   "rule",
@@ -71,8 +73,10 @@ export type RuleEntry = AnyRuleOptions & {
   readonly tokensFile?: string;
 };
 
-export interface ResolvedConfig extends Omit<PlautusConfig, "rules"> {
+export interface ResolvedConfig extends Omit<PlautusConfig, "rules" | "cases"> {
   readonly rules?: readonly RuleEntry[];
+  // Every case, read and named as `sweep` reads them.
+  readonly cases?: readonly CaseOf[];
   // Where it came from, relative to the working directory; undefined
   // when no file was found, so everything is a default.
   readonly file: string | undefined;
@@ -659,6 +663,16 @@ function resolveFields(
   const urlsFile = optionalString(config, "urlsFile", where, problems);
   const sweeps = stringList(config, "sweeps", where, problems);
 
+  let cases: readonly CaseOf[] | undefined;
+  if (config.cases !== undefined) {
+    try {
+      cases = casesOf(config.cases);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      problems.push(`${where}cases ${reason}`);
+    }
+  }
+
   let browser: ResolvedConfig["browser"];
   if (config.browser !== undefined) {
     if (isBrowserName(config.browser)) {
@@ -739,6 +753,7 @@ function resolveFields(
     ...(report === undefined ? {} : { report }),
     ...(config.rules === undefined ? {} : { rules }),
     ...(sweeps === undefined ? {} : { sweeps }),
+    ...(cases === undefined ? {} : { cases }),
   };
 }
 

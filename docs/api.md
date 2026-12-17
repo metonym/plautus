@@ -55,6 +55,7 @@ sees what this page says.
 | catch any change to pixels, layout or the aria tree since the last accepted run | `await expect(page).toMatchBaseline("home")` | a test |
 | catch layout drift without holding pixels, which font rendering shifts | `toMatchBaseline("home", { layout: true })` | a test |
 | hold the rules across widths, forced colors, dark, RTL, zoom, long text, CJK, emoji and mixed-direction text, fallback fonts, scrollbars, print, touch, and a slow, offline or failing network | `sweep(page, { name, variants: [1280, 320, "1280 forced"] })` | a test |
+| hold one page under every combination of its query params, as a component's props | `sweep(page, { name, variants, cases: { kind: ["primary", "secondary"], size: ["sm", "lg"] } })` ([Sweeps](rules.md#sweeps)) | a test |
 | read every finding as data | `audit(page, rules)` | a script, an agent, a report |
 | fail outside `expect` | `hold(page, rules)` | a script, a setup hook |
 | set what every rule reads once | `configure({ hidden, tooltips, unstableIds })` | a suite's setup |
@@ -465,13 +466,14 @@ Each wait caps at `timeoutMs` (default 1,000).
 ### `sweep()`
 
 ```ts
-function sweep<P extends SweepPage>(
+function sweep<P extends SweepPage, const C extends SweepCases = SweepCases>(
   page: P,
-  options: SweepOptions<P>,
+  options: SweepOptions<P, C>,
 ): Promise<SweepReport>
 ```
 
-Runs the design rules on a page under each variant
+Runs the design rules on a page under each variant,
+for each case of `cases` when it has them,
 and holds the findings to the baseline named `name`,
 beside the test file.
 The first run writes it (outside `CI`);
@@ -805,6 +807,7 @@ The config file's shape, as a user writes it.
 | `report?` | `string` | An HTML experience page `check` writes for the run. |
 | `rules?` | `readonly RuleConfig[]` | The rules to run, replacing the page-wide defaults. A rule a `--rule` flag names joins them on the page when it isn't there. |
 | `sweeps?` | `readonly string[]` | Sweep tokens to also check each page under, one variant per token: a width in px, `pseudo`, `zoom`, `spacing`, `forced`, `dark`, `light`, `rtl`, `ltr` or `calm`. |
+| `cases?` | `SweepCases` | Query params to check each page under, every combination of their values, each one a page of its own: `{ kind: ["primary", "secondary"], size: ["sm", "lg"] }` checks `?kind=primary&size=sm` and 3 more, beside the params a URL has. At most 256. |
 | `presets?` | `Readonly<Record<string, PresetConfig>>` | Named field sets `--preset` applies over the fields above. |
 
 ### `PresetConfig`
@@ -824,6 +827,7 @@ One named set of config fields a preset applies over the base.
 | `report?` | `string` | An HTML experience page `check` writes for the run. |
 | `rules?` | `readonly RuleConfig[]` | The rules to run, replacing the page-wide defaults. |
 | `sweeps?` | `readonly string[]` | Sweep tokens to also check each page under. |
+| `cases?` | `SweepCases` | Query params to check each page under, every combination. |
 
 ### `ProximityOptions`
 
@@ -934,7 +938,8 @@ and [`RuleDefaults`](#ruledefaults).
 | `name` | `string` | The baseline's name, one per page: `checkout`. |
 | `rules?` | `readonly (RuleName \| SweepRule)[]` | Default `overflow`, `borders`, `fits`, `ring`, `clickable`, `target`, `readable`, `scroll`, `images` and `motion`. |
 | `variants?` | `readonly (SweepSetting \| SweepVariant)[]` | The variants, in order: `[320, "1280 forced", "dark rtl"]`. A setting alone is a variant of one axis; `{ axes, name, rules }` names one or picks its rules. Default one variant: the page as it is, `"default"`. |
-| `open?` | `(page: P) => Promise<unknown>` | Loads the page again after a variant's `before-open` axes, so a component that measures itself on mount sees the variant. Default none: the page stays loaded and is only resized and restyled. |
+| `cases?` | `C` | Query params to check the page under, every combination of their values, each case under every variant: `{ kind: ["primary", "secondary"], size: ["sm", "lg"] }` is 4 cases, the first `kind=primary,size=sm`, the last `kind=secondary,size=lg`. `open` gets each case; without `open`, each case's params are set on the page's URL, beside the ones it has, and the page loaded. Each finding is named by its case first, so one baseline holds them all. At most 256 cases. Default none: the page as it is. |
+| `open?` | `(page: P, params: SweepCase<C>) => Promise<unknown>` | Loads the page again after a variant's `before-open` axes, so a component that measures itself on mount sees the variant; with `cases`, it gets the case to open, as `{ kind: "primary", size: "sm" }`. Default none: the page stays loaded and is only resized and restyled, and each case is opened at its URL. |
 | `settle?` | `(page: P) => Promise<unknown>` | Waits the page out before the rules run. Default: finish finite animations, stop infinite ones at their start, then wait the fonts and two frames. |
 | `ignore?` | `readonly SweepIgnore[]` | Findings to leave out, each with its reason. |
 
@@ -1274,6 +1279,7 @@ One finding as the sweep and its baseline name it.
 
 | Field | Type | What it is |
 | --- | --- | --- |
+| `case?` | `string` | The case that found it, as `kind=primary,size=sm`, when the sweep has `cases`; a sweep without them leaves it out. |
 | `variant` | `string` | The name of the variant that found it. |
 | `rule` | `RuleName` | The rule that found it. |
 | `kind` | `string` | What went wrong, in the rule's words: `out of order`, `faint focus`. |
@@ -1289,6 +1295,7 @@ as `/edit-in-place__text-input/` matches the input wherever it sits.
 
 | Field | Type | What it is |
 | --- | --- | --- |
+| `case?` | `string \| RegExp` | Leaves out what this case found, by name (`kind=primary,size=sm`) or pattern, as `/size=lg/`. |
 | `variant?` | `string \| RegExp` | Leaves out what this variant found, by name (`320`, `dark rtl`) or pattern. |
 | `rule?` | `RuleName` | Leaves out what this rule found. |
 | `kind?` | `string \| RegExp` | Leaves out findings of this kind (`faint focus`), or a pattern's. |
@@ -1371,6 +1378,9 @@ One thing a page reported going wrong while a watch ran.
 | `RuleState` | A state the `states` rule forces on an element. |
 | `SettleLocator` | The slice of a locator `settle` needs: one evaluate. |
 | `SettlePage` | The slice of a page `settle` and `readLens` need: one evaluate. |
+| `SweepCase` `= { readonly [K in keyof C]: C[K][number] }` | One case of `cases`: each param set to one of its values, as `{ kind: "primary", size: "sm" }`. |
+| `SweepCases` `= Readonly<Record<string, readonly SweepCaseValue[]>>` | The query params a sweep's cases vary, each with its values in order: `{ kind: ["primary", "secondary"], size: ["sm", "lg"] }`. |
+| `SweepCaseValue` `= string \| number \| boolean` | One value a case sets its query param to. |
 | `SweepPage` | The slice of a page a sweep drives. |
 | `SweepRoute` | The slice of a routed request the network sweep settings answer. |
 | `SweepRule` | A rule a sweep runs, on the page or on what a selector matches, with that rule's own options: `{ rule: "target", options: { min: 44 } }`. |

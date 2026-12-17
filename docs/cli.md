@@ -60,6 +60,14 @@ as `{ rule: "dialog", selector: "#delete", scrollLock: true }`,
 so `--rule dialog` alone exits 2.
 A `--rule` flag adds a page-wide rule to the config's,
 and `--sweep` replaces the config's sweeps.
+`cases` checks each page once for every combination of its query params,
+as a sweep's `cases` does:
+`cases: { kind: ["primary", "secondary"], size: ["sm", "lg"] }` checks
+each URL 4 times, the params set beside its own,
+so a finding names its case by its URL.
+It applies to the URLs a command line passes too.
+No flag sets it, since a shell's braces write the same URLs
+out: `plautus check '/button?kind='{primary,secondary}`.
 
 ## Check
 

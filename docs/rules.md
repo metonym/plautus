@@ -912,6 +912,40 @@ styles and scroll.
 `open` loads the page again after the axes are set,
 so a component that measures itself on mount sees the variant.
 
+`cases` checks one page under every combination of its query params,
+as a component's props pick how it looks:
+
+```ts
+await sweep(page, {
+  name: "button",
+  variants: [1280, 320],
+  cases: { kind: ["primary", "secondary"], size: ["sm", "lg"] },
+});
+```
+
+That is 4 cases, from `kind=primary,size=sm` to
+`kind=secondary,size=lg`, the first param's values changing slowest,
+and each runs every variant.
+Without `open`, a case's params are set on the page's URL,
+beside the ones it has, and the page loaded once a case; after the last,
+the sweep loads the page's own URL again.
+A page with no URL to set them on, such as `about:blank`,
+fails before work.
+`open` gets each case instead, typed by the values listed,
+as
+``open: (page, { kind, size }) => page.goto(`/button/${kind}/${size}`)``.
+Each case is another page, so it reruns every rule.
+A finding's name leads with its case,
+as `kind=secondary,size=lg | 320 | overflow | widens page | button`,
+so one baseline holds every case, and a finding that moves to another
+case fails under both.
+A value is written as a URL writes it, so a comma in one reads `%2C`.
+A sweep without `cases` names its findings without one.
+Cases fail before the page is touched when they name no param,
+a name isn't letters, digits, `.`, `_` or `-`,
+a list is empty or lists a value twice, a value isn't a string,
+a finite number or a boolean, or they make more than 256 cases.
+
 The rules default to `overflow`, `borders`, `fits`, `ring`, `clickable`,
 `target`, `readable`, `scroll`, `images` and `motion`;
 `ring` counts each composite widget (a listbox, grid, tablist or menu)
@@ -933,8 +967,10 @@ page opens.
 its `variant`, `kind` and `path` each take a string to equal
 or a `RegExp` to find in the finding's,
 as `{ rule: "focus", path: /edit-in-place__input/, reason }`.
-An entry is `{ variant, rule, kind, path, message }`,
-named by all but the message, which is kept for the reader.
+An entry is `{ case, variant, rule, kind, path, message }`,
+`case` only in a sweep with `cases`, named by all but the message,
+which is kept for the reader.
+`ignore` takes a `case` too.
 
 ## Related
 

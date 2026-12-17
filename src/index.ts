@@ -113,6 +113,9 @@ export type {
 export { settle, trackRequests, trackTimers } from "./settle.ts";
 export type {
   SweepAxis,
+  SweepCase,
+  SweepCases,
+  SweepCaseValue,
   SweepContainer,
   SweepEntry,
   SweepIgnore,

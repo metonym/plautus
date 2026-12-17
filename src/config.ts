@@ -1,4 +1,5 @@
 import type { RuleName, RuleOptions } from "./rules.ts";
+import type { SweepCases } from "./sweep.ts";
 
 // What `plautus check` reads from `plautus.config.ts`: the pages to
 // check, the browser, and the rules beyond the page-wide defaults.
@@ -53,6 +54,8 @@ export interface PresetConfig {
   readonly rules?: readonly RuleConfig[];
   /** Sweep tokens to also check each page under. */
   readonly sweeps?: readonly string[];
+  /** Query params to check each page under, every combination. */
+  readonly cases?: SweepCases;
 }
 
 /** The config file's shape, as a user writes it. */
@@ -89,6 +92,13 @@ export interface PlautusConfig {
    * `dark`, `light`, `rtl`, `ltr` or `calm`.
    */
   readonly sweeps?: readonly string[];
+  /**
+   * Query params to check each page under, every combination of their
+   * values, each one a page of its own: `{ kind: ["primary",
+   * "secondary"], size: ["sm", "lg"] }` checks `?kind=primary&size=sm`
+   * and 3 more, beside the params a URL has. At most 256.
+   */
+  readonly cases?: SweepCases;
   /** Named field sets `--preset` applies over the fields above. */
   readonly presets?: Readonly<Record<string, PresetConfig>>;
 }
