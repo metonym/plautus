@@ -170,12 +170,11 @@ and what a person on the page would hit is kept:
   the `status` or `failed` problem names it once.
 - A headless browser fetches no favicon, declared or not,
   so a missing one never shows.
-- The page's own document is held too, unlike in `watch`,
-  where a test checks its `goto`: a URL that answers 400
-  or above is a `status` problem under its path,
+- The page's own document counts, as in `watch`:
+  a URL that answers 400 or above is a `status` problem under its path,
   and a redirect counts by the page it ended on.
-  Under `fail=`, a document its glob matches is left out,
-  as the sweep broke it on purpose.
+  Under `fail=` it is left out with the other requests;
+  the default variant still names it.
 
 `clean: true` in the config turns it on,
 and `clean: { ignore: [...] }` turns it on leaving out what an entry

@@ -65,7 +65,14 @@ and `at`, in ms since `watch` started.
 | `warning` | `console.warn`, with `warnings: true` | null |
 | `uncaught` | an exception or a promise rejection nothing caught | the script, in Chromium |
 | `failed` | a request that got no response | the request's |
-| `status` | a subresource answered 400 or above | the request's |
+| `status` | the page's document or a subresource answered 400 or above | the request's |
+
+The page's document is the navigation answered at the URL the page
+shows, `#` aside, so a redirect counts by where it ended,
+and a `goto` to a page that answers 404 fails the run.
+It joins `events` once the page shows it, in the place it arrived.
+A test that opens a missing page on purpose ignores its
+path: `watch(page, { ignore: ["/no-such-page"] })`.
 
 `toBeClean` reads what was recorded when it runs.
 An error a timer throws after the test's last step isn't seen,
@@ -135,6 +142,11 @@ Both engines report the same kinds, with these differences:
   same load with its URL.
 - **Blocked requests** read `net::ERR_FAILED` in Chromium
   and `Blocked by Web Inspector` in WebKit.
+- **A frame's document.**
+  WebKit reports it as a subresource,
+  so a frame answered 404 is a `status` event.
+  Chromium marks it as a navigation, and only the page's own document
+  counts, so it's left out.
 
 ## Not supported
 
@@ -142,9 +154,6 @@ Both engines report the same kinds, with these differences:
   A navigation away, or an `AbortController` dropping a stale request,
   is the page's own choice, so `net::ERR_ABORTED` and a cancelled load
   are left out.
-- **The page's main document.**
-  A `goto` that answers 404 is the test's to check,
-  from the response `goto` returns; only subresources count.
 - **Workers.**
   An error in a web worker or a service worker isn't a page event,
   so it isn't recorded.
