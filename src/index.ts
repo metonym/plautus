@@ -115,14 +115,12 @@ export type {
   SweepAxis,
   SweepCase,
   SweepCases,
-  SweepCaseValue,
   SweepContainer,
   SweepEntry,
   SweepIgnore,
   SweepOptions,
   SweepPage,
   SweepReport,
-  SweepRoute,
   SweepRule,
   SweepSetting,
   SweepStart,
@@ -130,13 +128,7 @@ export type {
   SweepVariant,
 } from "./sweep.ts";
 export { sweep } from "./sweep.ts";
-export type {
-  Watch,
-  WatchEvent,
-  WatchOptions,
-  WatchPage,
-  WatchRequest,
-} from "./watch.ts";
+export type { Watch, WatchEvent, WatchOptions, WatchPage } from "./watch.ts";
 export { watch } from "./watch.ts";
 import { baselineMatchers as baselines } from "./match-baseline.ts";
 import { ruleMatchers as rules } from "./rules.ts";

@@ -72,8 +72,9 @@ export interface SweepPage extends RulesPage {
   goto?(url: string): Promise<unknown>;
 }
 
-/** The slice of a routed request the network sweep settings answer. */
-export interface SweepRoute {
+// The slice of a routed request the network sweep settings answer,
+// kept out of the exports since only SweepPage names it.
+interface SweepRoute {
   continue(): Promise<void>;
   fulfill(options: {
     readonly status?: number;
@@ -215,8 +216,9 @@ export interface SweepIgnore {
   readonly reason: string;
 }
 
-/** One value a case sets its query param to. */
-export type SweepCaseValue = string | number | boolean;
+// One value a case sets its query param to, kept out of the exports
+// since SweepCases spells it.
+type SweepCaseValue = string | number | boolean;
 
 /**
  * The query params a sweep's cases vary, each with its values in

@@ -1381,15 +1381,12 @@ One thing a page reported going wrong while a watch ran.
 | `SettlePage` | The slice of a page `settle` and `readLens` need: one evaluate. |
 | `SweepCase` `= { readonly [K in keyof C]: C[K][number] }` | One case of `cases`: each param set to one of its values, as `{ kind: "primary", size: "sm" }`. |
 | `SweepCases` `= Readonly<Record<string, readonly SweepCaseValue[]>>` | The query params a sweep's cases vary, each with its values in order: `{ kind: ["primary", "secondary"], size: ["sm", "lg"] }`. |
-| `SweepCaseValue` `= string \| number \| boolean` | One value a case sets its query param to. |
 | `SweepPage` | The slice of a page a sweep drives. |
-| `SweepRoute` | The slice of a routed request the network sweep settings answer. |
 | `SweepRule` | A rule a sweep runs, on the page or on what a selector matches, with that rule's own options: `{ rule: "target", options: { min: 44 } }`. |
 | `SweepSetting` | One axis of a variant: a token, a width in px, a container, or an axis. |
 | `SweepToken` | A setting by its token, as `plautus check --sweep` takes it: a width in px (`"320"`), a viewport size (`"1280x400"`, for a short screen), `zoom` (twice the root font size) or `zoom=1.5`, `pseudo` (longer accented text), `cjk` (full-width Chinese, Japanese and Korean characters, which break between any two), `emoji` (an emoji added to each text), `bidi` (a right-to-left run with digits in each text), `spacing` (WCAG 1.4.12), `forced`, `dark`, `light`, `rtl`, `ltr`, `calm` (reduced motion), `nofonts` (the fallback fonts, as when web fonts fail to load), `scrollbars` (classic 15 px scrollbars), `print` (print media), `coarse` (a touch screen's coarse pointer and no hover, Chromium only), `slow` (every request answers 2 s late, as a slow mobile network does), `offline` (the browser offline once the page opened), `fail=<glob>` (requests whose URL matches answer 500, as `fail=/api/*`), or `default`, the page as it is. A string of several, space-separated, sets each: `"1280 forced"`. |
 | `TrackTimersPage` | The slice of a page `trackTimers` and `trackRequests` need. |
 | `WatchPage` | The slice of a page `watch` needs: its `console`, `pageerror`, `requestfailed` and `response` events, and `off` to stop. |
-| `WatchRequest` | The slice of a request `watch` reads. |
 
 ## `plautus/perf`
 

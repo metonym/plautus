@@ -75,8 +75,9 @@ export interface Watch {
   stop(): void;
 }
 
-/** The slice of a request `watch` reads. */
-export interface WatchRequest {
+// The slice of a request `watch` reads, kept out of the exports since
+// only WatchPage names it.
+interface WatchRequest {
   url(): string;
   isNavigationRequest(): boolean;
   failure(): { errorText: string } | null;
