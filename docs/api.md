@@ -64,6 +64,7 @@ sees what this page says.
 | measure one element's contrast, or two colors' | `contrastOf(locator, { property: "border-top-color" })`, `contrastRatio(fg, bg)` | a test |
 | hold the aria tree to a template written by hand | `matchesAriaTemplate(await readAriaSnapshot(page), template)` | a test |
 | hold scroll frames or input latency to a budget | `toScrollFrames`, `sampleInteractions` with `toLatency` from [`plautus/perf`](#plautusperf) | a perf suite |
+| fail a test whose page logged an error, threw, or lost a request | `const run = watch(page)` before the first `goto`, then `await expect(run).toBeClean()` ([Clean runs](watch.md)) | a test |
 | catch an older response rendered over a newer one | `startResponseOrder` with `toRenderLatestResponse` from [`plautus/order`](#plautusorder) | a test |
 | hold a web component to its SwiftUI twin | `toMatchNative` from [`plautus/native`](#plautusnative) | a test on macOS |
 | mount many fixtures on one page load | `createTest(fixtureMode())` | a component suite |
@@ -126,7 +127,7 @@ a state you click into, a baseline.
 
 What a test writes: the matchers, the design rules and their sweep,
 settling and freezing a page, its pixels, layout,
-contrast and aria tree.
+contrast and aria tree, and a clean run.
 
 **Matchers**
 
@@ -137,7 +138,8 @@ const expect = base.extend(matchers);
 ```
 
 Every web matcher, for `expect.extend(matchers)`:
-`toHold` for the design rules and `toMatchBaseline` for baselines.
+`toHold` for the design rules, `toMatchBaseline` for baselines,
+and `toBeClean` for a run `watch` recorded.
 Perf and request order matchers come from `plautus/perf`
 and `plautus/order`.
 `plautus/native` has the native twin's.
@@ -181,6 +183,25 @@ Options passed with a rule win over `configure`'s.
 await expect(page).toHold(["fits", "clickable", "target"]);
 const links = page.locator("nav a");
 await expect(links).toHold("aligned", { edge: "baseline" });
+```
+
+### `toBeClean()`
+
+```ts
+await expect(received).toBeClean()
+```
+
+Holds a `watch(page)` handle to a clean run:
+it fails when the page logged a console error,
+threw or rejected with nothing to catch it, lost a request,
+or got a 400 or above for a subresource, one line each with its kind,
+text and where it came from.
+It reads what was recorded when it runs, after what `allow` left out.
+
+```ts
+const run = watch(page, { allow: [/favicon/] });
+await page.goto("/");
+await expect(run).toBeClean();
 ```
 
 **Functions**
@@ -462,6 +483,25 @@ Timeouts of 0 ms and those over `maxDelayMs` (default 1,000)
 aren't tracked.
 Under statius's clock its timers aren't tracked either:
 they fire only when the test runs the clock.
+
+### `watch()`
+
+```ts
+function watch(page: WatchPage, options?: WatchOptions): Watch
+```
+
+Records what the page reports going wrong, from the call until `stop()`:
+console errors (and warnings, with `warnings: true`),
+exceptions and promise rejections nothing caught,
+requests that got no response, and subresources answered 400 or above.
+Call it before the first `goto`; hold the run with `toBeClean`.
+An event `allow` matches is left out.
+
+```ts
+const run = watch(page, { allow: [/favicon/] });
+await page.goto("/");
+await expect(run).toBeClean();
+```
 
 **Constants**
 
@@ -908,6 +948,16 @@ Options for `trackTimers`.
 | --- | --- | --- |
 | `maxDelayMs?` | `number` | The longest timeout tracked, in milliseconds; a longer one is a cache or a poll, not a delay to wait out. Default 1,000, the settle cap. |
 
+### `WatchOptions`
+
+Options for `watch`.
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `allow?` | `readonly (string \| RegExp)[]` | What the run may report: a string is found in an event's text or URL, a RegExp tested against each. A match is left out of `events`. |
+| `warnings?` | `boolean` | Also record `console.warn`, which is often a library's deprecation notice. Default false. |
+| `status?` | `boolean` | Record a subresource answered with a status of 400 or above. Default true. |
+
 **Results**
 
 ### `AriaNode`
@@ -1211,6 +1261,27 @@ One combination of axis settings the sweep checks the page under.
 | `name?` | `string` | The name findings carry. Default: the axes' names joined by `-`. |
 | `rules?` | `readonly RuleName[]` | The rules to run here, the sweep's `rules` or not. Default: those this variant can change. |
 
+### `Watch`
+
+What `watch` returns, and what `toBeClean` reads.
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `events` | `readonly WatchEvent[]` | What the page reported so far, in order, leaving out what `allow` matched. |
+| `stop` | `() => void` | Stops recording; what was recorded stays. |
+
+### `WatchEvent`
+
+One thing a page reported going wrong while a watch ran.
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `kind` | `"error" \| "warning" \| "uncaught" \| "failed" \| "status"` | `error` and `warning`, a console message; `uncaught`, an exception or a promise rejection nothing caught; `failed`, a request that got no response; `status`, a subresource answered 400 or above. |
+| `text` | `string` | The message, the exception, the network error, or the status, as `404 Not Found`. A console message or exception keeps every line. |
+| `url` | `string \| null` | The request's URL, or the script an exception came from; null when the browser doesn't say. |
+| `line` | `number \| null` | The line in `url` an exception came from; null when the browser doesn't say. |
+| `at` | `number` | When it happened, in ms since `watch` started. |
+
 **Types**
 
 | Type | What it is |
@@ -1243,6 +1314,8 @@ One combination of axis settings the sweep checks the page under.
 | `SweepSetting` | One axis of a variant: a token, a width in px, a container, or an axis. |
 | `SweepToken` | A setting by its token, as `plautus check --sweep` takes it: a width in px (`"320"`), a viewport size (`"1280x400"`, for a short screen), `zoom` (twice the root font size) or `zoom=1.5`, `pseudo` (longer accented text), `cjk` (full-width Chinese, Japanese and Korean characters, which break between any two), `emoji` (an emoji added to each text), `bidi` (a right-to-left run with digits in each text), `spacing` (WCAG 1.4.12), `forced`, `dark`, `light`, `rtl`, `ltr`, `calm` (reduced motion), `nofonts` (the fallback fonts, as when web fonts fail to load), `scrollbars` (classic 15 px scrollbars), `print` (print media), `coarse` (a touch screen's coarse pointer and no hover, Chromium only), `slow` (every request answers 2 s late, as a slow mobile network does), `offline` (the browser offline once the page opened), `fail=<glob>` (requests whose URL matches answer 500, as `fail=/api/*`), or `default`, the page as it is. A string of several, space-separated, sets each: `"1280 forced"`. |
 | `TrackTimersPage` | The slice of a page `trackTimers` and `trackRequests` need. |
+| `WatchPage` | The slice of a page `watch` needs: its `console`, `pageerror`, `requestfailed` and `response` events, and `off` to stop. |
+| `WatchRequest` | The slice of a request `watch` reads. |
 
 ## `plautus/perf`
 
@@ -2313,3 +2386,4 @@ so a caller handles one type.
 - [Baselines on disk](baselines.md): where `toMatchBaseline` keeps
   each file
 - [Enforcing design](enforcing.md): the order to adopt the checks in
+- [Clean runs](watch.md): what `watch` records and `toBeClean` holds

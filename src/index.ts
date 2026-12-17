@@ -1,8 +1,9 @@
 // plautus: UI quality checks for statius. The root holds what a test
 // writes: the matchers, the design rules and their sweep, settling and
 // freezing a page, reading its pixels, contrast and aria tree, and
-// sampling its speed and request order. The SwiftUI harness is
-// `plautus/native`; defaults are documented, not exported.
+// sampling its speed and request order; `watch` records a run's
+// errors. The SwiftUI harness is `plautus/native`; defaults are
+// documented, not exported.
 
 export type {
   A11yPage,
@@ -123,15 +124,26 @@ export type {
   SweepVariant,
 } from "./sweep.ts";
 export { sweep } from "./sweep.ts";
+export type {
+  Watch,
+  WatchEvent,
+  WatchOptions,
+  WatchPage,
+  WatchRequest,
+} from "./watch.ts";
+export { watch } from "./watch.ts";
 import { baselineMatchers as baselines } from "./match-baseline.ts";
 import { ruleMatchers as rules } from "./rules.ts";
+import { watchMatchers as watches } from "./watch.ts";
 /**
  * Every web matcher, for `expect.extend(matchers)`: `toHold` for the
- * design rules and `toMatchBaseline` for baselines. Perf and request order
- * matchers come from `plautus/perf` and `plautus/order`. `plautus/native`
- * has the native twin's.
+ * design rules, `toMatchBaseline` for baselines, and `toBeClean` for a
+ * run `watch` recorded. Perf and request order matchers come from
+ * `plautus/perf` and `plautus/order`. `plautus/native` has the
+ * native twin's.
  */
-export const matchers: typeof baselines & typeof rules = {
+export const matchers: typeof baselines & typeof rules & typeof watches = {
   ...baselines,
   ...rules,
+  ...watches,
 };

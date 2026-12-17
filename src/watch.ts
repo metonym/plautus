@@ -1,0 +1,436 @@
+// Watch: records what a page reports going wrong while a test runs,
+// from statius's page events, so a test can hold the run clean. A
+// console error, an exception or rejection nothing caught, a request
+// that got no answer, and a subresource answered 400 or above are each
+// a fault the page's user may never see but will hit. Listeners attach
+// at once, so a watch made before the first `goto` sees the page load.
+
+import { PlautusError } from "./errors.ts";
+import type { ExpectMatcherState, MatcherReturnType } from "./matcher.ts";
+import {
+  count,
+  type Failure,
+  failureMessage,
+  messagePaint,
+  nameRows,
+  type Paint,
+} from "./message.ts";
+import { didYouMean } from "./suggest.ts";
+import { SEPARATOR, truncatePath, truncateWords } from "./terminal.ts";
+
+/** Options for `watch`. */
+export interface WatchOptions {
+  /**
+   * What the run may report: a string is found in an event's text or
+   * URL, a RegExp tested against each. A match is left out of `events`.
+   */
+  readonly allow?: readonly (string | RegExp)[];
+  /**
+   * Also record `console.warn`, which is often a library's deprecation
+   * notice. Default false.
+   */
+  readonly warnings?: boolean;
+  /**
+   * Record a subresource answered with a status of 400 or above.
+   * Default true.
+   */
+  readonly status?: boolean;
+}
+
+/** One thing a page reported going wrong while a watch ran. */
+export interface WatchEvent {
+  /**
+   * `error` and `warning`, a console message; `uncaught`, an exception
+   * or a promise rejection nothing caught; `failed`, a request that got
+   * no response; `status`, a subresource answered 400 or above.
+   */
+  readonly kind: "error" | "warning" | "uncaught" | "failed" | "status";
+  /**
+   * The message, the exception, the network error, or the status, as
+   * `404 Not Found`. A console message or exception keeps every line.
+   */
+  readonly text: string;
+  /**
+   * The request's URL, or the script an exception came from; null when the
+   * browser doesn't say.
+   */
+  readonly url: string | null;
+  /**
+   * The line in `url` an exception came from; null when the browser
+   * doesn't say.
+   */
+  readonly line: number | null;
+  /** When it happened, in ms since `watch` started. */
+  readonly at: number;
+}
+
+/** What `watch` returns, and what `toBeClean` reads. */
+export interface Watch {
+  /**
+   * What the page reported so far, in order, leaving out what
+   * `allow` matched.
+   */
+  readonly events: readonly WatchEvent[];
+  /** Stops recording; what was recorded stays. */
+  stop(): void;
+}
+
+/** The slice of a request `watch` reads. */
+export interface WatchRequest {
+  url(): string;
+  isNavigationRequest(): boolean;
+  failure(): { errorText: string } | null;
+}
+
+type ConsoleListener = (message: { type(): string; text(): string }) => unknown;
+type ErrorListener = (error: Error) => unknown;
+type FailedListener = (request: WatchRequest) => unknown;
+type ResponseListener = (response: {
+  url(): string;
+  status(): number;
+  statusText(): string;
+  request(): WatchRequest;
+}) => unknown;
+
+/**
+ * The slice of a page `watch` needs: its `console`, `pageerror`,
+ * `requestfailed` and `response` events, and `off` to stop.
+ */
+export interface WatchPage {
+  on(event: "console", listener: ConsoleListener): unknown;
+  on(event: "pageerror", listener: ErrorListener): unknown;
+  on(event: "requestfailed", listener: FailedListener): unknown;
+  on(event: "response", listener: ResponseListener): unknown;
+  off(event: "console", listener: ConsoleListener): unknown;
+  off(event: "pageerror", listener: ErrorListener): unknown;
+  off(event: "requestfailed", listener: FailedListener): unknown;
+  off(event: "response", listener: ResponseListener): unknown;
+}
+
+const OPTION_KEYS = ["allow", "warnings", "status"];
+
+// What toBeClean reads beside the events: how many `allow` left out,
+// and the origins of the documents the page opened, so a URL on one
+// prints as its path. Kept under a symbol so the handle's surface is
+// only `events` and `stop`.
+const STATE = Symbol.for("plautus.watch");
+
+interface WatchState {
+  allowed: number;
+  readonly origins: string[];
+}
+
+// WebKit logs each failed load as a console error too; the `status` or
+// `failed` event already names it, with its URL, and `status: false`
+// must turn it off.
+const LOAD_FAILED = /^Failed to load resource: /;
+
+// An abort is left out because it is the page's own choice: a
+// navigation away, or an AbortController dropping a stale request.
+// Chromium says net::ERR_ABORTED, WebKit that the load was cancelled.
+const ABORTED = /ERR_ABORTED|cancel/i;
+
+// Read from the first frame of a V8 stack, since Chromium's error
+// carries no other location: `at f (http://host/app.js:3:22)` or
+// `at http://host/app.js:4:1`.
+const FRAME = /^\s*at (?:.*?\()?(\S+?):(\d+):\d+\)?$/m;
+
+function checkOptions(options: WatchOptions): void {
+  for (const key of Object.keys(options)) {
+    if (OPTION_KEYS.includes(key)) continue;
+    throw new PlautusError(
+      "PL_USAGE",
+      `plautus: watch doesn't take ${key}; it takes ${OPTION_KEYS.join(", ")}${didYouMean(key, OPTION_KEYS)}`,
+    );
+  }
+  for (const pattern of options.allow ?? []) {
+    if (pattern instanceof RegExp || (typeof pattern === "string" && pattern))
+      continue;
+    throw new PlautusError(
+      "PL_USAGE",
+      `plautus: watch: allow takes strings found in an event's text or URL, or RegExps, not ${JSON.stringify(pattern)}`,
+    );
+  }
+}
+
+const firstLine = (text: string): string => text.split("\n", 1)[0] ?? "";
+
+// Each engine reports the type its own way, so the text reads alike:
+// Chromium's error is the whole V8 description, its type in the
+// message; WebKit's carries the type as the error's name, and names a
+// rejection `Unhandled Promise Rejection`.
+function uncaughtText(error: Error): string {
+  const message = error.message;
+  const head = firstLine(message);
+  if (error.name === "" || head.startsWith(`${error.name}:`)) return message;
+  if (error.name === "Error" && /^(\S+: |Uncaught\b)/.test(head))
+    return message;
+  return `${error.name}: ${message}`;
+}
+
+function matchesAllow(
+  allow: readonly (string | RegExp)[],
+  text: string,
+  url: string | null,
+): boolean {
+  return allow.some((pattern) =>
+    [text, url ?? ""].some((value) =>
+      typeof pattern === "string"
+        ? value.includes(pattern)
+        : new RegExp(pattern.source, pattern.flags.replace(/[gy]/g, "")).test(
+            value,
+          ),
+    ),
+  );
+}
+
+/**
+ * Records what the page reports going wrong, from the call until
+ * `stop()`:
+ * console errors (and warnings, with `warnings: true`), exceptions and
+ * promise rejections nothing caught, requests that got no response,
+ * and subresources answered 400 or above. Call it before the first
+ * `goto`; hold the run with `toBeClean`. An event `allow` matches is
+ * left out.
+ *
+ * ```ts
+ * const run = watch(page, { allow: [/favicon/] });
+ * await page.goto("/");
+ * await expect(run).toBeClean();
+ * ```
+ */
+export function watch(page: WatchPage, options: WatchOptions = {}): Watch {
+  checkOptions(options);
+  const allow = options.allow ?? [];
+  const warnings = options.warnings ?? false;
+  const statuses = options.status ?? true;
+  const start = performance.now();
+  const events: WatchEvent[] = [];
+  const state: WatchState = { allowed: 0, origins: [] };
+  const record = (
+    kind: WatchEvent["kind"],
+    text: string,
+    url: string | null = null,
+    line: number | null = null,
+  ): void => {
+    if (matchesAllow(allow, text, url)) {
+      state.allowed += 1;
+      return;
+    }
+    const at = Math.round(performance.now() - start);
+    events.push({ kind, text, url, line, at });
+  };
+  const onConsole: ConsoleListener = (message) => {
+    const type = message.type();
+    const text = message.text();
+    if (type === "error" && !LOAD_FAILED.test(text)) record("error", text);
+    else if (type === "warning" && warnings) record("warning", text);
+  };
+  const onError: ErrorListener = (error) => {
+    const frame = FRAME.exec(error.message);
+    record(
+      "uncaught",
+      uncaughtText(error),
+      frame?.[1] ?? null,
+      frame?.[2] === undefined ? null : Number(frame[2]),
+    );
+  };
+  const onFailed: FailedListener = (request) => {
+    const text = request.failure()?.errorText ?? "failed";
+    if (!ABORTED.test(text)) record("failed", text, request.url());
+  };
+  const onResponse: ResponseListener = (response) => {
+    const url = response.url();
+    if (response.request().isNavigationRequest()) {
+      const origin = URL.canParse(url) ? new URL(url).origin : null;
+      if (origin !== null && !state.origins.includes(origin))
+        state.origins.push(origin);
+      return;
+    }
+    const status = response.status();
+    if (!statuses || status < 400) return;
+    const text = response.statusText();
+    record("status", text === "" ? String(status) : `${status} ${text}`, url);
+  };
+  page.on("console", onConsole);
+  page.on("pageerror", onError);
+  page.on("requestfailed", onFailed);
+  page.on("response", onResponse);
+  let stopped = false;
+  const handle: Watch = {
+    events,
+    stop(): void {
+      if (stopped) return;
+      stopped = true;
+      page.off("console", onConsole);
+      page.off("pageerror", onError);
+      page.off("requestfailed", onFailed);
+      page.off("response", onResponse);
+    },
+  };
+  Object.defineProperty(handle, STATE, { value: state });
+  return handle;
+}
+
+function stateOf(value: unknown): WatchState | undefined {
+  if (typeof value !== "object" || value === null) return undefined;
+  const state: unknown = Reflect.get(value, STATE);
+  if (typeof state !== "object" || state === null) return undefined;
+  const allowed: unknown = Reflect.get(state, "allowed");
+  const origins: unknown = Reflect.get(state, "origins");
+  if (typeof allowed !== "number" || !Array.isArray(origins)) return undefined;
+  const strings = origins.filter(
+    (origin): origin is string => typeof origin === "string",
+  );
+  return { allowed, origins: strings };
+}
+
+function isWatch(value: unknown): value is Watch {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    stateOf(value) !== undefined &&
+    Array.isArray(Reflect.get(value, "events"))
+  );
+}
+
+const LABEL: Readonly<Record<WatchEvent["kind"], string>> = {
+  error: "console.error",
+  warning: "console.warn",
+  uncaught: "uncaught",
+  failed: "failed",
+  status: "status",
+};
+
+// A URL on a document the page opened prints as its path, since the
+// test wrote it so in `goto`; another origin's stays whole.
+function shortUrl(url: string, origins: readonly string[]): string {
+  if (!URL.canParse(url)) return url;
+  const parsed = new URL(url);
+  return origins.includes(parsed.origin)
+    ? `${parsed.pathname}${parsed.search}`
+    : url;
+}
+
+// Capped because twenty lines show what kind of trouble a page is in;
+// the rest are in `events`.
+const SHOWN = 20;
+
+// Cut so a message line holds to the 80 columns a terminal opens at:
+// the text and where it came from share what the label leaves.
+const TEXT_WIDTH = 56;
+const WHERE_WIDTH = 40;
+
+function eventRows(
+  paint: Paint,
+  events: readonly WatchEvent[],
+  origins: readonly string[],
+): (readonly [string, string])[] {
+  return events.map((event) => {
+    const url = event.url === null ? null : shortUrl(event.url, origins);
+    const where =
+      url === null
+        ? ""
+        : `${SEPARATOR}${truncatePath(url, WHERE_WIDTH)}${event.line === null ? "" : `:${event.line}`}`;
+    const text = truncateWords(firstLine(event.text), TEXT_WIDTH);
+    return [LABEL[event.kind], `${text}${paint.dim(where)}`];
+  });
+}
+
+// The first problem as an allow entry, so the footer shows the call
+// that would let it through: its URL's path, else its text's
+// first words.
+function allowExample(event: WatchEvent, origins: readonly string[]): string {
+  const source =
+    event.url === null
+      ? truncateWords(firstLine(event.text), 32).replace(/…$/, "")
+      : (shortUrl(event.url, origins).split("?", 1)[0] ?? event.url);
+  return JSON.stringify(source);
+}
+
+function cleanFailure(run: Watch, state: WatchState, paint: Paint): Failure {
+  const problems = run.events;
+  const qualifier =
+    state.allowed === 0 ? {} : { qualifier: `${count(state.allowed)} allowed` };
+  const [first] = problems;
+  if (first === undefined)
+    return { verdict: "No problems while the test ran", ...qualifier };
+  const noun = problems.length === 1 ? "problem" : "problems";
+  const rows = nameRows(
+    paint,
+    eventRows(paint, problems.slice(0, SHOWN), state.origins),
+  );
+  if (problems.length > SHOWN)
+    rows.push(`  … ${count(problems.length - SHOWN)} more, in events`);
+  return {
+    verdict: `${count(problems.length)} ${noun} while the test ran`,
+    ...qualifier,
+    body: rows,
+    footer: [
+      `to allow one, name its text or URL: watch(page, { allow: [${allowExample(first, state.origins)}] })`,
+      "a page that logs errors has a fault its user may never see, but will hit",
+      "Robustness (a clean run; no WCAG criterion covers it)",
+    ],
+  };
+}
+
+// Synchronous, since the events are already recorded: an error a timer
+// throws later isn't seen until the test waits for what that
+// timer does.
+function toBeClean(
+  this: ExpectMatcherState,
+  received: unknown,
+): MatcherReturnType {
+  const name = "toBeClean";
+  const hint = this.utils.matcherHint(name, "watch", "", {
+    isNot: this.isNot,
+  });
+  const state = stateOf(received);
+  if (!isWatch(received) || state === undefined) {
+    return {
+      pass: false,
+      name,
+      actual: received,
+      message: () =>
+        failureMessage(hint, {
+          verdict: `${name} reads what watch(page) recorded`,
+          footer:
+            "const run = watch(page) before the first goto, then expect(run).toBeClean()",
+        }),
+    };
+  }
+  const pass = received.events.length === 0;
+  return {
+    pass,
+    name,
+    actual: received.events,
+    message: () => {
+      const paint = messagePaint();
+      const failure = cleanFailure(received, state, paint);
+      return failureMessage(
+        hint,
+        pass ? { ...failure, mark: "pass" } : failure,
+        paint,
+      );
+    },
+  };
+}
+
+// index.ts spreads these into `matchers`, so a test extends with
+// one object.
+export const watchMatchers: {
+  /**
+   * Holds a `watch(page)` handle to a clean run: it fails when the page
+   * logged a console error, threw or rejected with nothing to catch it,
+   * lost a request, or got a 400 or above for a subresource, one line
+   * each with its kind, text and where it came from. It reads what was
+   * recorded when it runs, after what `allow` left out.
+   *
+   * ```ts
+   * const run = watch(page, { allow: [/favicon/] });
+   * await page.goto("/");
+   * await expect(run).toBeClean();
+   * ```
+   */
+  readonly toBeClean: typeof toBeClean;
+} = { toBeClean };

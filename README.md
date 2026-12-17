@@ -167,5 +167,8 @@ The pages ship in the package, under `node_modules/plautus/docs/`.
   frames, scrolling, interaction latency, memory
 - [Request order](https://github.com/metonym/plautus/blob/master/docs/request-order.md):
   fast typing in order, the latest response shown
+- [Clean runs](https://github.com/metonym/plautus/blob/master/docs/watch.md):
+  console errors, uncaught exceptions and failed requests
+  while a test runs
 - [SwiftUI against web](https://github.com/metonym/plautus/blob/master/docs/native.md):
   SwiftUI views rendered headlessly, and web twins held to them
