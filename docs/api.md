@@ -200,10 +200,10 @@ it fails when the page logged a console error,
 threw or rejected with nothing to catch it, lost a request,
 or got a 400 or above for a subresource, one line each with its kind,
 text and where it came from.
-It reads what was recorded when it runs, after what `allow` left out.
+It reads what was recorded when it runs, after what `ignore` left out.
 
 ```ts
-const run = watch(page, { allow: [/favicon/] });
+const run = watch(page, { ignore: [/favicon/] });
 await page.goto("/");
 await expect(run).toBeClean();
 ```
@@ -529,10 +529,10 @@ console errors (and warnings, with `warnings: true`),
 exceptions and promise rejections nothing caught,
 requests that got no response, and subresources answered 400 or above.
 Call it before the first `goto`; hold the run with `toBeClean`.
-An event `allow` matches is left out.
+An event `ignore` matches is left out.
 
 ```ts
-const run = watch(page, { allow: [/favicon/] });
+const run = watch(page, { ignore: [/favicon/] });
 await page.goto("/");
 await expect(run).toBeClean();
 ```
@@ -1012,7 +1012,7 @@ Options for `watch`.
 
 | Field | Type | What it is |
 | --- | --- | --- |
-| `allow?` | `readonly (string \| RegExp)[]` | What the run may report: a string is found in an event's text or URL, a RegExp tested against each. A match is left out of `events`. |
+| `ignore?` | `readonly (string \| RegExp)[]` | What the run may report: a string is found in an event's text or URL, a RegExp tested against each. A match is left out of `events`. |
 | `warnings?` | `boolean` | Also record `console.warn`, which is often a library's deprecation notice. Default false. |
 | `status?` | `boolean` | Record a subresource answered with a status of 400 or above. Default true. |
 
@@ -1338,7 +1338,7 @@ What `watch` returns, and what `toBeClean` reads.
 
 | Field | Type | What it is |
 | --- | --- | --- |
-| `events` | `readonly WatchEvent[]` | What the page reported so far, in order, leaving out what `allow` matched. |
+| `events` | `readonly WatchEvent[]` | What the page reported so far, in order, leaving out what `ignore` matched. |
 | `stop` | `() => void` | Stops recording; what was recorded stays. |
 
 ### `WatchEvent`

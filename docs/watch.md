@@ -13,7 +13,7 @@ import { expect as base, test } from "statius/test";
 const expect = base.extend(matchers);
 
 test("the home page runs clean", async ({ page }) => {
-  const run = watch(page, { allow: [/favicon/] });
+  const run = watch(page, { ignore: [/favicon/] });
   await page.goto("/");
   await expect(run).toBeClean();
 });
@@ -31,7 +31,7 @@ expect(watch).toBeClean()
   uncaught       Error: rejected on purpose · /watch-noisy:7
   failed         net::ERR_FAILED · /blocked/data
 
-  to allow one, name its text or URL: watch(page, { allow: ["/missing.png"] })
+  to ignore one, name its text or URL: watch(page, { ignore: ["/missing.png"] })
   a page that logs errors has a fault its user may never see, but will hit
   Robustness (a clean run; no WCAG criterion covers it)
 ```
@@ -72,13 +72,13 @@ so wait for what that step shows before holding the run.
 
 ## Allowing a known problem
 
-`allow` takes strings, found anywhere in an event's text or URL,
+`ignore` takes strings, found anywhere in an event's text or URL,
 and RegExps, tested against each.
 A match is left out of `events`, and the failure counts it as allowed.
 
 ```ts
 const run = watch(page, {
-  allow: ["/favicon.ico", /ResizeObserver loop/],
+  ignore: ["/favicon.ico", /ResizeObserver loop/],
   warnings: true, // also record console.warn; default false
   status: false, // leave out 400 and above; default true
 });

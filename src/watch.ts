@@ -24,7 +24,7 @@ export interface WatchOptions {
    * What the run may report: a string is found in an event's text or
    * URL, a RegExp tested against each. A match is left out of `events`.
    */
-  readonly allow?: readonly (string | RegExp)[];
+  readonly ignore?: readonly (string | RegExp)[];
   /**
    * Also record `console.warn`, which is often a library's deprecation
    * notice. Default false.
@@ -68,7 +68,7 @@ export interface WatchEvent {
 export interface Watch {
   /**
    * What the page reported so far, in order, leaving out what
-   * `allow` matched.
+   * `ignore` matched.
    */
   readonly events: readonly WatchEvent[];
   /** Stops recording; what was recorded stays. */
@@ -107,9 +107,9 @@ export interface WatchPage {
   off(event: "response", listener: ResponseListener): unknown;
 }
 
-const OPTION_KEYS = ["allow", "warnings", "status"];
+const OPTION_KEYS = ["ignore", "warnings", "status"];
 
-// What toBeClean reads beside the events: how many `allow` left out,
+// What toBeClean reads beside the events: how many `ignore` left out,
 // and the origins of the documents the page opened, so a URL on one
 // prints as its path. Kept under a symbol so the handle's surface is
 // only `events` and `stop`.
@@ -143,12 +143,12 @@ function checkOptions(options: WatchOptions): void {
       `plautus: watch doesn't take ${key}; it takes ${OPTION_KEYS.join(", ")}${didYouMean(key, OPTION_KEYS)}`,
     );
   }
-  for (const pattern of options.allow ?? []) {
+  for (const pattern of options.ignore ?? []) {
     if (pattern instanceof RegExp || (typeof pattern === "string" && pattern))
       continue;
     throw new PlautusError(
       "PL_USAGE",
-      `plautus: watch: allow takes strings found in an event's text or URL, or RegExps, not ${JSON.stringify(pattern)}`,
+      `plautus: watch: ignore takes strings found in an event's text or URL, or RegExps, not ${JSON.stringify(pattern)}`,
     );
   }
 }
@@ -168,12 +168,12 @@ function uncaughtText(error: Error): string {
   return `${error.name}: ${message}`;
 }
 
-function matchesAllow(
-  allow: readonly (string | RegExp)[],
+function matchesIgnore(
+  ignore: readonly (string | RegExp)[],
   text: string,
   url: string | null,
 ): boolean {
-  return allow.some((pattern) =>
+  return ignore.some((pattern) =>
     [text, url ?? ""].some((value) =>
       typeof pattern === "string"
         ? value.includes(pattern)
@@ -190,18 +190,18 @@ function matchesAllow(
  * console errors (and warnings, with `warnings: true`), exceptions and
  * promise rejections nothing caught, requests that got no response,
  * and subresources answered 400 or above. Call it before the first
- * `goto`; hold the run with `toBeClean`. An event `allow` matches is
+ * `goto`; hold the run with `toBeClean`. An event `ignore` matches is
  * left out.
  *
  * ```ts
- * const run = watch(page, { allow: [/favicon/] });
+ * const run = watch(page, { ignore: [/favicon/] });
  * await page.goto("/");
  * await expect(run).toBeClean();
  * ```
  */
 export function watch(page: WatchPage, options: WatchOptions = {}): Watch {
   checkOptions(options);
-  const allow = options.allow ?? [];
+  const ignore = options.ignore ?? [];
   const warnings = options.warnings ?? false;
   const statuses = options.status ?? true;
   const start = performance.now();
@@ -213,7 +213,7 @@ export function watch(page: WatchPage, options: WatchOptions = {}): Watch {
     url: string | null = null,
     line: number | null = null,
   ): void => {
-    if (matchesAllow(allow, text, url)) {
+    if (matchesIgnore(ignore, text, url)) {
       state.allowed += 1;
       return;
     }
@@ -337,10 +337,10 @@ function eventRows(
   });
 }
 
-// The first problem as an allow entry, so the footer shows the call
+// The first problem as an ignore entry, so the footer shows the call
 // that would let it through: its URL's path, else its text's
 // first words.
-function allowExample(event: WatchEvent, origins: readonly string[]): string {
+function ignoreExample(event: WatchEvent, origins: readonly string[]): string {
   const source =
     event.url === null
       ? truncateWords(firstLine(event.text), 32).replace(/…$/, "")
@@ -367,7 +367,7 @@ function cleanFailure(run: Watch, state: WatchState, paint: Paint): Failure {
     ...qualifier,
     body: rows,
     footer: [
-      `to allow one, name its text or URL: watch(page, { allow: [${allowExample(first, state.origins)}] })`,
+      `to ignore one, name its text or URL: watch(page, { ignore: [${ignoreExample(first, state.origins)}] })`,
       "a page that logs errors has a fault its user may never see, but will hit",
       "Robustness (a clean run; no WCAG criterion covers it)",
     ],
@@ -424,10 +424,10 @@ export const watchMatchers: {
    * logged a console error, threw or rejected with nothing to catch it,
    * lost a request, or got a 400 or above for a subresource, one line
    * each with its kind, text and where it came from. It reads what was
-   * recorded when it runs, after what `allow` left out.
+   * recorded when it runs, after what `ignore` left out.
    *
    * ```ts
-   * const run = watch(page, { allow: [/favicon/] });
+   * const run = watch(page, { ignore: [/favicon/] });
    * await page.goto("/");
    * await expect(run).toBeClean();
    * ```
