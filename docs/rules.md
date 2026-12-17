@@ -595,7 +595,7 @@ await expect(page.getByRole("button", { name: "Delete" })).toHold("dialog", {
 
   div#dialog: Shift+Tab 1 of 3 took focus out of it, to button#delete
 
-  a dialog that leaves focus behind it, lets Tab wander out, can't be closed from the keyboard, or drops focus when it closes strands a keyboard or screen reader user on a page they can't see
+  a dialog that loses focus, lets Tab out, or won't close from the keyboard strands a keyboard user
   Operability (keyboard and focus management in modal dialogs)
 ```
 
@@ -665,7 +665,7 @@ await expect(page).toHold("shift");
   page: layout shift 0.2129 past 0.1, its largest window 2 shifts from 6 ms to 7 ms after navigation, moving 1 element
   p[data-testid="shift-text"]: moved 320px down, from (16px, 16px) to (16px, 336px)
 
-  content that jumps as the page loads or after an action moves what the reader was reading, or what they were about to click
+  content that jumps as the page loads or after an action moves what the reader was about to read or click
   Stability (CLS, WCAG 3.2)
 ```
 
@@ -749,7 +749,7 @@ await expect(page).toHold("feedback");
 
   /api/data: GET ran 2,004 ms, and nothing showed the page was busy
 
-  past a tenth of a second a wait stops feeling instant, and a page that shows nothing while it waits looks broken, so people click again or leave
+  past a tenth of a second a wait stops feeling instant, and a page that shows nothing looks broken
   Feedback (response time limits, WCAG 4.1.3)
 ```
 

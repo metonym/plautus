@@ -167,7 +167,7 @@ export const RULES: Readonly<Record<RuleName, RulePrinciple>> = {
     principle: "CLS, WCAG 3.2",
     source:
       "https://web.dev/articles/cls, https://www.w3.org/WAI/WCAG22/Understanding/predictable",
-    why: "content that jumps as the page loads or after an action moves what the reader was reading, or what they were about to click",
+    why: "content that jumps as the page loads or after an action moves what the reader was about to read or click",
   },
   order: {
     name: "Meaningful sequence",
@@ -201,14 +201,14 @@ export const RULES: Readonly<Record<RuleName, RulePrinciple>> = {
     principle: "response time limits, WCAG 4.1.3",
     source:
       "Response Times: The 3 Important Limits (Nielsen, 1993), https://www.nngroup.com/articles/response-times-3-important-limits/, https://www.w3.org/WAI/WCAG22/Understanding/status-messages",
-    why: "past a tenth of a second a wait stops feeling instant, and a page that shows nothing while it waits looks broken, so people click again or leave",
+    why: "past a tenth of a second a wait stops feeling instant, and a page that shows nothing looks broken",
   },
   dialog: {
     name: "Operability",
     principle: "keyboard and focus management in modal dialogs",
     source:
       "WAI-ARIA Authoring Practices, Dialog (Modal) Pattern, https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/, https://www.w3.org/WAI/WCAG22/Understanding/focus-order, https://www.w3.org/WAI/WCAG22/Understanding/no-keyboard-trap",
-    why: "a dialog that leaves focus behind it, lets Tab wander out, can't be closed from the keyboard, or drops focus when it closes strands a keyboard or screen reader user on a page they can't see",
+    why: "a dialog that loses focus, lets Tab out, or won't close from the keyboard strands a keyboard user",
   },
   axe: {
     name: "Accessible to everyone",
