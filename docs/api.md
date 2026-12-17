@@ -50,9 +50,10 @@ sees what this page says.
 | hold some elements to a rule | `await expect(page.locator("nav a")).toHold("aligned", { edge: "baseline" })` | a test |
 | check contrast or run axe | `toHold("contrast")`, `toHold("axe", { tags: ["wcag2aa"] })` | a test |
 | keep content from jumping as the page loads, or after an action | `await expect(page).toHold("shift")`, again after the action | a test, in Chromium |
+| show a person the page is busy while a request is slow | `sweep(page, { name, rules: ["feedback"], variants: ["slow"], open })`, or `trackRequests(page)` before the action, then `toHold("feedback")` | a test |
 | catch any change to pixels, layout or the aria tree since the last accepted run | `await expect(page).toMatchBaseline("home")` | a test |
 | catch layout drift without holding pixels, which font rendering shifts | `toMatchBaseline("home", { layout: true })` | a test |
-| hold the rules across widths, forced colors, dark, RTL, zoom, long text, CJK, emoji and mixed-direction text, fallback fonts, scrollbars, print and touch | `sweep(page, { name, variants: [1280, 320, "1280 forced"] })` | a test |
+| hold the rules across widths, forced colors, dark, RTL, zoom, long text, CJK, emoji and mixed-direction text, fallback fonts, scrollbars, print, touch, and a slow, offline or failing network | `sweep(page, { name, variants: [1280, 320, "1280 forced"] })` | a test |
 | read every finding as data | `audit(page, rules)` | a script, an agent, a report |
 | fail outside `expect` | `hold(page, rules)` | a script, a setup hook |
 | set what every rule reads once | `configure({ hidden, tooltips, unstableIds })` | a suite's setup |
@@ -429,6 +430,20 @@ keeping the rest as they were.
 Resolves with the findings when it holds;
 rejects with a message naming each finding and its principle.
 
+### `trackRequests()`
+
+```ts
+function trackRequests(page: TrackTimersPage): Promise<void>
+```
+
+Tracks the page's fetch and XMLHttpRequest calls,
+in this document and every one after it,
+so the `feedback` rule can hold what the page showed
+while each was in flight.
+Call it before the action whose requests count;
+the `slow`, `offline` and `fail=<glob>` sweep settings call
+it themselves.
+
 ### `trackTimers()`
 
 ```ts
@@ -563,6 +578,17 @@ Plus every field of [`RuleDefaults`](#ruledefaults).
 | Field | Type | What it is |
 | --- | --- | --- |
 | `minRatio?` | `number` | The ratio all text must reach. Default WCAG AA: 4.5, or 3 for large text (24px, or 18.66px bold). |
+
+### `FeedbackOptions`
+
+Options for the `feedback` rule.
+
+Plus every field of [`RuleDefaults`](#ruledefaults).
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `within?` | `number` | How soon, in ms, the page must show it is busy once a request starts; a request that ends sooner needs nothing shown. Default 100, the limit for a response to feel instant. |
+| `include?` | `string \| readonly string[]` | The requests to hold, as a URL glob or several, as `/api/*`; one that starts with `/` matches the path on any origin. Default every fetch and XMLHttpRequest. |
 
 ### `FixtureModeOptions`
 
@@ -1212,10 +1238,11 @@ One combination of axis settings the sweep checks the page under.
 | `SettleLocator` | The slice of a locator `settle` needs: one evaluate. |
 | `SettlePage` | The slice of a page `settle` and `readLens` need: one evaluate. |
 | `SweepPage` | The slice of a page a sweep drives. |
+| `SweepRoute` | The slice of a routed request the network sweep settings answer. |
 | `SweepRule` | A rule a sweep runs, on the page or on what a selector matches, with that rule's own options: `{ rule: "target", options: { min: 44 } }`. |
 | `SweepSetting` | One axis of a variant: a token, a width in px, a container, or an axis. |
-| `SweepToken` | A setting by its token, as `plautus check --sweep` takes it: a width in px (`"320"`), a viewport size (`"1280x400"`, for a short screen), `zoom` (twice the root font size) or `zoom=1.5`, `pseudo` (longer accented text), `cjk` (full-width Chinese, Japanese and Korean characters, which break between any two), `emoji` (an emoji added to each text), `bidi` (a right-to-left run with digits in each text), `spacing` (WCAG 1.4.12), `forced`, `dark`, `light`, `rtl`, `ltr`, `calm` (reduced motion), `nofonts` (the fallback fonts, as when web fonts fail to load), `scrollbars` (classic 15 px scrollbars), `print` (print media), `coarse` (a touch screen's coarse pointer and no hover, Chromium only), or `default`, the page as it is. A string of several, space-separated, sets each: `"1280 forced"`. |
-| `TrackTimersPage` | The slice of a page `trackTimers` needs. |
+| `SweepToken` | A setting by its token, as `plautus check --sweep` takes it: a width in px (`"320"`), a viewport size (`"1280x400"`, for a short screen), `zoom` (twice the root font size) or `zoom=1.5`, `pseudo` (longer accented text), `cjk` (full-width Chinese, Japanese and Korean characters, which break between any two), `emoji` (an emoji added to each text), `bidi` (a right-to-left run with digits in each text), `spacing` (WCAG 1.4.12), `forced`, `dark`, `light`, `rtl`, `ltr`, `calm` (reduced motion), `nofonts` (the fallback fonts, as when web fonts fail to load), `scrollbars` (classic 15 px scrollbars), `print` (print media), `coarse` (a touch screen's coarse pointer and no hover, Chromium only), `slow` (every request answers 2 s late, as a slow mobile network does), `offline` (the browser offline once the page opened), `fail=<glob>` (requests whose URL matches answer 500, as `fail=/api/*`), or `default`, the page as it is. A string of several, space-separated, sets each: `"1280 forced"`. |
+| `TrackTimersPage` | The slice of a page `trackTimers` and `trackRequests` need. |
 
 ## `plautus/perf`
 
@@ -2186,7 +2213,8 @@ and loads nothing else.
 It also exports, as the root does: [`AlignedOptions`](#alignedoptions),
 [`audit`](#audit), [`AxeOptions`](#axeoptions),
 [`configure`](#configure), [`ContrastOptions`](#contrastoptions),
-[`hold`](#hold), [`HoldStillOptions`](#holdstilloptions),
+[`FeedbackOptions`](#feedbackoptions), [`hold`](#hold),
+[`HoldStillOptions`](#holdstilloptions),
 [`PageOverflowOptions`](#pageoverflowoptions),
 [`PitchOptions`](#pitchoptions),
 [`ProximityOptions`](#proximityoptions),

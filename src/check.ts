@@ -26,7 +26,7 @@ import {
 } from "./report.ts";
 import { isRuleJob, readLayoutShift } from "./rules-page.ts";
 import { audit, type RuleFinding, type RuleName, RULES } from "./rules.ts";
-import { settlePage } from "./settle.ts";
+import { settlePage, trackRequests } from "./settle.ts";
 import { didYouMean } from "./suggest.ts";
 import { type SweepAxis, type SweepPage, toVariant } from "./sweep.ts";
 import {
@@ -150,6 +150,7 @@ function effectiveVariants(
 /** A sweep page that can open the URL it checks. */
 interface CheckPage extends SweepPage {
   goto(url: string): Promise<unknown>;
+  addInitScript(script: string): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -451,6 +452,10 @@ async function collectJob(
 ): Promise<Collected> {
   const page = await openPage();
   try {
+    // `feedback` holds the requests the page sends as it loads, so
+    // they're tracked from before it opens.
+    if (entries.some((entry) => entry.rule === "feedback"))
+      await trackRequests(page);
     try {
       await page.goto(url);
     } catch (error) {

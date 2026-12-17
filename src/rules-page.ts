@@ -8,6 +8,7 @@ import type { AxeSweepOptions } from "./a11y.ts";
 import type {
   AlignedOptions,
   ContrastOptions,
+  FeedbackOptions,
   HoldStillOptions,
   PageOverflowOptions,
   PitchOptions,
@@ -65,14 +66,15 @@ export type RuleName =
   | "touch"
   | "contrast"
   | "tabular"
+  | "feedback"
   | "axe";
 
 // The rules a page can't hold in one evaluate: a state forced through
-// DevTools, Tab pressed, time let pass between two reads, or axe-core
-// loaded from the node side. Each runs in steps, and takes its marks
-// off when done.
+// DevTools, Tab pressed, time let pass between two reads, requests
+// waited out, or axe-core loaded from the node side. Each runs in
+// steps, and takes its marks off when done.
 export type SteppedRule =
-  "states" | "focus" | "still" | "order" | "touch" | "axe";
+  "states" | "focus" | "still" | "order" | "touch" | "feedback" | "axe";
 
 const STEPPED = new Set<RuleName>([
   "states",
@@ -80,6 +82,7 @@ const STEPPED = new Set<RuleName>([
   "still",
   "order",
   "touch",
+  "feedback",
   "axe",
 ]);
 
@@ -137,6 +140,7 @@ const OWN_KEYS: { readonly [R in RuleName]: readonly OwnKey<R>[] } = {
   touch: ["max"],
   contrast: ["minRatio"],
   tabular: ["include"],
+  feedback: ["within", "include"],
   axe: [
     "tags",
     "runOnly",
@@ -194,6 +198,7 @@ export type AnyRuleOptions = Partial<AlignedOptions> &
   ContrastOptions &
   TabularOptions &
   ShiftOptions &
+  FeedbackOptions &
   AxeSweepOptions;
 
 // A job built from checked data, such as a parsed config entry, whose
@@ -3412,6 +3417,7 @@ export async function measureRules(
       case "still":
       case "order":
       case "touch":
+      case "feedback":
         throw new Error(`plautus: ${rule} runs in steps`);
     }
   };

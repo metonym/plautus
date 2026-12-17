@@ -66,6 +66,7 @@ export type {
   AlignedOptions,
   AxeOptions,
   ContrastOptions,
+  FeedbackOptions,
   HoldStillOptions,
   PageOverflowOptions,
   PitchOptions,
@@ -105,7 +106,7 @@ export type {
   TrackTimersOptions,
   TrackTimersPage,
 } from "./settle.ts";
-export { settle, trackTimers } from "./settle.ts";
+export { settle, trackRequests, trackTimers } from "./settle.ts";
 export type {
   SweepAxis,
   SweepContainer,
@@ -114,6 +115,7 @@ export type {
   SweepOptions,
   SweepPage,
   SweepReport,
+  SweepRoute,
   SweepRule,
   SweepSetting,
   SweepStart,

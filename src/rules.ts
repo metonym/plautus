@@ -32,7 +32,7 @@ import {
   type SteppedRule,
   unreadKey,
 } from "./rules-page.ts";
-import { settlePage } from "./settle.ts";
+import { readRequests, settlePage, urlPattern } from "./settle.ts";
 
 export type { RuleEdge, RuleName } from "./rules-page.ts";
 
@@ -194,6 +194,13 @@ export const RULES: Readonly<Record<RuleName, RulePrinciple>> = {
     source:
       "The Elements of Typographic Style (Bringhurst, 1992), https://practicaltypography.com/alternate-figures.html",
     why: "digits of one width line up by place value down a column, and a number that changes in place keeps its width",
+  },
+  feedback: {
+    name: "Feedback",
+    principle: "response time limits, WCAG 4.1.3",
+    source:
+      "Response Times: The 3 Important Limits (Nielsen, 1993), https://www.nngroup.com/articles/response-times-3-important-limits/, https://www.w3.org/WAI/WCAG22/Understanding/status-messages",
+    why: "past a tenth of a second a wait stops feeling instant, and a page that shows nothing while it waits looks broken, so people click again or leave",
   },
   axe: {
     name: "Accessible to everyone",
@@ -416,6 +423,22 @@ export interface ShiftOptions extends RuleDefaults {
   readonly maxShift?: number;
 }
 
+/** Options for the `feedback` rule. */
+export interface FeedbackOptions extends RuleDefaults {
+  /**
+   * How soon, in ms, the page must show it is busy once a request
+   * starts; a request that ends sooner needs nothing shown. Default
+   * 100, the limit for a response to feel instant.
+   */
+  readonly within?: number;
+  /**
+   * The requests to hold, as a URL glob or several, as `/api/*`; one
+   * that starts with `/` matches the path on any origin. Default every
+   * fetch and XMLHttpRequest.
+   */
+  readonly include?: string | readonly string[];
+}
+
 /** Options for the `aligned` rule. */
 export interface AlignedOptions extends RuleDefaults {
   /** The edge the elements share. */
@@ -476,6 +499,7 @@ export interface RuleOptionsByName {
   readonly touch: TouchOptions;
   readonly contrast: ContrastOptions;
   readonly tabular: TabularOptions;
+  readonly feedback: FeedbackOptions;
   readonly axe: AxeOptions;
 }
 
@@ -577,6 +601,15 @@ function isScope(value: unknown): value is RuleScope {
 // default most.
 const GOOD_SHIFT = 0.1;
 
+// invariant: the response time that still feels instant (Nielsen,
+// 1993), the `feedback` rule's default `within`.
+const INSTANT_MS = 100;
+
+// A cap on the wait for requests in flight, so a long poll or a
+// stream can't hold `feedback` open; one still running then is held as
+// it stands.
+const FEEDBACK_TIMEOUT_MS = 10_000;
+
 // Tokens cross into the page as CSS values, since only the page can
 // compute them: a bare number is px for a font size and a ratio for a
 // line height, as CSS reads one.
@@ -618,6 +651,21 @@ function request(
   )
     throw new Error(
       `plautus: ${rule}: maxShift is a layout shift score, 0 or more, not ${options.maxShift}`,
+    );
+  if (
+    options.within !== undefined &&
+    !(Number.isFinite(options.within) && options.within >= 0)
+  )
+    throw new Error(
+      `plautus: ${rule}: within is how soon in ms the page shows it is busy, 0 or more, not ${options.within}`,
+    );
+  if (
+    rule === "feedback" &&
+    options.include !== undefined &&
+    [options.include].flat().some((glob) => glob === "")
+  )
+    throw new Error(
+      `plautus: ${rule}: include takes URL globs, as /api/*, and one is empty`,
     );
   return {
     rule,
@@ -1442,6 +1490,55 @@ async function holdStill(steps: Steps): Promise<RuleResult> {
   return { checked: before.length, problems, summary: "elements", hover: [] };
 }
 
+const ms = (n: number): string => `${count(Math.round(n))} ms`;
+
+// Waits out the requests `trackRequests` saw since the last hold, then
+// holds each that ran at least `within` ms to the page having shown it
+// was busy by `within` ms after it started. Timed in the page, from
+// the tracker's own timestamps, so a slow evaluate can't move them.
+async function holdFeedback(steps: Steps): Promise<RuleResult> {
+  const within = steps.options.within ?? INSTANT_MS;
+  const include = [steps.options.include ?? []].flat().map(urlPattern);
+  const read = await readRequests(steps.page, FEEDBACK_TIMEOUT_MS);
+  if (read === null)
+    throw new Error(
+      "plautus: feedback holds the requests trackRequests(page) tracks; call it before the action, or sweep with slow, offline or fail=<glob>",
+    );
+  const held = read.requests.filter(
+    (request) =>
+      include.length === 0 ||
+      include.some((pattern) => pattern.test(request.url)),
+  );
+  const problems: RuleProblem[] = [];
+  for (const request of held) {
+    const ran = (request.end ?? read.now) - request.start;
+    if (ran < within) continue;
+    const path = URL.canParse(request.url)
+      ? new URL(request.url).pathname
+      : request.url;
+    const took =
+      request.end === null
+        ? `still running after ${ms(ran)}`
+        : `ran ${ms(ran)}`;
+    // The path leads, since every finding's message starts with what
+    // it names, and a report prints it once.
+    const name = `${path}: ${request.method}`;
+    if (request.busy === null)
+      problems.push({
+        kind: "no busy state",
+        path,
+        message: `${name} ${took}, and nothing showed the page was busy`,
+      });
+    else if (request.busy - request.start > within)
+      problems.push({
+        kind: "late busy state",
+        path,
+        message: `${name} ${took}, and busy showed after ${ms(request.busy - request.start)}, past ${ms(within)}`,
+      });
+  }
+  return { checked: held.length, problems, summary: "requests", hover: [] };
+}
+
 function runSteps(rule: SteppedRule, steps: Steps): Promise<RuleResult> {
   switch (rule) {
     case "states":
@@ -1454,6 +1551,8 @@ function runSteps(rule: SteppedRule, steps: Steps): Promise<RuleResult> {
       return holdStill(steps);
     case "touch":
       return workOnTouch(steps);
+    case "feedback":
+      return holdFeedback(steps);
     case "axe":
       return sweepAxe(steps);
   }
@@ -1550,6 +1649,11 @@ async function collect(
   if (rule === "axe" && !(isPage(scope) && !isLocator(scope)))
     throw new Error(
       "plautus: axe runs on a page; scope it with include instead",
+    );
+  // A request belongs to the page, and so does what shows it busy.
+  if (rule === "feedback" && !(isPage(scope) && !isLocator(scope)))
+    throw new Error(
+      "plautus: feedback holds the page's requests; hold the page, and pick requests with include",
     );
   const settings = resolve(suite.defaults, options);
   const locator = toLocator(scope);
@@ -1853,6 +1957,8 @@ function verdict(
       return `${count(n)} of ${plural(checked, "text element")} too low in contrast`;
     case "tabular":
       return `${count(n)} of ${plural(checked, "number")} without tabular figures`;
+    case "feedback":
+      return `${count(n)} of ${plural(checked, "request")} showed no busy state within ${options.within ?? INSTANT_MS} ms`;
     case "axe": {
       const rules = new Set(findings.map((f) => f.kind)).size;
       return `${plural(n, "node")} ${n === 1 ? "breaks" : "break"} ${plural(rules, "axe rule")}`;
@@ -1903,6 +2009,8 @@ const LEAST: Readonly<Record<RuleName, number>> = {
   touch: 1,
   contrast: 1,
   tabular: 1,
+  // A page that sent nothing had nothing to show busy for, and holds.
+  feedback: 0,
   // A sweep without axe-core, allowed by allowMissing, checks nothing
   // and passes; one that ran checks at least a rule.
   axe: 0,

@@ -7,7 +7,8 @@ values from the design tokens, edges that line up, groups set apart,
 rows at one pitch, text that fits and reads, numbers that line up,
 content that survives longer text and larger type,
 controls nothing covers, focus a keyboard user can see,
-boxes that hold still, a layout that doesn't jump, and sharp images.
+boxes that hold still, a layout that doesn't jump,
+a page that shows it's busy while it waits, and sharp images.
 Each rule measures geometry and computed styles in the page,
 and a failure names each element by a short CSS path with the numbers
 it measured.
@@ -74,6 +75,7 @@ since it would otherwise do nothing.
 | Stability              | `states`    | yes, Chromium    |
 | Stability              | `still`     | yes              |
 | Stability              | `shift`     | opt-in, Chromium |
+| Feedback               | `feedback`  | opt-in           |
 | Fidelity               | `images`    | yes              |
 | Accessible to everyone | `axe`       | with `--axe`     |
 
@@ -604,6 +606,75 @@ await page.emulateMedia({ reducedMotion: "reduce" });
 await expect(page).toHold("motion");
 ```
 
+## Feedback
+
+A person waiting on the network sees the page is working:
+past a tenth of a second a response stops feeling instant,
+and a page that shows nothing looks broken, so people click again.
+Sources:
+[Response Times: The 3 Important Limits](https://www.nngroup.com/articles/response-times-3-important-limits/)
+(Nielsen, 1993),
+[WCAG 4.1.3 Status Messages](https://www.w3.org/WAI/WCAG22/Understanding/status-messages).
+
+`toHold("feedback", { within, include })` holds each fetch
+and XMLHttpRequest the page sent since `trackRequests(page)`,
+or since the last `feedback` hold.
+It waits a frame at a time until none is in flight, for 10 s at most,
+and holds one still running then as it stands.
+A request that ran at least `within` ms (default 100) fails
+unless the page showed it was busy within `within` ms of its start:
+a shown element with `aria-busy="true"`,
+a `role="progressbar"` or a `<progress>`,
+or a shown `role="status"` or `aria-live` region whose text changed
+while it ran.
+It fails naming the request's path and method, how long it ran,
+and that nothing showed busy (`no busy state`),
+or how late busy showed (`late busy state`).
+The page times it all itself, from a script `trackRequests` adds,
+which reads the indicators when a request starts and on each mutation,
+so a slow test process can't move the numbers.
+`include` takes a URL glob or several, as `/api/*`,
+where `*` stays within a path segment and `**` crosses them,
+and a glob that starts with `/` matches that path on any origin.
+A page that sent nothing holds.
+It holds the page, not a locator.
+
+Locally a request ends before anyone would wait on it,
+so sweep the page under the `slow` [token](#sweeps),
+which tracks requests itself, with `open`, so the page loads,
+and sends its requests, under it.
+A test outside a sweep calls `trackRequests(page)` before the action,
+as `trackTimers` is called, and slows the network its own way,
+as a `page.route` that waits before it answers.
+An indicator that shows before the request counts too,
+and one inside a shadow root or a frame isn't seen.
+Under statius's clock, call `trackRequests` before `freeze`,
+so its times come from the real clock.
+
+```ts
+import { sweep, trackRequests } from "plautus";
+
+await sweep(page, {
+  name: "orders",
+  rules: ["feedback"],
+  variants: ["slow"],
+  open: (page) => page.goto("/orders"),
+});
+
+await trackRequests(page);
+await page.getByRole("button", { name: "Load" }).click();
+await expect(page).toHold("feedback");
+```
+
+```text
+✗ 1 of 1 request showed no busy state within 100 ms
+
+  /api/data: GET ran 2,004 ms, and nothing showed the page was busy
+
+  past a tenth of a second a wait stops feeling instant, and a page that shows nothing while it waits looks broken, so people click again or leave
+  Feedback (response time limits, WCAG 4.1.3)
+```
+
 ## Fidelity
 
 An image at its own pixels: an upscaled image blurs,
@@ -637,8 +708,8 @@ The rules run on Chromium and WebKit, the browsers statius launches.
 | `shift`              | yes      | no: WebKit has no Layout Instability API, and it fails saying so                   |
 
 A sweep's baseline is per browser, and its axes are tested on Chromium;
-`nofonts`, `scrollbars`, `print`, `cjk`,
-`emoji` and `bidi` on WebKit too.
+`nofonts`, `scrollbars`, `print`, `cjk`, `emoji`, `bidi`, `slow`,
+`offline` and `fail=` on WebKit too.
 
 ## Shadow trees and frames
 
@@ -726,6 +797,9 @@ several to a string:
 | `scrollbars`         | classic 15 px scrollbars, as Windows and Linux draw them, on each box that scrolls; on the window too in WebKit, not in Chromium             |
 | `print`              | print media, as a page prints or saves to PDF                                                                                                |
 | `coarse`             | a touch screen's `(pointer: coarse)` and `(hover: none)`, through DevTools, so Chromium only; elsewhere it fails saying so                   |
+| `slow`               | every request, the document's too, answered 2,000 ms late, as DevTools' Slow 3G preset adds, through a route on the page                    |
+| `offline`            | the browser offline once the page opened, so `navigator.onLine` is false, the `offline` event fires and requests fail                        |
+| `fail=/api/*`        | the requests whose URL matches the glob answered 500 at once, so the page shows its error state; named `fail-api`                            |
 | `default`            | nothing: the page as it opens                                                                                                                |
 
 A variant is named by its settings, as `1280-forced` or `1280-zoom-200`.
@@ -740,6 +814,13 @@ and so does a variant that sets one axis twice.
 so they share one axis and a variant takes one of them;
 code, form values and text with no letter in it, such as a number,
 keep their own.
+`slow`, `offline` and `fail=<glob>` share a network axis the same way.
+Each tracks requests for `feedback`,
+and its reset takes its route off or the browser back online;
+the tracking stays.
+`slow` and `fail=` set a route ahead of the page's own,
+so a route a test set before it isn't reached while it holds.
+`fail=` takes no space in its glob, and an empty one fails.
 
 Each axis lists the rules it can change,
 and a variant reruns a rule only when it sets one of those axes
@@ -757,15 +838,15 @@ The rules default to `overflow`, `borders`, `fits`, `ring`, `clickable`,
 `target`, `readable`, `scroll`, `images` and `motion`;
 `ring` counts each composite widget (a listbox, grid, tablist or menu)
 on its own.
-`tokens`, `spacing`, `tabular`, `shift`, `focus`, `touch`, `states`,
-`still` and `order` run when listed,
+`tokens`, `spacing`, `tabular`, `shift`, `feedback`, `focus`, `touch`,
+`states`, `still` and `order` run when listed,
 in the sweep's `rules` or a variant's,
 `tokens` with its tokens in the rule's `options`,
 as `{ rule: "tokens", options: { colors } }`.
 Those that drive the page between reads
-(`focus`, `touch`, `states`, `still`, `order`) run after the rest,
-whatever the listed order, so a menu one leaves open can't change what
-the others find.
+(`focus`, `touch`, `states`, `still`, `order`, `feedback`) run after the
+rest, whatever the listed order, so a menu one leaves open can't change
+what the others find.
 `shift` runs before all of them, once: no token lists it,
 since a setting applied to a settled page moves the page itself,
 and it waits for the first variant that sets nothing after the

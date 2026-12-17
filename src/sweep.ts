@@ -31,7 +31,12 @@ import {
   type RulesCdpSession,
   type RulesPage,
 } from "./rules.ts";
-import { settlePage } from "./settle.ts";
+import {
+  settlePage,
+  trackRequests,
+  type TrackTimersPage,
+  urlPattern,
+} from "./settle.ts";
 import { didYouMean } from "./suggest.ts";
 
 /** The slice of a page a sweep drives. */
@@ -45,6 +50,30 @@ export interface SweepPage extends RulesPage {
     readonly colorScheme?: "light" | "dark" | "no-preference" | null;
     readonly forcedColors?: "active" | "none" | null;
     readonly reducedMotion?: "reduce" | "no-preference" | null;
+  }): Promise<void>;
+  /** The `slow` and `fail=<glob>` settings route requests through it. */
+  route?(url: RegExp, handler: (route: SweepRoute) => unknown): Promise<void>;
+  /** Takes a route `slow` or `fail=<glob>` set back off. */
+  unroute?(
+    url: RegExp,
+    handler?: (route: SweepRoute) => unknown,
+  ): Promise<void>;
+  /** The network settings track requests through it, for `feedback`. */
+  addInitScript?(script: string): Promise<void>;
+  /** The `offline` setting takes the browser offline through it. */
+  context?(): {
+    newCDPSession(page: RulesPage): Promise<RulesCdpSession>;
+    setOffline?(offline: boolean): Promise<void>;
+  };
+}
+
+/** The slice of a routed request the network sweep settings answer. */
+export interface SweepRoute {
+  continue(): Promise<void>;
+  fulfill(options: {
+    readonly status?: number;
+    readonly contentType?: string;
+    readonly body?: string;
   }): Promise<void>;
 }
 
@@ -95,15 +124,19 @@ export interface SweepAxis {
  * `dark`, `light`, `rtl`, `ltr`, `calm` (reduced motion), `nofonts`
  * (the fallback fonts, as when web fonts fail to load), `scrollbars`
  * (classic 15 px scrollbars), `print` (print media), `coarse` (a touch
- * screen's coarse pointer and no hover, Chromium only), or `default`,
- * the page as it is. A string of several, space-separated, sets
- * each: `"1280 forced"`.
+ * screen's coarse pointer and no hover, Chromium only), `slow` (every
+ * request answers 2 s late, as a slow mobile network does), `offline`
+ * (the browser offline once the page opened), `fail=<glob>` (requests
+ * whose URL matches answer 500, as `fail=/api/*`), or `default`, the
+ * page as it is. A string of several, space-separated,
+ * sets each: `"1280 forced"`.
  */
 export type SweepToken =
   | (typeof SWEEP_TOKENS)[number]
   | `${number}`
   | `${number}x${number}`
-  | `zoom=${number}`;
+  | `zoom=${number}`
+  | `fail=${string}`;
 
 /** A container's width, as a container query or a resizable pane sees it. */
 export interface SweepContainer {
@@ -925,6 +958,152 @@ function sweepCoarse(): SweepAxis {
   };
 }
 
+// A network setting reruns the layout rules, since a page lays out its
+// loading and error states, and `feedback`, since it sets how long the
+// page waits.
+const NETWORK_RULES: readonly RuleName[] = [...LAYOUT_RULES, "feedback"];
+
+// DevTools' Slow 3G preset adds 2,000 ms to each response, so `slow`
+// does too.
+const SLOW_MS = 2000;
+
+const EVERY_URL = /.*/;
+
+// The network setting in force, kept on the page object, since a
+// route and the offline state outlive a navigation: its token, and
+// how to undo it.
+const NETWORK = Symbol.for("plautus.network");
+
+interface NetworkState {
+  readonly token: string;
+  undo(): Promise<void>;
+}
+
+function isNetworkState(value: unknown): value is NetworkState {
+  return (
+    typeof Reflect.get(Object(value), "token") === "string" &&
+    typeof Reflect.get(Object(value), "undo") === "function"
+  );
+}
+
+async function networkOff(page: SweepPage): Promise<void> {
+  const state: unknown = Reflect.get(page, NETWORK);
+  if (!isNetworkState(state)) return;
+  Reflect.deleteProperty(page, NETWORK);
+  await state.undo();
+}
+
+function canTrack(page: SweepPage): page is SweepPage & TrackTimersPage {
+  return typeof page.addInitScript === "function";
+}
+
+// The tracker `feedback` reads, which a network setting installs so a
+// sweep holds what the page showed with no setup.
+async function trackSweepRequests(page: SweepPage, why: string): Promise<void> {
+  if (!canTrack(page))
+    throw new Error(
+      `plautus: ${why} tracks requests through the page's addInitScript, and this page has none`,
+    );
+  await trackRequests(page);
+}
+
+// Routes the requests `pattern` matches to `handler`, on the page, so
+// the route goes with the page and a reset takes it off.
+async function routed(
+  page: SweepPage,
+  token: string,
+  pattern: RegExp,
+  handler: (route: SweepRoute) => unknown,
+): Promise<() => Promise<void>> {
+  if (!page.route || !page.unroute)
+    throw new Error(
+      `plautus: the ${token} sweep setting answers requests through the page's route, and this page has none`,
+    );
+  await page.route(pattern, handler);
+  return async () => {
+    await page.unroute?.(pattern, handler);
+  };
+}
+
+// One network setting: a network axis, so two can't combine. Setting
+// one first undoes another a variant before left, since a route or
+// the offline state outlives the variant that set it.
+function sweepNetwork(
+  token: string,
+  name: string,
+  when: "before-open" | "after-open",
+  set: (page: SweepPage) => Promise<() => Promise<void>>,
+): SweepAxis {
+  return {
+    axis: "network",
+    name,
+    rules: NETWORK_RULES,
+    when,
+    apply: async (page) => {
+      const state: unknown = Reflect.get(page, NETWORK);
+      if (isNetworkState(state) && state.token === token) return;
+      await networkOff(page);
+      await trackSweepRequests(page, `the ${token} sweep setting`);
+      const undo = await set(page);
+      Reflect.set(page, NETWORK, { token, undo });
+    },
+    reset: networkOff,
+  };
+}
+
+// A slow mobile network: every request, the document's too, answers
+// `SLOW_MS` late. The wait is the route's, modelling latency, so it
+// holds in every engine and nothing in the test sleeps.
+function sweepSlow(): SweepAxis {
+  return sweepNetwork("slow", "slow", "before-open", (page) =>
+    routed(page, "slow", EVERY_URL, async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, SLOW_MS));
+      await route.continue().catch(() => undefined);
+    }),
+  );
+}
+
+// Offline once the page opened, as a train enters a tunnel: the
+// browser's own offline state, so `navigator.onLine` is false, the
+// `offline` event fires, and every request fails. Set after the page
+// opens, since an offline browser can't open it.
+function sweepOffline(): SweepAxis {
+  return sweepNetwork("offline", "offline", "after-open", async (page) => {
+    const context = page.context?.();
+    const setOffline = context?.setOffline?.bind(context);
+    if (!setOffline)
+      throw new Error(
+        "plautus: the offline sweep setting takes the browser offline through the page's context().setOffline, and this page has none",
+      );
+    await setOffline(true);
+    return async () => {
+      await setOffline(false);
+    };
+  });
+}
+
+// The requests whose URL matches `glob` answer 500 at once, as a
+// failing backend does, so the page shows its error state.
+function sweepFail(glob: string): SweepAxis {
+  const token = `fail=${glob}`;
+  const slug =
+    glob
+      .toLowerCase()
+      .match(/[a-z\d]+/g)
+      ?.join("-") ?? "all";
+  return sweepNetwork(token, `fail-${slug}`, "before-open", (page) =>
+    routed(page, token, urlPattern(glob), async (route) => {
+      await route
+        .fulfill({
+          status: 500,
+          contentType: "application/json",
+          body: '{"error":"Internal Server Error"}',
+        })
+        .catch(() => undefined);
+    }),
+  );
+}
+
 interface Variant {
   readonly name: string;
   readonly axes: readonly SweepAxis[];
@@ -951,6 +1130,8 @@ const SWEEP_TOKENS = [
   "scrollbars",
   "print",
   "coarse",
+  "slow",
+  "offline",
 ] as const;
 
 // One token's axes: none for `default`, since it is the page as it is.
@@ -960,6 +1141,14 @@ export function axesOfToken(token: string): SweepAxis[] {
   if (size) return [sweepWidth(Number(size[1]), { height: Number(size[2]) })];
   const zoom = /^zoom=(\d+(?:\.\d+)?)$/.exec(token);
   if (zoom) return [sweepTextZoom(Number(zoom[1]))];
+  if (token === "fail" || token.startsWith("fail=")) {
+    const glob = token.slice("fail=".length);
+    if (glob === "")
+      throw new Error(
+        `plautus: fail takes a URL glob after =, as fail=/api/*, not ${JSON.stringify(token)}`,
+      );
+    return [sweepFail(glob)];
+  }
   switch (token) {
     case "default":
       return [];
@@ -993,9 +1182,13 @@ export function axesOfToken(token: string): SweepAxis[] {
       return [sweepPrint()];
     case "coarse":
       return [sweepCoarse()];
+    case "slow":
+      return [sweepSlow()];
+    case "offline":
+      return [sweepOffline()];
     default:
       throw new Error(
-        `plautus: a sweep setting is a width in px, a size as <width>x<height>, zoom=<factor>, or one of ${SWEEP_TOKENS.join(", ")}, not ${JSON.stringify(token)}${didYouMean(token, [...SWEEP_TOKENS])}`,
+        `plautus: a sweep setting is a width in px, a size as <width>x<height>, zoom=<factor>, fail=<glob>, or one of ${SWEEP_TOKENS.join(", ")}, not ${JSON.stringify(token)}${didYouMean(token, [...SWEEP_TOKENS])}`,
       );
   }
 }
@@ -1163,6 +1356,10 @@ async function collectSweep<P extends SweepPage>(
   const ignore = options.ignore ?? [];
   const settle = options.settle ?? defaultSettle;
   const start: SweepStart = { viewport: page.viewportSize() };
+  // `feedback` reads the requests the tracker counts, so a sweep that
+  // holds it tracks them from the start.
+  if (rules.some((entry) => entry.rule === "feedback"))
+    await trackSweepRequests(page, "the feedback rule");
   const applied = new Map<string, SweepAxis>();
   const ran = rules.map(() => new Set<string>());
   const found = new Map<string, SweepEntry>();
@@ -1173,9 +1370,19 @@ async function collectSweep<P extends SweepPage>(
       applied.set(axis.axis, axis);
     }
   };
+  // An axis set before the page opens outlives the navigation, so one
+  // the next variant replaces only after the page opens goes first, or
+  // the page would open under it.
   const resetOthers = async (variant: Variant): Promise<void> => {
     for (const [family, axis] of applied) {
-      if (variant.axes.some((own) => own.axis === family)) continue;
+      const own = variant.axes.find((next) => next.axis === family);
+      if (
+        own &&
+        !(
+          own.when === "after-open" && (axis.when ?? "before-open") !== own.when
+        )
+      )
+        continue;
       await axis.reset(page, start);
       applied.delete(family);
     }

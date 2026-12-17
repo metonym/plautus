@@ -46,6 +46,7 @@ const RULE_KEYS = [
   "maxPx",
   "include",
   "maxShift",
+  "within",
   "max",
   "ms",
   "hidden",
@@ -513,6 +514,27 @@ function parseRule(
     problems.push(
       `${where}selector: shift scores the whole page's layout shift, so it takes no selector`,
     );
+  const within = options["within"];
+  if (
+    within !== undefined &&
+    !(typeof within === "number" && Number.isFinite(within) && within >= 0)
+  )
+    problems.push(`${where}within: expected a time in ms, 0 or more`);
+  // A request belongs to the page; `include` picks which ones.
+  if (ruleName === "feedback") {
+    if (selector !== undefined)
+      problems.push(
+        `${where}selector: feedback holds the page's requests, so it takes no selector; pick them with include`,
+      );
+    const include = options["include"];
+    if (
+      include !== undefined &&
+      ![include].flat().every((glob) => typeof glob === "string" && glob !== "")
+    )
+      problems.push(
+        `${where}include: expected a URL glob or a list of them, as /api/*`,
+      );
+  }
   // A key the rule doesn't read would do nothing, so it fails here.
   const own = ownKeys(ruleName);
   for (const key of Object.keys(options)) {

@@ -76,9 +76,17 @@ after the base variant: a width in px, a size as `1280x400`,
 `rtl` or `ltr`, `nofonts`
 (the fallback fonts, as when web fonts fail to load),
 `scrollbars` (classic 15 px scrollbars), `print` (print media),
-and `coarse` (a touch screen's coarse pointer and no hover).
-Several in one token set them together, as `--sweep "320 forced"`;
+`coarse` (a touch screen's coarse pointer and no hover),
+`slow` (every request answered 2 s late, as a slow mobile network),
+`offline` (the browser offline once the page opened),
+and `fail=<glob>`
+(requests whose URL matches answered 500, as `fail=/api/*`).
+Several in one token set them together,
+as `--sweep "320 forced"` or `--sweep "320 slow"`;
 a test's `sweep` takes the same tokens.
+With `--rule feedback`, check tracks each page's requests from before it
+opens, so `plautus check <url> --rule feedback --sweep "320 slow"` names
+each request the page showed nothing for while it waited.
 `--axe` also runs an axe-core sweep; it needs `bun add -d axe-core`.
 Chromium leases statius's daemon browser by default,
 so repeat checks skip the launch; `--no-daemon` launches
@@ -104,10 +112,11 @@ It is a budget of its own, apart from findings:
 neither `--budget` nor a baseline lets a shift through.
 `summary.cls` reports the budget, the worst shift, and `over`,
 each page and variant past it with its score.
-A width, color, motion, print or touch sweep reloads the page
-and is measured; a sweep applied after the page opens
+A width, color, motion, print, touch,
+`slow` or `fail=` sweep reloads the page and is measured;
+a sweep applied after the page opens
 (`rtl`, `ltr`, `pseudo`, `cjk`, `emoji`, `bidi`, `zoom`, `spacing`,
-`nofonts`, `scrollbars`) shares the default's mount
+`nofonts`, `scrollbars`, `offline`) shares the default's mount
 and moves the page itself, so it isn't.
 A `shift` entry in `rules` holds the same score as a finding,
 naming the elements that moved, on the same pages and variants.
