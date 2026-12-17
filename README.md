@@ -152,7 +152,7 @@ The pages ship in the package, under `node_modules/plautus/docs/`.
 - [Design rules](https://github.com/metonym/plautus/blob/master/docs/rules.md):
   alignment, proximity, rhythm, legibility, reflow, operability,
   stability and fidelity, by principle, and sweeps across widths,
-  themes, text spacing and long text
+  themes, text spacing, long text, fonts, networks and a page's cases
 - [Image comparison](https://github.com/metonym/plautus/blob/master/docs/images.md):
   `toMatchBaseline` on pixels, tolerance, masks, diff sheets
 - [Baselines on disk](https://github.com/metonym/plautus/blob/master/docs/baselines.md):
@@ -160,13 +160,13 @@ The pages ship in the package, under `node_modules/plautus/docs/`.
 - [Layout checks](https://github.com/metonym/plautus/blob/master/docs/layout.md):
   `[data-plautus]` nodes, snapshots, hashes, tolerance
 - [Accessibility checks](https://github.com/metonym/plautus/blob/master/docs/a11y.md):
-  contrast, axe, aria templates
+  contrast, axe, aria templates, what live regions announce
 - [Page capture](https://github.com/metonym/plautus/blob/master/docs/pages.md):
   settling, freezing, tall pages, host pages
 - [Performance gates](https://github.com/metonym/plautus/blob/master/docs/perf.md):
   frames, scrolling, interaction latency, memory
 - [Request order](https://github.com/metonym/plautus/blob/master/docs/request-order.md):
-  fast typing in order, the latest response shown
+  fast typing in order, the latest response shown, one send per action
 - [Clean runs](https://github.com/metonym/plautus/blob/master/docs/watch.md):
   console errors, uncaught exceptions and failed requests
   while a test runs
