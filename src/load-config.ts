@@ -47,6 +47,9 @@ const RULE_KEYS = [
   "include",
   "maxShift",
   "within",
+  "close",
+  "scrollLock",
+  "timeoutMs",
   "max",
   "ms",
   "hidden",
@@ -535,6 +538,29 @@ function parseRule(
         `${where}include: expected a URL glob or a list of them, as /api/*`,
       );
   }
+  // The dialog is what one trigger opens, so the selector names it.
+  if (ruleName === "dialog" && selector === undefined)
+    problems.push(
+      `${where}selector: dialog opens from its trigger, so it needs a selector naming that trigger`,
+    );
+  const close = options["close"];
+  if (close !== undefined && !(typeof close === "string" && close.trim()))
+    problems.push(
+      `${where}close: expected "Escape" or a selector for the control that closes the dialog`,
+    );
+  const scrollLock = options["scrollLock"];
+  if (scrollLock !== undefined && typeof scrollLock !== "boolean")
+    problems.push(`${where}scrollLock: expected true or false`);
+  const timeoutMs = options["timeoutMs"];
+  if (
+    timeoutMs !== undefined &&
+    !(
+      typeof timeoutMs === "number" &&
+      Number.isFinite(timeoutMs) &&
+      timeoutMs > 0
+    )
+  )
+    problems.push(`${where}timeoutMs: expected a time in ms, above 0`);
   // A key the rule doesn't read would do nothing, so it fails here.
   const own = ownKeys(ruleName);
   for (const key of Object.keys(options)) {

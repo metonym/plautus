@@ -20,6 +20,7 @@ import {
   isStepped,
   measureRules,
   type RuleBox,
+  type RuleDialog,
   type RuleEdge,
   type RuleLook,
   type RuleMark,
@@ -201,6 +202,13 @@ export const RULES: Readonly<Record<RuleName, RulePrinciple>> = {
     source:
       "Response Times: The 3 Important Limits (Nielsen, 1993), https://www.nngroup.com/articles/response-times-3-important-limits/, https://www.w3.org/WAI/WCAG22/Understanding/status-messages",
     why: "past a tenth of a second a wait stops feeling instant, and a page that shows nothing while it waits looks broken, so people click again or leave",
+  },
+  dialog: {
+    name: "Operability",
+    principle: "keyboard and focus management in modal dialogs",
+    source:
+      "WAI-ARIA Authoring Practices, Dialog (Modal) Pattern, https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/, https://www.w3.org/WAI/WCAG22/Understanding/focus-order, https://www.w3.org/WAI/WCAG22/Understanding/no-keyboard-trap",
+    why: "a dialog that leaves focus behind it, lets Tab wander out, can't be closed from the keyboard, or drops focus when it closes strands a keyboard or screen reader user on a page they can't see",
   },
   axe: {
     name: "Accessible to everyone",
@@ -439,6 +447,27 @@ export interface FeedbackOptions extends RuleDefaults {
   readonly include?: string | readonly string[];
 }
 
+/** Options for the `dialog` rule. */
+export interface DialogOptions extends RuleDefaults {
+  /**
+   * How the dialog closes: `"Escape"`, pressed with focus inside it,
+   * or a selector for the control to click, as `.bx--modal-close`,
+   * looked for inside the dialog first. Default `"Escape"`.
+   */
+  readonly close?: string;
+  /**
+   * Whether the page behind must not scroll while the dialog is open,
+   * tried with a wheel over the page outside it. Default `false`.
+   */
+  readonly scrollLock?: boolean;
+  /**
+   * How long, in ms, each wait lasts: for the dialog to show, for focus
+   * to move into it, for it to close, and for focus to come back.
+   * Default 1,000.
+   */
+  readonly timeoutMs?: number;
+}
+
 /** Options for the `aligned` rule. */
 export interface AlignedOptions extends RuleDefaults {
   /** The edge the elements share. */
@@ -500,6 +529,7 @@ export interface RuleOptionsByName {
   readonly contrast: ContrastOptions;
   readonly tabular: TabularOptions;
   readonly feedback: FeedbackOptions;
+  readonly dialog: DialogOptions;
   readonly axe: AxeOptions;
 }
 
@@ -548,7 +578,13 @@ export interface RulesPage {
     options?: { readonly timeout?: number; readonly polling?: number },
   ): Promise<unknown>;
   viewportSize(): { readonly width: number; readonly height: number } | null;
-  readonly mouse: { move(x: number, y: number): Promise<void> };
+  readonly mouse: {
+    move(x: number, y: number): Promise<void>;
+    /** The `dialog` rule clicks the control its `close` names. */
+    click?(x: number, y: number): Promise<void>;
+    /** The `dialog` rule's `scrollLock` wheels the page behind it. */
+    wheel?(deltaX: number, deltaY: number): Promise<void>;
+  };
   /** The `focus` and `order` rules press Tab. */
   readonly keyboard?: { press(key: string): Promise<void> };
   /** The `states` rule forces states through DevTools. */
@@ -605,6 +641,14 @@ const GOOD_SHIFT = 0.1;
 // 1993), the `feedback` rule's default `within`.
 const INSTANT_MS = 100;
 
+// The `dialog` rule's default `timeoutMs`, for each of its waits, since
+// a dialog's open and close transitions run a few hundred ms at most.
+const DIALOG_TIMEOUT_MS = 1000;
+
+// The `dialog` rule's wheel, in CSS px: more than a page's tolerance,
+// so an unlocked page moves past it.
+const WHEEL_PX = 200;
+
 // A cap on the wait for requests in flight, so a long poll or a
 // stream can't hold `feedback` open; one still running then is held as
 // it stands.
@@ -660,6 +704,20 @@ function request(
       `plautus: ${rule}: within is how soon in ms the page shows it is busy, 0 or more, not ${options.within}`,
     );
   if (
+    options.timeoutMs !== undefined &&
+    !(Number.isFinite(options.timeoutMs) && options.timeoutMs > 0)
+  )
+    throw new Error(
+      `plautus: ${rule}: timeoutMs is how long in ms each wait lasts, above 0, not ${options.timeoutMs}`,
+    );
+  if (
+    options.close !== undefined &&
+    (typeof options.close !== "string" || options.close.trim() === "")
+  )
+    throw new Error(
+      `plautus: ${rule}: close is "Escape" or a selector for the control that closes the dialog, not ${JSON.stringify(options.close)}`,
+    );
+  if (
     rule === "feedback" &&
     options.include !== undefined &&
     [options.include].flat().some((glob) => glob === "")
@@ -691,6 +749,12 @@ function request(
       ? { include: [options.include].flat().join(", ") }
       : {}),
     ...(rule === "shift" ? { maxShift: options.maxShift ?? GOOD_SHIFT } : {}),
+    ...(options.close === undefined || options.close === "Escape"
+      ? {}
+      : { close: options.close }),
+    ...(options.timeoutMs === undefined
+      ? {}
+      : { timeoutMs: options.timeoutMs }),
     hidden: settings.hidden.join(", "),
     unstableIds: settings.unstableIds?.source ?? "",
     unstableClasses: settings.unstableClasses?.source ?? "",
@@ -1539,6 +1603,219 @@ async function holdFeedback(steps: Steps): Promise<RuleResult> {
   return { checked: held.length, problems, summary: "requests", hover: [] };
 }
 
+// Opens the dialog from its trigger, focused and pressed with Enter as
+// a keyboard user opens it, and walks the round trip the
+// WAI-ARIA modal dialog pattern sets: focus moves in, Tab and
+// Shift+Tab stay in, the page behind is out of reach (and, with
+// `scrollLock`, holds still), `close` closes it, and focus comes back
+// to the trigger. Each check that ran counts, so a pass says how many.
+async function holdDialog(steps: Steps): Promise<RuleResult> {
+  const { page, options } = steps;
+  const keyboard = page.keyboard;
+  if (!keyboard)
+    throw new Error(
+      "plautus: dialog presses Tab and Escape, and needs the page's keyboard, page.keyboard",
+    );
+  const close = options.close ?? "Escape";
+  if (close !== "Escape" && !page.mouse.click)
+    throw new Error(
+      `plautus: dialog clicks ${close} to close it, and needs page.mouse.click`,
+    );
+  if (options.scrollLock === true && !page.mouse.wheel)
+    throw new Error(
+      "plautus: dialog's scrollLock wheels the page behind it, and needs page.mouse.wheel",
+    );
+  const timeoutMs = options.timeoutMs ?? DIALOG_TIMEOUT_MS;
+  // Each page-side wait is capped by the page's clock, which a test may
+  // hold, so the node caps it too.
+  const waitedRead = async (
+    work: Promise<RuleResult>,
+    step: string,
+  ): Promise<RuleDialog> => {
+    const result = await waited<RuleResult | null>(
+      work,
+      timeoutMs * 2 + 1000,
+      null,
+    );
+    if (!result?.dialog)
+      throw new Error(
+        `plautus: dialog's ${step} wait didn't end in ${ms(timeoutMs * 2 + 1000)}; a clock that holds the page's time stalls it`,
+      );
+    return result.dialog;
+  };
+  const read = async (step: RuleStep): Promise<RuleDialog> => {
+    const { dialog } = await stepOf(steps, step);
+    if (!dialog) throw new Error(`plautus: dialog's ${step} step read nothing`);
+    return dialog;
+  };
+  const problems: RuleProblem[] = [];
+  const done = (checked: number): RuleResult => ({
+    checked,
+    problems,
+    summary: "dialog checks",
+    hover: [],
+  });
+  const { marks = [], checked: found } = await stepOf(steps, "mark");
+  try {
+    const trigger = marks[0];
+    if (found !== 1 || trigger === undefined)
+      throw new Error(
+        `plautus: dialog opens from one trigger, and the locator matched ${plural(found, "element")}`,
+      );
+    const at = trigger.path;
+    // WebKit tabs only to fields, so the key is the one that brings
+    // focus back to the trigger, as the `focus` rule finds it.
+    const key = (await tabKey(steps, keyboard, 0)) ?? "Tab";
+    // Enter rather than a click, since WebKit on macOS doesn't focus
+    // a clicked button, so a page that gives focus back to whatever
+    // had it would get the page itself there and the trigger elsewhere.
+    await stepOf(steps, "focus", 0);
+    if (!(await read("within")).onTrigger) {
+      problems.push({
+        kind: "no dialog",
+        path: at,
+        message: `${at}: takes no focus, so a keyboard can't open the dialog`,
+      });
+      return done(1);
+    }
+    await keyboard.press("Enter");
+    const opened = await waitedRead(stepOf(steps, "opened"), "opened");
+    let checked = 1;
+    if (opened.path === "") {
+      problems.push({
+        kind: "no dialog",
+        path: at,
+        message: `${at}: Enter on it showed no role="dialog", role="alertdialog" or open <dialog> within ${ms(timeoutMs)}`,
+      });
+      return done(checked);
+    }
+    const dialog = opened.path;
+    checked++;
+    if (!opened.inside)
+      problems.push({
+        kind: "focus not moved",
+        path: dialog,
+        message: `${dialog}: opened, and focus stayed on ${opened.focus ?? "the page itself"}, outside it, for ${ms(timeoutMs)}`,
+      });
+    // A keyboard user starts where focus landed, else on the first stop.
+    const start = opened.start >= 0 ? opened.start : opened.stops > 0 ? 1 : -1;
+    if (start >= 0) {
+      checked++;
+      const presses = opened.stops + 1;
+      for (const name of ["Tab", "Shift+Tab"]) {
+        await stepOf(steps, "focus", start);
+        const press = key.replace("Tab", name);
+        const out = await tabOut(presses, async () => {
+          await keyboard.press(press);
+          return read("within");
+        });
+        if (out)
+          problems.push({
+            kind: "focus escapes",
+            path: dialog,
+            message: `${dialog}: ${name} ${out.n} of ${presses} took focus out of it, to ${out.to}`,
+          });
+      }
+    }
+    const behind = await read("behind");
+    checked++;
+    const reachable = behind.reachable;
+    if (reachable.length > 0)
+      problems.push({
+        kind: "background reachable",
+        path: dialog,
+        message: `${dialog}: open, and ${count(reachable.length)} of ${plural(behind.behind, "control")} behind it ${reachable.length === 1 ? "is" : "are"} neither inert, aria-hidden, nor under a modal <dialog>: ${reachable.slice(0, 3).join(", ")}${reachable.length > 3 ? `, and ${count(reachable.length - 3)} more` : ""}`,
+      });
+    if (options.scrollLock === true) {
+      checked++;
+      const scroll = behind.scroll;
+      if (scroll !== null && page.mouse.wheel) {
+        await page.mouse.move(scroll.x, scroll.y);
+        await page.mouse.wheel(0, scroll.dy * WHEEL_PX);
+        const after = await waitedRead(
+          page.locator(":root").evaluateAll(measureRules, {
+            ...steps.request,
+            step: "scrolled",
+            scrolledFrom: { top: scroll.top, left: scroll.left },
+          }),
+          "scrolled",
+        );
+        if (after.moved > steps.request.tolerance)
+          problems.push({
+            kind: "scroll not locked",
+            path: dialog,
+            message: `${dialog}: open, and a wheel over the page behind it scrolled the page ${px(after.moved)}`,
+          });
+      }
+    }
+    checked++;
+    if (close === "Escape") {
+      if (start >= 0 && !(await read("within")).inside)
+        await stepOf(steps, "focus", start);
+      await keyboard.press("Escape");
+    } else {
+      // Focused first, which scrolls it into view for the click.
+      if (opened.close >= 0) await stepOf(steps, "focus", opened.close);
+      const { boxes = [] } =
+        opened.close >= 0
+          ? await stepOf(steps, "rects", opened.close)
+          : { boxes: [] };
+      const self = boxes.find((box) => box.key === "self");
+      if (!self) {
+        problems.push({
+          kind: "not closed",
+          path: dialog,
+          message: `${dialog}: nothing matching ${close} showed to click, so it stays open`,
+        });
+        return done(checked);
+      }
+      await page.mouse.click?.(
+        (self.box.left + self.box.right) / 2,
+        (self.box.top + self.box.bottom) / 2,
+      );
+    }
+    const closed = await waitedRead(stepOf(steps, "closed"), "closed");
+    if (closed.shown) {
+      problems.push({
+        kind: "not closed",
+        path: dialog,
+        message: `${dialog}: still open ${ms(timeoutMs)} after ${close === "Escape" ? "Escape" : `a click on ${close}`}`,
+      });
+      return done(checked);
+    }
+    checked++;
+    if (closed.triggerShown && !closed.onTrigger)
+      problems.push({
+        kind: "focus not returned",
+        path: at,
+        message: `${at}: the dialog closed, and focus went to ${closed.focus ?? "the page itself"}, not back to it`,
+      });
+    else if (!closed.triggerShown && closed.focus === null)
+      problems.push({
+        kind: "focus not returned",
+        path: at,
+        message: `${at}: gone once the dialog closed, and focus fell to the page itself, not to an element on it`,
+      });
+    return done(checked);
+  } finally {
+    await stepOf(steps, "clear");
+  }
+}
+
+// Presses until focus lands on an element outside the dialog, at most
+// `presses` times. Focus on the page itself has gone to the browser's
+// own controls, as a native modal <dialog> lets it, and comes back.
+async function tabOut(
+  presses: number,
+  press: () => Promise<RuleDialog>,
+): Promise<{ readonly n: number; readonly to: string } | null> {
+  for (let n = 1; n <= presses; n++) {
+    const now = await press();
+    if (!now.inside && now.focus !== null) return { n, to: now.focus };
+  }
+  return null;
+}
+
 function runSteps(rule: SteppedRule, steps: Steps): Promise<RuleResult> {
   switch (rule) {
     case "states":
@@ -1553,6 +1830,8 @@ function runSteps(rule: SteppedRule, steps: Steps): Promise<RuleResult> {
       return workOnTouch(steps);
     case "feedback":
       return holdFeedback(steps);
+    case "dialog":
+      return holdDialog(steps);
     case "axe":
       return sweepAxe(steps);
   }
@@ -1649,6 +1928,13 @@ async function collect(
   if (rule === "axe" && !(isPage(scope) && !isLocator(scope)))
     throw new Error(
       "plautus: axe runs on a page; scope it with include instead",
+    );
+  // The dialog is what one trigger opens, so the scope is that trigger.
+  if (rule === "dialog" && !isLocator(scope))
+    throw new Error(
+      isPage(scope)
+        ? "plautus: dialog opens from its trigger; hold the trigger's locator, not the page"
+        : "plautus: dialog opens from one trigger; hold one locator, not several",
     );
   // A request belongs to the page, and so does what shows it busy.
   if (rule === "feedback" && !(isPage(scope) && !isLocator(scope)))
@@ -1959,6 +2245,10 @@ function verdict(
       return `${count(n)} of ${plural(checked, "number")} without tabular figures`;
     case "feedback":
       return `${count(n)} of ${plural(checked, "request")} showed no busy state within ${options.within ?? INSTANT_MS} ms`;
+    case "dialog":
+      return of((f) => f.kind === "no dialog") > 0
+        ? "No dialog opened"
+        : `${count(n)} of ${plural(checked, "dialog check")} failed`;
     case "axe": {
       const rules = new Set(findings.map((f) => f.kind)).size;
       return `${plural(n, "node")} ${n === 1 ? "breaks" : "break"} ${plural(rules, "axe rule")}`;
@@ -2011,6 +2301,7 @@ const LEAST: Readonly<Record<RuleName, number>> = {
   tabular: 1,
   // A page that sent nothing had nothing to show busy for, and holds.
   feedback: 0,
+  dialog: 1,
   // A sweep without axe-core, allowed by allowMissing, checks nothing
   // and passes; one that ran checks at least a rule.
   axe: 0,

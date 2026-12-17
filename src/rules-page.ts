@@ -8,6 +8,7 @@ import type { AxeSweepOptions } from "./a11y.ts";
 import type {
   AlignedOptions,
   ContrastOptions,
+  DialogOptions,
   FeedbackOptions,
   HoldStillOptions,
   PageOverflowOptions,
@@ -67,14 +68,22 @@ export type RuleName =
   | "contrast"
   | "tabular"
   | "feedback"
+  | "dialog"
   | "axe";
 
 // The rules a page can't hold in one evaluate: a state forced through
 // DevTools, Tab pressed, time let pass between two reads, requests
-// waited out, or axe-core loaded from the node side. Each runs in
-// steps, and takes its marks off when done.
+// waited out, a dialog opened and closed, or axe-core loaded from the
+// node side. Each runs in steps, and takes its marks off when done.
 export type SteppedRule =
-  "states" | "focus" | "still" | "order" | "touch" | "feedback" | "axe";
+  | "states"
+  | "focus"
+  | "still"
+  | "order"
+  | "touch"
+  | "feedback"
+  | "dialog"
+  | "axe";
 
 const STEPPED = new Set<RuleName>([
   "states",
@@ -83,6 +92,7 @@ const STEPPED = new Set<RuleName>([
   "order",
   "touch",
   "feedback",
+  "dialog",
   "axe",
 ]);
 
@@ -141,6 +151,7 @@ const OWN_KEYS: { readonly [R in RuleName]: readonly OwnKey<R>[] } = {
   contrast: ["minRatio"],
   tabular: ["include"],
   feedback: ["within", "include"],
+  dialog: ["close", "scrollLock", "timeoutMs"],
   axe: [
     "tags",
     "runOnly",
@@ -199,6 +210,7 @@ export type AnyRuleOptions = Partial<AlignedOptions> &
   TabularOptions &
   ShiftOptions &
   FeedbackOptions &
+  DialogOptions &
   AxeSweepOptions;
 
 // A job built from checked data, such as a parsed config entry, whose
@@ -229,7 +241,11 @@ export function unreadKey(rule: RuleName, options: object): string | undefined {
 // focused one, `boxes` reads every box, `shown` reads one element's
 // visibility and `focusShown` reads it after focusing the element,
 // `frame` reads a frame with each other stop it holds focused, and
-// `clear` takes the marks off.
+// `clear` takes the marks off. The `dialog` rule's own: `opened` waits
+// for the dialog its trigger opened and for focus to move into it,
+// `within` reads where focus is, `behind` reads what lies behind it,
+// `scrolled` waits to see whether the page behind scrolled, and
+// `closed` waits for it to close and for focus to come back.
 export type RuleStep =
   | "mark"
   | "focus"
@@ -239,6 +255,11 @@ export type RuleStep =
   | "shown"
   | "focusShown"
   | "frame"
+  | "opened"
+  | "within"
+  | "behind"
+  | "scrolled"
+  | "closed"
   | "clear";
 
 // The design tokens the `tokens` rule allows, as CSS values; `null` leaves
@@ -284,6 +305,12 @@ export interface RuleRequest {
   // `shift` reads without moving its mark, for `plautus check`'s
   // budget, so a `shift` rule in the same run measures the same load.
   readonly peek?: boolean;
+  // `dialog`: the selector of the control that closes it, when not
+  // Escape; how long each wait lasts; and where the page was scrolled
+  // before the wheel.
+  readonly close?: string;
+  readonly timeoutMs?: number;
+  readonly scrolledFrom?: { readonly top: number; readonly left: number };
 }
 
 /** What one finding names: `kind` and `path` stay put across runs. */
@@ -331,6 +358,43 @@ export interface RuleResult {
     readonly rest: RuleLook;
     readonly on: RuleLook;
   }[];
+  /** `dialog`: what the step read of the dialog and of focus. */
+  readonly dialog?: RuleDialog;
+}
+
+// What a `dialog` step reads, the same shape from every step so the
+// node side reads one: the dialog the trigger opened ("" until one
+// did), where focus is (null on the page itself), and what that step
+// measured besides.
+export interface RuleDialog {
+  readonly path: string;
+  readonly shown: boolean;
+  // Its Tab stops, marked 1 and up; the trigger is mark 0.
+  readonly stops: number;
+  // The marks of where focus landed on opening, and of the control
+  // `close` names, or -1.
+  readonly start: number;
+  readonly close: number;
+  readonly focus: string | null;
+  readonly inside: boolean;
+  readonly onTrigger: boolean;
+  // Still in the document and drawn, so focus can go back to it.
+  readonly triggerShown: boolean;
+  // `behind`: how many controls outside it were sampled, and the
+  // paths of those that still take focus and reach assistive tech.
+  readonly behind: number;
+  readonly reachable: readonly string[];
+  // `behind`: where to wheel the page from, and which way it can go;
+  // null when the document doesn't scroll at all.
+  readonly scroll: {
+    readonly top: number;
+    readonly left: number;
+    readonly x: number;
+    readonly y: number;
+    readonly dy: number;
+  } | null;
+  // `scrolled`: how far the document moved, in CSS px.
+  readonly moved: number;
 }
 
 export interface Box {
@@ -3162,12 +3226,270 @@ export async function measureRules(
       )
       .at(-1) ?? null;
 
+  // A second mark beside `data-plautus-mark`, since a dialog can be a
+  // Tab stop too: `seen` on one shown before the trigger was pressed,
+  // which the trigger can't have opened, and `open` on the one it did.
+  const DIALOG = "data-plautus-dialog";
+  const DIALOGS = 'dialog[open], [role="dialog"], [role="alertdialog"]';
+  // A dialog behind which this many controls take focus fails as
+  // surely as one behind which all do, so the sample stops here.
+  const BEHIND_SAMPLE = 50;
+  // A wheel scrolls within a few frames, so a page that hasn't moved
+  // by then is held still.
+  const WHEEL_FRAMES = 10;
+  const dialogTimeoutMs = request.timeoutMs ?? 1000;
+  const nothing = (): RuleResult => ({
+    checked: 0,
+    problems: [],
+    summary: "",
+    hover: [],
+  });
+  const nextFrame = (): Promise<number> =>
+    new Promise((done) => requestAnimationFrame(done));
+  const isOpen = (el: Element): boolean =>
+    el.isConnected && visible(el) && hasArea(el.getBoundingClientRect());
+  const openedDialog = (): Element | null =>
+    all(document.body).find((el) => el.getAttribute(DIALOG) === "open") ?? null;
+  // Through open shadow roots, since a web component's dialog holds
+  // focus inside its own tree; the page itself is no element.
+  const focusedEl = (): Element | null => {
+    let el = document.activeElement;
+    while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
+    return el && !isPage(el) ? el : null;
+  };
+  const tabStop = (el: Element): boolean =>
+    (el instanceof HTMLElement || el instanceof SVGElement) &&
+    el.tabIndex >= 0 &&
+    !el.matches(NO_FOCUS) &&
+    !el.matches(":disabled") &&
+    visible(el);
+  const dialogRead = (dialog: Element | null): RuleDialog => {
+    const focused = focusedEl();
+    const trigger = marked(0);
+    return {
+      path: dialog ? path(dialog) : "",
+      shown: dialog !== null && isOpen(dialog),
+      stops: 0,
+      start: -1,
+      close: -1,
+      focus: focused ? path(focused) : null,
+      inside:
+        dialog !== null && focused !== null && containsUp(dialog, focused),
+      onTrigger:
+        trigger !== null && focused !== null && containsUp(trigger, focused),
+      triggerShown: trigger !== null && trigger.isConnected && visible(trigger),
+      behind: 0,
+      reachable: [],
+      scroll: null,
+      moved: 0,
+    };
+  };
+
+  // The trigger is mark 0, so `focus` and `active` find it, and every
+  // dialog shown now is seen, since the trigger can't have opened it.
+  const dialogMarks = (): RuleResult => {
+    for (const el of all(document.body))
+      if (el.matches(DIALOGS) && isOpen(el)) el.setAttribute(DIALOG, "seen");
+    const [trigger] = roots;
+    if (roots.length !== 1 || !trigger)
+      return { ...nothing(), checked: roots.length };
+    trigger.setAttribute("data-plautus-mark", "0");
+    return {
+      ...nothing(),
+      checked: 1,
+      marks: [
+        {
+          id: 0,
+          path: path(trigger),
+          box: boxOf(trigger),
+          siblings: [],
+          look: null,
+          row: 0,
+          rtl: rtl(trigger),
+          field: false,
+        },
+      ],
+    };
+  };
+
+  // A frame at a time, each wait capped, since a dialog and the focus
+  // it takes often arrive a frame or a transition after the key. Of
+  // several, the outermost last in the document is taken, since that
+  // one is on top. Its Tab stops are marked 1 and up, and where focus
+  // landed and the control `close` names too, so later steps find them.
+  const dialogOpened = async (): Promise<RuleResult> => {
+    let deadline = performance.now() + dialogTimeoutMs;
+    let dialog: Element | null;
+    for (;;) {
+      const found = all(document.body).filter(
+        (el) => el.matches(DIALOGS) && !el.hasAttribute(DIALOG) && isOpen(el),
+      );
+      dialog =
+        found
+          .filter(
+            (el) =>
+              !found.some((other) => other !== el && containsUp(other, el)),
+          )
+          .at(-1) ?? null;
+      if (dialog || performance.now() >= deadline) break;
+      await nextFrame();
+    }
+    if (!dialog) return { ...nothing(), dialog: dialogRead(null) };
+    dialog.setAttribute(DIALOG, "open");
+    deadline = performance.now() + dialogTimeoutMs;
+    while (!dialogRead(dialog).inside && performance.now() < deadline)
+      await nextFrame();
+    const stops = all(dialog).filter(
+      (el) => tabStop(el) && !closestUp(el, "[inert]"),
+    );
+    for (const [at, el] of stops.entries())
+      el.setAttribute("data-plautus-mark", String(at + 1));
+    let next = stops.length + 1;
+    const markOf = (el: Element): number => {
+      const known = el.getAttribute("data-plautus-mark");
+      if (known !== null) return Number(known);
+      el.setAttribute("data-plautus-mark", String(next));
+      return next++;
+    };
+    const read = dialogRead(dialog);
+    const focused = focusedEl();
+    const start = read.inside && focused ? markOf(focused) : -1;
+    const selector = request.close;
+    let close = -1;
+    if (selector !== undefined) {
+      const within = (root: Element): Element | undefined =>
+        all(root).find((el) => el.matches(selector) && visible(el));
+      const control = within(dialog) ?? within(document.body);
+      if (control) close = markOf(control);
+    }
+    return {
+      ...nothing(),
+      checked: 1,
+      dialog: { ...read, stops: stops.length, start, close },
+    };
+  };
+
+  // Samples the controls outside the dialog: each must be inert,
+  // aria-hidden up its ancestry, or outside a modal <dialog> on top,
+  // or a keyboard or a screen reader still reaches it. Also reads
+  // where a wheel over the page behind lands, outside the dialog.
+  const dialogBehind = (): RuleResult => {
+    const dialog = openedDialog();
+    const read = dialogRead(dialog);
+    if (!dialog) return { ...nothing(), dialog: read };
+    const modal =
+      [...document.querySelectorAll("dialog")]
+        .filter((el) => el.matches(":modal"))
+        .at(-1) ?? null;
+    const blocked = (el: Element): boolean =>
+      closestUp(el, "[inert]") !== null ||
+      closestUp(el, '[aria-hidden="true"]') !== null ||
+      (modal !== null && !containsUp(modal, el));
+    const sample = all(document.body)
+      .filter(
+        (el) =>
+          tabStop(el) && !containsUp(dialog, el) && !containsUp(el, dialog),
+      )
+      .slice(0, BEHIND_SAMPLE);
+    const scroller = document.scrollingElement ?? document.documentElement;
+    const room = scroller.scrollHeight - scroller.clientHeight;
+    const box = dialog.getBoundingClientRect();
+    const corners: readonly (readonly [number, number])[] = [
+      [8, 8],
+      [8, innerHeight - 8],
+      [innerWidth - 24, 8],
+      [innerWidth - 24, innerHeight - 8],
+    ];
+    const [x, y] = corners.find(
+      ([cx, cy]) =>
+        cx < box.left || cx > box.right || cy < box.top || cy > box.bottom,
+    ) ?? [innerWidth / 2, innerHeight / 2];
+    return {
+      ...nothing(),
+      dialog: {
+        ...read,
+        behind: sample.length,
+        reachable: sample.filter((el) => !blocked(el)).map(path),
+        scroll:
+          room > 1
+            ? {
+                top: scroller.scrollTop,
+                left: scroller.scrollLeft,
+                x,
+                y,
+                dy: scroller.scrollTop < room - 1 ? 1 : -1,
+              }
+            : null,
+      },
+    };
+  };
+
+  // A few frames, since a wheel lands within them; once the document
+  // moved, it settles before it goes back, so a smooth scroll still
+  // running can't carry it off again.
+  const dialogScrolled = async (): Promise<RuleResult> => {
+    const scroller = document.scrollingElement ?? document.documentElement;
+    const from = request.scrolledFrom ?? {
+      top: scroller.scrollTop,
+      left: scroller.scrollLeft,
+    };
+    const moved = (): number =>
+      Math.abs(scroller.scrollTop - from.top) +
+      Math.abs(scroller.scrollLeft - from.left);
+    const deadline = performance.now() + dialogTimeoutMs;
+    for (
+      let frame = 0;
+      frame < WHEEL_FRAMES && moved() === 0 && performance.now() < deadline;
+      frame++
+    )
+      await nextFrame();
+    let last = moved();
+    if (last > 0) {
+      for (;;) {
+        await nextFrame();
+        const now = moved();
+        if (now === last || performance.now() >= deadline) break;
+        last = now;
+      }
+      last = moved();
+      scroller.scrollTo({
+        top: from.top,
+        left: from.left,
+        behavior: "instant",
+      });
+    }
+    return {
+      ...nothing(),
+      dialog: { ...dialogRead(openedDialog()), moved: last },
+    };
+  };
+
+  // Focus comes back to the trigger, or, once the trigger is gone, to
+  // any element in the page, often a frame or a transition after the
+  // dialog closes, so both are waited for.
+  const dialogClosed = async (): Promise<RuleResult> => {
+    const dialog = openedDialog();
+    let deadline = performance.now() + dialogTimeoutMs;
+    while (dialog && isOpen(dialog) && performance.now() < deadline)
+      await nextFrame();
+    if (dialog && isOpen(dialog))
+      return { ...nothing(), dialog: dialogRead(dialog) };
+    const back = (): boolean => {
+      const read = dialogRead(dialog);
+      return read.triggerShown ? read.onTrigger : read.focus !== null;
+    };
+    deadline = performance.now() + dialogTimeoutMs;
+    while (!back() && performance.now() < deadline) await nextFrame();
+    return { ...nothing(), dialog: dialogRead(dialog) };
+  };
+
   // Numbers the elements a stepped rule holds, so later steps find them
   // again: for `states` the scope's elements and the controls in them;
   // for `focus` and `order` what Tab reaches in the scope, up to `max`
   // when it is set.
   const markAll = (): RuleResult => {
     if (request.rule === "touch") return touchMarks();
+    if (request.rule === "dialog") return dialogMarks();
     const tabbable = request.rule === "focus" || request.rule === "order";
     if (tabbable && document.activeElement instanceof HTMLElement)
       document.activeElement.blur();
@@ -3224,7 +3546,14 @@ export async function measureRules(
     };
     switch (now) {
       case "frame":
+      case "opened":
+      case "scrolled":
+      case "closed":
         return empty;
+      case "within":
+        return { ...empty, dialog: dialogRead(openedDialog()) };
+      case "behind":
+        return dialogBehind();
       case "mark":
         return markAll();
       case "focus": {
@@ -3316,7 +3645,7 @@ export async function measureRules(
       }
       case "clear":
         for (const el of all(document.body))
-          for (const name of ["data-plautus-mark", WRAPS, FRAME])
+          for (const name of ["data-plautus-mark", WRAPS, FRAME, DIALOG])
             if (el.hasAttribute(name)) el.removeAttribute(name);
         if (
           (request.rule === "focus" || request.rule === "order") &&
@@ -3371,6 +3700,9 @@ export async function measureRules(
   };
 
   if (request.step === "frame") return frameLooks();
+  if (request.step === "opened") return dialogOpened();
+  if (request.step === "scrolled") return dialogScrolled();
+  if (request.step === "closed") return dialogClosed();
   if (request.step) return runStep(request.step);
 
   const runResting = async (rule: RuleName): Promise<RuleResult> => {
@@ -3418,6 +3750,7 @@ export async function measureRules(
       case "order":
       case "touch":
       case "feedback":
+      case "dialog":
         throw new Error(`plautus: ${rule} runs in steps`);
     }
   };

@@ -55,6 +55,9 @@ An option only some rules read
 (`ratio` and `items` for `proximity`, `tokensFile` and the token sets
 for `tokens`, `include` for `tabular`) is a config error on any other
 rule, as is a `ratio` of 0 or less.
+A `dialog` entry needs the `selector` of the trigger that opens it,
+as `{ rule: "dialog", selector: "#delete", scrollLock: true }`,
+so `--rule dialog` alone exits 2.
 A `--rule` flag adds a page-wide rule to the config's,
 and `--sweep` replaces the config's sweeps.
 

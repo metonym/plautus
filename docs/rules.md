@@ -7,8 +7,9 @@ values from the design tokens, edges that line up, groups set apart,
 rows at one pitch, text that fits and reads, numbers that line up,
 content that survives longer text and larger type,
 controls nothing covers, focus a keyboard user can see,
-boxes that hold still, a layout that doesn't jump,
-a page that shows it's busy while it waits, and sharp images.
+dialogs that hold focus and give it back, boxes that hold still,
+a layout that doesn't jump, a page that shows it's busy while it waits,
+and sharp images.
 Each rule measures geometry and computed styles in the page,
 and a failure names each element by a short CSS path with the numbers
 it measured.
@@ -72,6 +73,7 @@ since it would otherwise do nothing.
 | Operability            | `focus`     | yes              |
 | Operability            | `order`     | opt-in           |
 | Operability            | `touch`     | yes, Chromium    |
+| Operability            | `dialog`    | opt-in           |
 | Stability              | `states`    | yes, Chromium    |
 | Stability              | `still`     | yes              |
 | Stability              | `shift`     | opt-in, Chromium |
@@ -519,6 +521,82 @@ so this rule is opt-in, and no sweep runs it unless asked.
 
 ```ts
 await expect(page.locator("form")).toHold("order");
+```
+
+### Modal dialogs
+
+Keyboard and focus management in modal dialogs,
+as the WAI-ARIA Authoring Practices set it,
+with WCAG 2.4.3 Focus order and 2.1.2 No keyboard trap:
+a dialog that leaves focus behind it, lets Tab wander out,
+can't be closed from the keyboard, or drops focus when it closes strands
+a keyboard or screen reader user on a page they can't see.
+Sources:
+[Dialog (Modal) Pattern](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/),
+[Focus order](https://www.w3.org/WAI/WCAG22/Understanding/focus-order),
+[No keyboard trap](https://www.w3.org/WAI/WCAG22/Understanding/no-keyboard-trap).
+
+`toHold("dialog", { close, scrollLock, timeoutMs })` holds the trigger
+that opens a dialog, a locator for one element,
+to the dialog's whole round trip.
+It focuses the trigger and presses Enter, as a keyboard user opens it,
+rather than clicking, since WebKit on macOS doesn't focus a clicked
+button, and a page that gives focus back to whatever had it would
+then behave differently there.
+A trigger that takes no focus fails, since a keyboard can't open it.
+Each step waits a frame at a time, for `timeoutMs` (default 1,000) at
+most, and never sleeps:
+
+1. A `role="dialog"`, a `role="alertdialog"` or an open `<dialog>` that
+   wasn't shown before must show (`no dialog`, naming the trigger).
+   Of several, the outermost last in the document counts.
+2. Focus must move inside it, through open shadow
+   roots (`focus not moved`).
+3. Tab, as many times as it holds Tab stops plus one,
+   then Shift+Tab as many, from where focus landed,
+   must keep focus inside
+   (`focus escapes`, naming the press and where focus went).
+   Focus that leaves for the browser's own controls,
+   as a native modal `<dialog>` lets it, counts as staying.
+   WebKit tabs only to fields, so where Tab doesn't reach the trigger it
+   uses Alt+Tab, as `focus` does.
+4. The controls behind it, up to 50, must each be `inert`,
+   under `aria-hidden="true"`, or outside a `<dialog>` opened with
+   `showModal()` (`background reachable`, naming the first three).
+5. With `scrollLock: true`, a wheel over the page outside the dialog
+   must not scroll the document (`scroll not locked`);
+   the page goes back where it was.
+   A page too short to scroll holds.
+6. Escape, pressed with focus inside it,
+   or a click on the `close` selector,
+   looked for inside the dialog first, must close it (`not closed`).
+7. Focus must come back to the trigger, or, when the trigger is gone,
+   land on an element in the page rather than the page itself
+   (`focus not returned`, naming the trigger).
+
+A pass counts the checks that ran.
+The rule takes a locator, never the page;
+a page, several locators or a locator that matches several elements is
+called wrong.
+It is opt-in: `plautus check` runs it only from a config entry with the
+trigger's `selector`, and no sweep runs it unless asked.
+Only the document's scroll is held, so a page that scrolls an inner pane
+instead isn't checked there, and a dialog inside a frame isn't found.
+
+```ts
+await expect(page.getByRole("button", { name: "Delete" })).toHold("dialog", {
+  close: ".bx--modal-close",
+  scrollLock: true,
+});
+```
+
+```text
+✗ 1 of 6 dialog checks failed
+
+  div#dialog: Shift+Tab 1 of 3 took focus out of it, to button#delete
+
+  a dialog that leaves focus behind it, lets Tab wander out, can't be closed from the keyboard, or drops focus when it closes strands a keyboard or screen reader user on a page they can't see
+  Operability (keyboard and focus management in modal dialogs)
 ```
 
 ## Stability

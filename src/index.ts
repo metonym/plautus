@@ -67,6 +67,7 @@ export type {
   AlignedOptions,
   AxeOptions,
   ContrastOptions,
+  DialogOptions,
   FeedbackOptions,
   HoldStillOptions,
   PageOverflowOptions,

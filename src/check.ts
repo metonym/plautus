@@ -113,6 +113,11 @@ function effectiveRules(
         `--rule takes a rule name, not ${JSON.stringify(name)}${didYouMean(name, Object.keys(RULES))}`,
       );
     }
+    // The dialog opens from a trigger only the config can name.
+    if (name === "dialog")
+      throw usage(
+        '--rule dialog needs the trigger that opens it: add { rule: "dialog", selector } to the config\'s rules',
+      );
     const present = entries.some(
       (entry) => entry.rule === name && entry.selector === undefined,
     );

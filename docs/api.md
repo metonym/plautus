@@ -50,6 +50,7 @@ sees what this page says.
 | hold some elements to a rule | `await expect(page.locator("nav a")).toHold("aligned", { edge: "baseline" })` | a test |
 | check contrast or run axe | `toHold("contrast")`, `toHold("axe", { tags: ["wcag2aa"] })` | a test |
 | keep content from jumping as the page loads, or after an action | `await expect(page).toHold("shift")`, again after the action | a test, in Chromium |
+| hold an overlay's round trip: focus moves in and stays, the page behind is out of reach, Escape closes it, focus comes back | `await expect(page.getByRole("button", { name: "Delete" })).toHold("dialog", { scrollLock: true })` | a test |
 | show a person the page is busy while a request is slow | `sweep(page, { name, rules: ["feedback"], variants: ["slow"], open })`, or `trackRequests(page)` before the action, then `toHold("feedback")` | a test |
 | catch any change to pixels, layout or the aria tree since the last accepted run | `await expect(page).toMatchBaseline("home")` | a test |
 | catch layout drift without holding pixels, which font rendering shifts | `toMatchBaseline("home", { layout: true })` | a test |
@@ -618,6 +619,18 @@ Plus every field of [`RuleDefaults`](#ruledefaults).
 | Field | Type | What it is |
 | --- | --- | --- |
 | `minRatio?` | `number` | The ratio all text must reach. Default WCAG AA: 4.5, or 3 for large text (24px, or 18.66px bold). |
+
+### `DialogOptions`
+
+Options for the `dialog` rule.
+
+Plus every field of [`RuleDefaults`](#ruledefaults).
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `close?` | `string` | How the dialog closes: `"Escape"`, pressed with focus inside it, or a selector for the control to click, as `.bx--modal-close`, looked for inside the dialog first. Default `"Escape"`. |
+| `scrollLock?` | `boolean` | Whether the page behind must not scroll while the dialog is open, tried with a wheel over the page outside it. Default `false`. |
+| `timeoutMs?` | `number` | How long, in ms, each wait lasts: for the dialog to show, for focus to move into it, for it to close, and for focus to come back. Default 1,000. |
 
 ### `FeedbackOptions`
 
@@ -2286,6 +2299,7 @@ and loads nothing else.
 It also exports, as the root does: [`AlignedOptions`](#alignedoptions),
 [`audit`](#audit), [`AxeOptions`](#axeoptions),
 [`configure`](#configure), [`ContrastOptions`](#contrastoptions),
+[`DialogOptions`](#dialogoptions),
 [`FeedbackOptions`](#feedbackoptions), [`hold`](#hold),
 [`HoldStillOptions`](#holdstilloptions),
 [`PageOverflowOptions`](#pageoverflowoptions),

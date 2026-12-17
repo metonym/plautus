@@ -1227,8 +1227,13 @@ export function toVariant(spec: SweepSetting | SweepVariant): Variant {
   };
 }
 
+// The compiler pairs `{ rule }` with a union of at most 25 rules, so a
+// bare name is narrowed to its entry by the check a parsed one takes.
 function toRule(rule: RuleName | SweepRule): SweepRule {
-  return typeof rule === "string" ? { rule } : rule;
+  if (typeof rule !== "string") return rule;
+  const job = { rule };
+  if (!isRuleJob(job)) throw new Error(`plautus: ${rule}: bad options`);
+  return job;
 }
 
 // The settings a variant makes that can change `rule`. A variant whose
