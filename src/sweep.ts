@@ -1590,14 +1590,17 @@ async function collectSweep<P extends SweepPage, C extends SweepCases>(
   };
   // An axis set before the page opens outlives the navigation, so one
   // the next variant replaces only after the page opens goes first, or
-  // the page would open under it.
+  // the page would open under it. One set after the page opens goes
+  // first when the next sets its family another way, since its apply
+  // keeps what it finds set (`zoom` then `zoom=1.5` would stay at 2).
   const resetOthers = async (variant: Variant): Promise<void> => {
     for (const [family, axis] of applied) {
       const own = variant.axes.find((next) => next.axis === family);
       if (
         own &&
         !(
-          own.when === "after-open" && (axis.when ?? "before-open") !== own.when
+          own.when === "after-open" &&
+          ((axis.when ?? "before-open") !== own.when || axis.name !== own.name)
         )
       )
         continue;
