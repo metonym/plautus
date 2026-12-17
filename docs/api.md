@@ -1,16 +1,13 @@
 # API
 
-plautus's API is the two matchers a test extends `expect` with,
+plautus's API is the two matchers on `plautus/test`'s `expect`,
 `toHold` for design rules and `toMatchBaseline` for drift,
 the functions behind them for code outside `expect`,
 and four entries for what fewer suites need.
 
 ```ts
 // tests/home.spec.ts
-import { audit, configure, matchers, settle, sweep } from "plautus";
-import { expect as base, test } from "statius/test";
-
-const expect = base.extend(matchers);
+import { audit, configure, expect, settle, sweep, test } from "plautus/test";
 
 configure({ tooltipTriggers: "[data-tooltip]" });
 
@@ -46,6 +43,8 @@ sees what this page says.
 
 | You want to | Use | Where |
 | --- | --- | --- |
+| write a test file with every matcher and function in one import | `import { expect, test, watch } from "plautus/test"` ([`plautus/test`](#plautustest)) | a test |
+| add the matchers to an `expect` of your own | `base.extend(matchers)`, with `perfMatchers` and `orderMatchers` for theirs | a test |
 | hold a page to the design rules | `await expect(page).toHold(["fits", "clickable"])` | a test |
 | hold some elements to a rule | `await expect(page.locator("nav a")).toHold("aligned", { edge: "baseline" })` | a test |
 | check contrast or run axe | `toHold("contrast")`, `toHold("axe", { tags: ["wcag2aa"] })` | a test |
@@ -1390,6 +1389,53 @@ One thing a page reported going wrong while a watch ran.
 | `SweepToken` | A setting by its token, as `plautus check --sweep` takes it: a width in px (`"320"`), a viewport size (`"1280x400"`, for a short screen), `zoom` (twice the root font size) or `zoom=1.5`, `pseudo` (longer accented text), `cjk` (full-width Chinese, Japanese and Korean characters, which break between any two), `emoji` (an emoji added to each text), `bidi` (a right-to-left run with digits in each text), `spacing` (WCAG 1.4.12), `forced`, `dark`, `light`, `rtl`, `ltr`, `calm` (reduced motion), `nofonts` (the fallback fonts, as when web fonts fail to load), `scrollbars` (classic 15 px scrollbars), `print` (print media), `coarse` (a touch screen's coarse pointer and no hover, Chromium only), `slow` (every request answers 2 s late, as a slow mobile network does), `offline` (the browser offline once the page opened), `fail=<glob>` (requests whose URL matches answer 500, as `fail=/api/*`), or `default`, the page as it is. A string of several, space-separated, sets each: `"1280 forced"`. |
 | `TrackTimersPage` | The slice of a page `trackTimers` needs. |
 | `WatchPage` | The slice of a page `watch` needs: its `console`, `pageerror`, `requestfailed` and `response` events, `off` to stop, `url` to tell its document from a frame's, and `addInitScript` and `evaluate` for the trackers. |
+
+## `plautus/test`
+
+statius's `test`, and its `expect` with every plautus matcher on it,
+whichever entry the matcher lives in,
+so a test file needs one import line and no `expect.extend`.
+Needs statius.
+The perf, order and native matchers load on their first call.
+
+It also exports every function of [`plautus`](#plautus),
+and `matchers` for an `expect` of your own; the types stay in `plautus`.
+
+**Constants**
+
+### `expect`
+
+```ts
+const expect: Expect<TestMatchers>
+```
+
+statius's `expect` with every plautus matcher on it:
+`toHold`, `toMatchBaseline` and `toBeClean` from the root,
+`toLatency` and `toScrollFrames` from `plautus/perf`,
+`toRequestInOrder`, `toRenderLatestResponse` and `toSendOnce` from
+`plautus/order`, and `toMatchNative` from `plautus/native`.
+The perf, order and native matchers load on their first call.
+
+```ts
+import { expect, test, watch } from "plautus/test";
+
+test("home", async ({ page }) => {
+  const run = await watch(page);
+  await page.goto("/");
+  await expect(page).toHold(["fits", "contrast"]);
+  await expect(run).toBeClean();
+});
+```
+
+### `test`
+
+```ts
+const test: TestType<PlaywrightTestArgs>
+```
+
+statius's `test`: a fresh context and page per test,
+as Playwright's fixtures give, here beside the `expect` that has
+every matcher.
 
 ## `plautus/perf`
 

@@ -9,10 +9,7 @@ await it before the first `goto`.
 
 ```ts
 // tests/home.spec.ts
-import { matchers, watch } from "plautus";
-import { expect as base, test } from "statius/test";
-
-const expect = base.extend(matchers);
+import { expect, test, watch } from "plautus/test";
 
 test("the home page runs clean", async ({ page }) => {
   const run = await watch(page, { ignore: [/favicon/] });

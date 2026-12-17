@@ -24,17 +24,15 @@ stats.p95; // ms
 stats.longFrames; // over 50 ms
 ```
 
-`toLatency` and `toScrollFrames`, from `perfMatchers`,
+`toLatency` and `toScrollFrames`, on `plautus/test`'s `expect`,
 hold those numbers to a budget.
 With no budget they hold to the defaults: median 50 ms, p95 100 ms,
 at most 5 long frames; `{}` means no caps.
 A failing budget fails loudly with the measured numbers:
 
 ```ts
-import { perfMatchers } from "plautus/perf";
-import { expect as base } from "statius";
+import { expect } from "plautus/test";
 
-const expect = base.extend(perfMatchers);
 expect(frames).toLatency({ maxMedian: 25, maxP95: 60 });
 expect(frames).toScrollFrames({ maxP95: 60, maxLong: 40 });
 ```

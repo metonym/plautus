@@ -8,10 +8,8 @@ and a diff sheet to open.
 ## Compare two images
 
 ```ts
-import { matchers } from "plautus";
-import { expect as base } from "statius";
+import { expect } from "plautus/test";
 
-const expect = base.extend(matchers);
 await expect(actualPng).toMatchBaseline(expectedPng);
 await expect(page.locator(".card")).toMatchBaseline("card");
 ```

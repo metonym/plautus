@@ -18,10 +18,8 @@ The first rules started as the layout checks
 of carbon-components-svelte.
 
 ```ts
-import { matchers } from "plautus";
-import { expect as base } from "statius";
+import { expect } from "plautus/test";
 
-const expect = base.extend(matchers);
 await expect(page.getByRole("row")).toHold("pitch");
 ```
 

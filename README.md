@@ -45,11 +45,8 @@ Mark each node a layout check holds with `data-plautus`,
 as `<article data-plautus="card">`, then:
 
 ```ts
-import { matchers, settle } from "plautus";
 // tests/home.spec.ts
-import { expect as base, test } from "statius/test";
-
-const expect = base.extend(matchers);
+import { expect, settle, test } from "plautus/test";
 
 test.beforeEach(async ({ page }) => {
   await page.goto("/");
@@ -76,6 +73,20 @@ test("design rules", async ({ page }) => {
     "e2e": "statius test --base-url http://localhost:5173 --serve \"bun run dev\""
   }
 }
+```
+
+`plautus/test` is statius's `test` and its `expect` with every plautus
+matcher on it, the perf and request order ones included,
+and every function `plautus` exports.
+For an `expect` of your own, extend it with `matchers` from `plautus`,
+`perfMatchers` from `plautus/perf` and `orderMatchers`
+from `plautus/order`:
+
+```ts
+import { matchers } from "plautus";
+import { expect as base } from "statius/test";
+
+const expect = base.extend(matchers);
 ```
 
 Outside `expect`, `hold` throws as `toHold` does,

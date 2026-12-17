@@ -30,6 +30,10 @@
       "types": "./index.d.ts",
       "default": "./src/index.ts"
     },
+    "./test": {
+      "types": "./test.d.ts",
+      "default": "./src/test.ts"
+    },
     "./rules": {
       "types": "./rules.d.ts",
       "default": "./src/rules.ts"

@@ -38,15 +38,13 @@ compareRequestOrder(log, ["/intent?seq=1", "/intent?seq=2", "/intent?seq=3"]);
 compareRequestOrder(log, [1, 2, 3]);
 ```
 
-`toRequestInOrder`, from `orderMatchers`,
+`toRequestInOrder`, on `plautus/test`'s `expect`,
 holds the same order to a matcher, failing loudly with the actual
 and expected sequences:
 
 ```ts
-import { orderMatchers } from "plautus/order";
-import { expect as base } from "statius";
+import { expect } from "plautus/test";
 
-const expect = base.extend(orderMatchers);
 expect(log).toRequestInOrder([
   "/intent?seq=1",
   "/intent?seq=2",
@@ -119,16 +117,14 @@ so the server stores, posts or charges twice,
 and preventing the slip beats reporting it
 ([Error prevention](https://www.nngroup.com/articles/ten-usability-heuristics/),
 Nielsen's fifth heuristic).
-`toSendOnce(urlGlob, action)`, from `orderMatchers`,
+`toSendOnce(urlGlob, action)`, on `plautus/test`'s `expect`,
 hears the page's requests from before the action until it resolves
 and the page goes quiet, then passes when exactly one request's URL
 matched the glob:
 
 ```ts
-import { orderMatchers } from "plautus/order";
-import { expect as base } from "statius";
+import { expect } from "plautus/test";
 
-const expect = base.extend(orderMatchers);
 await expect(page).toSendOnce("/api/save", () => page.dblclick("#save"));
 await expect(page).toSendOnce("/api/save", () => page.click("#save"), {
   method: "POST",

@@ -67,11 +67,9 @@ Size the twin to the view's points in CSS pixels,
 and open the page at device scale 2, as the render is:
 
 ```ts
-import { matchers } from "plautus";
-import { nativeMatchers, renderNativeRows } from "plautus/native";
-import { expect as base, test } from "statius/test";
+import { renderNativeRows } from "plautus/native";
+import { expect, test } from "plautus/test";
 
-const expect = base.extend({ ...matchers, ...nativeMatchers });
 test.use({ deviceScaleFactor: 2 });
 
 test("the card matches native", async ({ page }) => {
