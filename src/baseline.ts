@@ -116,7 +116,7 @@ function truthy(value: string | undefined): boolean {
 }
 
 // `PLAUTUS_UPDATE=1` rewrites, and `CI` makes a missing baseline fail.
-// compat: `bun test -u` isn't read, since as of Bun 1.4.6 the flag
+// compat: `bun test -u` isn't read, since as of Bun 1.5.0 the flag
 // never reaches the test process's `process.argv`.
 export function baselineMode(
   env: Readonly<Record<string, string | undefined>>,
