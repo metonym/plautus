@@ -26,6 +26,7 @@ import {
   type RuleMark,
   type RuleName,
   type RuleProblem,
+  ruleRank,
   type RuleRequest,
   type RuleResult,
   type RuleStep,
@@ -1103,30 +1104,53 @@ async function workOnTouch(steps: Steps): Promise<RuleResult> {
         self.box.bottom > self.box.top
       );
     };
-    let checked = 0;
-    for (const mark of marks) {
-      if (mark.ancestors === undefined) continue;
-      checked++;
-      if (mark.shown) continue;
-      // DevTools runs a session's commands in order, so a chain's are
-      // sent together rather than waiting out a round trip each.
-      const chain = (
-        await mapLimit([mark.id, ...mark.ancestors], CDP_IN_FLIGHT, nodeIdOf)
-      ).filter((nodeId) => nodeId !== undefined);
+    // DevTools runs a session's commands in order, so many are sent
+    // together rather than waiting out a round trip each.
+    const whileHovered = async <T>(
+      ids: readonly number[],
+      read: () => Promise<T>,
+    ): Promise<T> => {
+      const nodes = (await mapLimit(ids, CDP_IN_FLIGHT, nodeIdOf)).filter(
+        (nodeId) => nodeId !== undefined,
+      );
       const force = (classes: string[]) =>
-        mapLimit(chain, CDP_IN_FLIGHT, (nodeId) =>
+        mapLimit(nodes, CDP_IN_FLIGHT, (nodeId) =>
           session.send("CSS.forcePseudoState", {
             nodeId,
             forcedPseudoClasses: classes,
           }),
         );
-      let hoverShown = false;
       try {
         await force(["hover"]);
-        hoverShown = await shownAfter(mark.id, "shown");
+        return await read();
       } finally {
         await force([]).catch(() => undefined);
       }
+    };
+    const controls = marks.filter((mark) => mark.ancestors !== undefined);
+    const hidden = controls.filter((mark) => !mark.shown);
+    const chainOf = (mark: RuleMark): number[] => [
+      mark.id,
+      ...(mark.ancestors ?? []),
+    ];
+    // Most hidden controls show on no hover at all, so every chain is
+    // hovered at once first, and only a control that then shows is
+    // probed on its own.
+    const revealed =
+      hidden.length === 0
+        ? new Set<string>()
+        : await whileHovered(
+            [...new Set(hidden.flatMap(chainOf))],
+            async () => {
+              const { boxes = [] } = await stepOf(steps, "shown");
+              return new Set(boxes.map((box) => box.key));
+            },
+          );
+    for (const mark of hidden) {
+      if (!revealed.has(String(mark.id))) continue;
+      const hoverShown = await whileHovered(chainOf(mark), () =>
+        shownAfter(mark.id, "shown"),
+      );
       if (!hoverShown) continue;
       if (await shownAfter(mark.id, "focusShown")) continue;
       problems.push({
@@ -1135,7 +1159,13 @@ async function workOnTouch(steps: Steps): Promise<RuleResult> {
         message: `${mark.path} shows only on hover, so touch and keyboard users get no control until something is hovered`,
       });
     }
-    return { checked, problems, summary: "controls", hover: [], past };
+    return {
+      checked: controls.length,
+      problems,
+      summary: "controls",
+      hover: [],
+      past,
+    };
   } finally {
     await stepOf(steps, "clear");
     await session.send("CSS.disable").catch(() => undefined);
@@ -2104,7 +2134,10 @@ async function collectMany(
       });
     }
   }
-  for (const [index, job] of jobs.entries()) {
+  const rest = [...jobs.entries()].toSorted(
+    ([, a], [, b]) => ruleRank(a.rule) - ruleRank(b.rule),
+  );
+  for (const [index, job] of rest) {
     if (outcomes.has(index)) continue;
     const outcome = await collect(scope, job.rule, job.options);
     outcomes.set(index, outcome);

@@ -22,7 +22,7 @@ import {
 import { processEnv } from "./env.ts";
 import { PlautusError } from "./errors.ts";
 import { count, failureMessage } from "./message.ts";
-import { defaultsOf, isRuleJob, isStepped, unreadKey } from "./rules-page.ts";
+import { defaultsOf, isRuleJob, ruleRank, unreadKey } from "./rules-page.ts";
 import {
   audit,
   principleLine,
@@ -1570,12 +1570,9 @@ async function collectSweep<P extends SweepPage, C extends SweepCases>(
   );
   // A stepped rule tabs, hovers or forces states, and can leave a
   // menu open behind it, so the rules that read the page at rest run
-  // first, in the order listed, whatever the list's order. `shift`
-  // runs before them all, since a hover probe moves things too.
-  const rank = (rule: RuleName): number =>
-    rule === "shift" ? 0 : isStepped(rule) ? 2 : 1;
+  // first, whatever the list's order.
   const rules = [...listed, ...[...onlyNamed].map(toRule)].toSorted(
-    (a, b) => rank(a.rule) - rank(b.rule),
+    (a, b) => ruleRank(a.rule) - ruleRank(b.rule),
   );
   // A key a rule doesn't read fails before the page is touched, and
   // each rule gets only the defaults of the sweep's own options.

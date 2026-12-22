@@ -427,8 +427,10 @@ Source:
 A control that also shows when focused passes,
 because a tap and Tab both focus it.
 A control that never shows on hover at all is left alone.
-It probes every hidden control; `max` caps how many,
-since each costs a forced hover on every ancestor,
+It hovers every hidden control's ancestors at once,
+then probes alone each control that shows,
+so one that another element's hover hides isn't found.
+`max` caps how many hidden controls it takes,
 and the message says how many the cap left unchecked.
 
 ```ts
@@ -959,6 +961,8 @@ Those that drive the page between reads
 (`focus`, `touch`, `states`, `still`, `order`, `feedback`) run after the
 rest, whatever the listed order, so a menu one leaves open can't change
 what the others find.
+`touch` goes first of these, since Tab mounts what a field opens on
+focus, such as a calendar, whose hidden days `touch` would then probe.
 `shift` runs before all of them, once: no token lists it,
 since a setting applied to a settled page moves the page itself,
 and it waits for the first variant that sets nothing after the

@@ -100,6 +100,17 @@ export function isStepped(rule: RuleName): rule is SteppedRule {
   return STEPPED.has(rule);
 }
 
+// Where a rule runs among the others, whatever order they're listed in.
+// `shift` leads, since a hover probe moves things too, then the rules
+// that read the page at rest. `touch` leads the stepped ones, because
+// Tab mounts what a field opens on focus, such as a date picker's
+// calendar, whose hidden days `touch` would then probe.
+export function ruleRank(rule: RuleName): number {
+  if (rule === "shift") return 0;
+  if (!isStepped(rule)) return 1;
+  return rule === "touch" ? 2 : 3;
+}
+
 // `plautus check`'s `--cls` budget: the score the `shift` rule holds a
 // page to, read without moving its mark, so a `shift` rule in the same
 // run still measures the load.
@@ -239,7 +250,8 @@ export function unreadKey(rule: RuleName, options: object): string | undefined {
 // numbers the elements it holds with `data-plautus-mark`, `focus` focuses
 // the first, `rects` reads one and its siblings, `active` reads the
 // focused one, `boxes` reads every box, `shown` reads one element's
-// visibility and `focusShown` reads it after focusing the element,
+// visibility, or without an id names every marked one that shows, and
+// `focusShown` reads it after focusing the element,
 // `frame` reads a frame with each other stop it holds focused, and
 // `clear` takes the marks off. The `dialog` rule's own: `opened` waits
 // for the dialog its trigger opened and for focus to move into it,
@@ -3578,7 +3590,18 @@ export async function measureRules(
       case "focusShown": {
         // A transition would show the element halfway, so it ends first.
         finishTransitions();
-        const el = marked(request.id ?? 0);
+        if (request.id === undefined)
+          return {
+            ...empty,
+            boxes: all(document.body)
+              .filter((el) => el.hasAttribute("data-plautus-mark") && shown(el))
+              .map((el) => ({
+                key: el.getAttribute("data-plautus-mark") ?? "",
+                path: "",
+                box: boxOf(el),
+              })),
+          };
+        const el = marked(request.id);
         if (!el) return empty;
         let reachable = true;
         if (now === "focusShown") {
