@@ -3,8 +3,9 @@
 A layout check holds a page to its last accepted layout,
 so it catches drift, but not a rule broken from the start.
 The design rules hold a page to principles instead:
-values from the design tokens, edges that line up, groups set apart,
-rows at one pitch, text that fits and reads, numbers that line up,
+values from the design tokens, edges that line up,
+icons on their labels, groups set apart, rows at one pitch,
+text that fits and reads, numbers that line up,
 content that survives longer text and larger type,
 controls nothing covers, focus a keyboard user can see,
 dialogs that hold focus and give it back, boxes that hold still,
@@ -55,7 +56,9 @@ since it would otherwise do nothing.
 | ---------------------- | ----------- | ---------------- |
 | Consistency            | `tokens`    | yes, with tokens |
 | Gestalt: alignment     | `aligned`   | no               |
+| Gestalt: alignment     | `nearly`    | opt-in           |
 | Gestalt: proximity     | `proximity` | no               |
+| Gestalt: proximity     | `icons`     | opt-in           |
 | Gestalt: rhythm        | `pitch`     | no               |
 | Gestalt: rhythm        | `spacing`   | yes              |
 | Gestalt: common region | `borders`   | yes              |
@@ -63,6 +66,8 @@ since it would otherwise do nothing.
 | Legibility             | `readable`  | yes              |
 | Legibility             | `contrast`  | yes              |
 | Legibility             | `tabular`   | opt-in           |
+| Legibility             | `breaks`    | opt-in           |
+| Legibility             | `collide`   | opt-in           |
 | Robustness             | `overflow`  | yes              |
 | Robustness             | `scroll`    | yes              |
 | Operability            | `clickable` | yes              |
@@ -157,6 +162,46 @@ await expect(page.locator("form label")).toHold("aligned", {
   edge: "inline-start",
 });
 await expect([field, label]).toHold("aligned", { edge: "baseline" });
+```
+
+### Near misses
+
+`aligned` holds the elements you name;
+`nearly` finds the ones nobody named.
+Source: the Gestalt law of good continuation (Wertheimer, 1923).
+
+`toHold("nearly")` reads every row and column of three or more items
+and names an item 1 to 6 px off the edge its neighbors share
+(`almost aligned`), or set 1 to 6 px closer
+or further than they are (`almost even`).
+More than half of the items must agree,
+so two against two is no finding, and a bigger difference reads as
+a choice.
+Items that share any edge, middle or baseline pass,
+gaps compare only between elements of one tag,
+and tables and wrapped rows are left out.
+
+```ts
+await expect(page).toHold("nearly");
+```
+
+### Icons and labels
+
+Gestalt proximity: an icon on its label's line and middle reads as part
+of it.
+Source: the Gestalt law of proximity (Wertheimer, 1923).
+
+`toHold("icons")` reads each `svg` and `img` up to 32 px a side.
+Beside text, it centers on the capitals, the line, the whole label,
+or the control that holds both, within 1.5 px, else it is `off center`.
+Alone in a button or a link, it centers on that.
+An inline icon that dropped to a line of its own is `wrapped away`,
+one drawn by `::before` or `::after` included;
+a drawn icon's middle isn't measured, since no browser gives its box.
+An icon set above its label, as a block or a flex item, passes.
+
+```ts
+await expect(page.getByRole("toolbar")).toHold("icons");
 ```
 
 ### Proximity
@@ -324,6 +369,40 @@ await expect(page.getByRole("table")).toHold("tabular");
 
   digits of one width line up by place value down a column, and a number that changes in place keeps its width
   Legibility (tabular figures)
+```
+
+### Whole words
+
+Source: The Elements of Typographic Style (Bringhurst, 1992).
+
+`toHold("breaks")` fails on a word, a number or a code split over two
+lines (`breaks a word`), as `INV-` over `1042`,
+and on a button's label of up to 32 characters that takes more than
+one (`label wraps`).
+Tokens over 24 characters, such as an address, have to break somewhere,
+so they pass, as do code elements, hyphenated text,
+scripts written without spaces, a sentence's `right-to-left`,
+and a button in a column header.
+
+```ts
+await expect(page.getByRole("table")).toHold("breaks");
+```
+
+### Text over text
+
+WCAG 1.4.12 Text spacing: no content is lost when text takes more room.
+Source:
+[Text spacing](https://www.w3.org/WAI/WCAG22/Understanding/text-spacing).
+
+`toHold("collide")` fails when the letters of two texts,
+from the top of the capitals to the baseline,
+are drawn over each other (`text over text`).
+It compares text within one layer, so a menu,
+a dialog or a sticky header may cover the page,
+and it skips text scrolled out of its box.
+
+```ts
+await expect(page).toHold("collide");
 ```
 
 ## Robustness
@@ -952,8 +1031,9 @@ The rules default to `overflow`, `borders`, `fits`, `ring`, `clickable`,
 `target`, `readable`, `scroll`, `images` and `motion`;
 `ring` counts each composite widget (a listbox, grid, tablist or menu)
 on its own.
-`tokens`, `spacing`, `tabular`, `shift`, `feedback`, `focus`, `touch`,
-`states`, `still` and `order` run when listed,
+`tokens`, `spacing`, `tabular`, `icons`, `breaks`, `collide`, `nearly`,
+`shift`, `feedback`, `focus`, `touch`, `states`,
+`still` and `order` run when listed,
 in the sweep's `rules` or a variant's,
 `tokens` with its tokens in the rule's `options`,
 as `{ rule: "tokens", options: { colors } }`.

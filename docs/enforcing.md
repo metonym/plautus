@@ -53,6 +53,16 @@ rather than declaring a scale nobody's components follow.
 `plautus why tokens` and `plautus why spacing` print what each rule
 holds and why.
 
+`icons`, `breaks`, `collide` and `nearly` need no scope or values:
+they find an icon off its label, a code split over two lines,
+text over text, and an item a few pixels off its neighbors.
+They run when listed, since a page may hold near misses it means;
+accept those in a baseline and the next one fails.
+
+```sh
+plautus check http://localhost:3000 --rule icons --rule breaks --rule collide --rule nearly
+```
+
 ## 3. Scoped rules for components
 
 Alignment, pitch, and proximity need a scope:

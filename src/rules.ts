@@ -197,6 +197,30 @@ export const RULES: Readonly<Record<RuleName, RulePrinciple>> = {
       "The Elements of Typographic Style (Bringhurst, 1992), https://practicaltypography.com/alternate-figures.html",
     why: "digits of one width line up by place value down a column, and a number that changes in place keeps its width",
   },
+  icons: {
+    name: "Alignment",
+    principle: "Gestalt proximity",
+    source: "Gestalt law of proximity (Wertheimer, 1923)",
+    why: "an icon on its label's line and middle reads as part of it; one a few pixels off looks broken",
+  },
+  breaks: {
+    name: "Legibility",
+    principle: "word shape",
+    source: "The Elements of Typographic Style (Bringhurst, 1992)",
+    why: "a code or a word split over two lines reads as two, and can't be compared at a glance",
+  },
+  collide: {
+    name: "Legibility",
+    principle: "WCAG 1.4.12",
+    source: "https://www.w3.org/WAI/WCAG22/Understanding/text-spacing",
+    why: "text drawn over other text leaves both hard to read",
+  },
+  nearly: {
+    name: "Alignment",
+    principle: "Gestalt continuity",
+    source: "Gestalt law of good continuation (Wertheimer, 1923)",
+    why: "an edge or a gap a few pixels off its neighbors reads as a mistake, not a choice",
+  },
   feedback: {
     name: "Feedback",
     principle: "response time limits, WCAG 4.1.3",
@@ -529,6 +553,10 @@ export interface RuleOptionsByName {
   readonly touch: TouchOptions;
   readonly contrast: ContrastOptions;
   readonly tabular: TabularOptions;
+  readonly icons: RuleDefaults;
+  readonly breaks: RuleDefaults;
+  readonly collide: RuleDefaults;
+  readonly nearly: RuleDefaults;
   readonly feedback: FeedbackOptions;
   readonly dialog: DialogOptions;
   readonly axe: AxeOptions;
@@ -2276,6 +2304,14 @@ function verdict(
       return `${count(n)} of ${plural(checked, "text element")} too low in contrast`;
     case "tabular":
       return `${count(n)} of ${plural(checked, "number")} without tabular figures`;
+    case "icons":
+      return `${count(n)} of ${plural(checked, "icon")} off its label`;
+    case "breaks":
+      return `${count(paths(findings))} of ${plural(checked, "text")} broken in two`;
+    case "collide":
+      return `${plural(n, "text")} drawn over another`;
+    case "nearly":
+      return `${plural(n, "near miss", "near misses")} in ${plural(checked, "row or column", "rows and columns")}`;
     case "feedback":
       return `${count(n)} of ${plural(checked, "request")} showed no busy state within ${options.within ?? INSTANT_MS} ms`;
     case "dialog":
@@ -2332,6 +2368,10 @@ const LEAST: Readonly<Record<RuleName, number>> = {
   touch: 1,
   contrast: 1,
   tabular: 1,
+  icons: 1,
+  breaks: 1,
+  collide: 1,
+  nearly: 1,
   // A page that sent nothing had nothing to show busy for, and holds.
   feedback: 0,
   dialog: 1,

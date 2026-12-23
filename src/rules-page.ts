@@ -67,6 +67,10 @@ export type RuleName =
   | "touch"
   | "contrast"
   | "tabular"
+  | "icons"
+  | "breaks"
+  | "collide"
+  | "nearly"
   | "feedback"
   | "dialog"
   | "axe";
@@ -161,6 +165,10 @@ const OWN_KEYS: { readonly [R in RuleName]: readonly OwnKey<R>[] } = {
   touch: ["max"],
   contrast: ["minRatio"],
   tabular: ["include"],
+  icons: [],
+  breaks: [],
+  collide: [],
+  nearly: [],
   feedback: ["within", "include"],
   dialog: ["close", "scrollLock", "timeoutMs"],
   axe: [
@@ -1409,6 +1417,472 @@ export async function measureRules(
       );
     }
     return { checked, problems, summary: "numbers", hover: [] };
+  };
+
+  // A line of text with what the eye reads of it: from the top of its
+  // capitals to its baseline, since its rect also holds the room for
+  // accents and descenders.
+  interface TextLine {
+    readonly node: Text;
+    readonly el: Element;
+    readonly rect: Box;
+    readonly top: number;
+    readonly base: number;
+  }
+
+  // What the ancestors that clip or scroll leave of a rect, or null, so
+  // text scrolled out of its box isn't read as drawn.
+  const drawnPart = (rect: Box, from: Element): Box | null => {
+    let { left, right, top, bottom } = rect;
+    for (
+      let node: Element | null = from;
+      node && !isPage(node);
+      node = up(node)
+    ) {
+      const ns = style(node);
+      if (ns.overflowX !== "visible" || ns.overflowY !== "visible") {
+        const box = paddingBox(node);
+        left = Math.max(left, box.left);
+        right = Math.min(right, box.right);
+        top = Math.max(top, box.top);
+        bottom = Math.min(bottom, box.bottom);
+      }
+      if (ns.position === "fixed") break;
+    }
+    return right - left > 1 && bottom - top > 1
+      ? { left, right, top, bottom }
+      : null;
+  };
+
+  const fonts = new Map<string, ReturnType<typeof metrics>>();
+  const fontOf = (el: Element): ReturnType<typeof metrics> => {
+    const s = style(el);
+    const key = `${s.fontStyle} ${s.fontWeight} ${s.fontSize} ${s.fontFamily}`;
+    const font = fonts.get(key) ?? metrics(el);
+    fonts.set(key, font);
+    return font;
+  };
+
+  const linesOf = (node: Text): TextLine[] => {
+    const el = node.parentElement;
+    if (!el || !node.textContent?.trim()) return [];
+    if (el.closest("svg") || skipped(el)) return [];
+    const { ascent, cap } = fontOf(el);
+    return trimmedRects(node).flatMap((rect) => {
+      const part = rect.width > 0 ? drawnPart(rect, el) : null;
+      const base = rect.top + ascent;
+      return part ? [{ node, el, rect: part, top: base - cap, base }] : [];
+    });
+  };
+
+  const textNodes = (): Text[] => [
+    ...new Set(
+      roots.flatMap((root) =>
+        all(root).flatMap((el) => [...el.childNodes].filter(isTextNode)),
+      ),
+    ),
+  ];
+  const quote = (text: string): string =>
+    JSON.stringify(text.replace(/\s+/g, " ").trim().slice(0, 40));
+
+  // An icon and its label read as one thing when they share a line and
+  // a middle. The middle may be the capitals', the line's, the whole
+  // label's or the control's, since each is a way to center on purpose;
+  // an icon off all four is off by mistake.
+  const checkIcons = (): RuleResult => {
+    const ICON = 32;
+    // Capitals and line boxes center up to a pixel and a half apart, so
+    // a one-pixel miss passes.
+    const slack = Math.max(tolerance, 1.5);
+    const BUTTONS = "button, a, summary, [role=button], [role=tab]";
+    const LABELED = `${BUTTONS}, th, td, label, li, [role=option], [role^=menuitem], [role=columnheader]`;
+    const problems: RuleProblem[] = [];
+    const isIcon = (el: Element): boolean => {
+      if (!/^(svg|img)$/i.test(el.tagName) || up(el)?.closest("svg"))
+        return false;
+      const box = el.getBoundingClientRect();
+      return hasArea(box) && box.width <= ICON && box.height <= ICON;
+    };
+    const linesIn = (el: Element): TextLine[] => textsOf(el).flatMap(linesOf);
+    const middle = (box: Box): number => (box.top + box.bottom) / 2;
+    let checked = 0;
+    const scope = roots.flatMap((root) => all(root));
+    for (const icon of new Set(scope.filter(isIcon))) {
+      const parent = up(icon);
+      const box = icon.getBoundingClientRect();
+      if (!parent || !shown(icon) || !drawnPart(box, parent)) continue;
+      const control = closestUp(parent, LABELED);
+      const frame = control?.getBoundingClientRect();
+      const mid = middle(box);
+      const report = (off: number, of: string, kind = "off center"): void => {
+        problems.push(
+          problem(
+            path(icon),
+            kind,
+            `${path(icon)}: ${px(Math.abs(off))} ${off > 0 ? "below" : "above"} the middle of ${of}`,
+          ),
+        );
+      };
+      const inFrame =
+        frame !== undefined &&
+        frame.height <= ICON * 2.5 &&
+        Math.abs(mid - middle(frame)) <= slack;
+      let owner: Element | null = parent;
+      let lines = linesIn(owner);
+      while (
+        lines.length === 0 &&
+        owner &&
+        owner !== control &&
+        !isPage(owner)
+      ) {
+        owner = up(owner);
+        lines = owner ? linesIn(owner) : [];
+      }
+      if (lines.length === 0) {
+        if (!control?.matches(BUTTONS) || !frame) continue;
+        if (inside(control).filter(isIcon).length !== 1) continue;
+        if (frame.height > ICON * 2.5) continue;
+        checked++;
+        if (!inFrame) report(mid - middle(frame), path(control));
+        continue;
+      }
+      const apart = (line: TextLine): number =>
+        Math.max(0, line.rect.left - box.right, box.left - line.rect.right);
+      const beside = lines
+        .filter(({ rect }) => mid > rect.top && mid < rect.bottom)
+        .sort((a, b) => apart(a) - apart(b))[0];
+      if (beside) {
+        const labeled = !!control && containsUp(control, beside.el);
+        if (!labeled && apart(beside) > 24) continue;
+        if (box.height > (beside.base - beside.top) * 3) continue;
+        checked++;
+        const label = union(
+          lines.filter((line) => line.node === beside.node).map((l) => l.rect),
+        );
+        const centers = [
+          (beside.top + beside.base) / 2,
+          middle(beside.rect),
+          ...(label ? [middle(label)] : []),
+        ];
+        const off = mid - (centers[0] ?? mid);
+        if (inFrame || centers.some((c) => Math.abs(mid - c) <= slack))
+          continue;
+        report(off, quote(beside.node.textContent ?? ""));
+        continue;
+      }
+      // Only an inline icon can wrap away from its label; one laid out
+      // above it, as a block or a flex item, is there on purpose.
+      const near = lines.sort(
+        (a, b) =>
+          Math.abs(middle(a.rect) - mid) - Math.abs(middle(b.rect) - mid),
+      )[0];
+      if (!near || !owner?.matches(LABELED)) continue;
+      if (!style(icon).display.startsWith("inline")) continue;
+      checked++;
+      const off = mid - middle(near.rect);
+      if (Math.abs(off) < (near.rect.bottom - near.rect.top) * 1.75)
+        report(off, quote(near.node.textContent ?? ""), "wrapped away");
+    }
+    checked += checkDrawnIcons(scope, problems);
+    return { checked, problems, summary: "icons", hover: [] };
+  };
+
+  // An icon drawn by ::before or ::after has no box to read, so the
+  // one that wrapped is found by what its label does without it: it
+  // loses a line. The attribute and the sheet are gone before the page
+  // draws again.
+  const checkDrawnIcons = (
+    scope: readonly Element[],
+    problems: RuleProblem[],
+  ): number => {
+    const OFF = "data-plautus-off";
+    let checked = 0;
+    const wrapped: { el: Element; which: string; line: TextLine }[] = [];
+    for (const el of new Set(scope)) {
+      if (el.ownerDocument !== document || el.getRootNode() !== document)
+        continue;
+      for (const which of ["before", "after"]) {
+        const s = style(el, `::${which}`);
+        if (s.content !== '""' || !s.display.startsWith("inline")) continue;
+        const line = [...el.childNodes]
+          .filter(isTextNode)
+          .flatMap(linesOf)
+          .at(which === "after" ? -1 : 0);
+        if (!line || !shown(el)) continue;
+        checked++;
+        const box = paddingBox(el);
+        const es = style(el);
+        const room =
+          box.bottom - box.top - num(es.paddingTop) - num(es.paddingBottom);
+        if (room > (line.rect.bottom - line.rect.top) * 1.5)
+          wrapped.push({ el, which, line });
+      }
+    }
+    if (wrapped.length === 0) return checked;
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(
+      `[${OFF}=before]::before, [${OFF}=after]::after { display: none !important }`,
+    );
+    document.adoptedStyleSheets.push(sheet);
+    try {
+      for (const { el, which, line } of wrapped) {
+        const read = (): { height: number; top: number } => {
+          const box = el.getBoundingClientRect();
+          const first = trimmedRects(line.node)[0];
+          return { height: box.height, top: (first?.top ?? 0) - box.top };
+        };
+        const before = read();
+        el.setAttribute(OFF, which);
+        const after = read();
+        el.removeAttribute(OFF);
+        const lost = Math.max(
+          before.height - after.height,
+          Math.abs(before.top - after.top) * 2,
+        );
+        if (lost < (line.rect.bottom - line.rect.top) * 0.75) continue;
+        problems.push(
+          problem(
+            path(el),
+            "wrapped away",
+            `${path(el)}: its ::${which} icon is on a line of its own, away from ${quote(line.node.textContent ?? "")}`,
+          ),
+        );
+      }
+    } finally {
+      document.adoptedStyleSheets = document.adoptedStyleSheets.filter(
+        (one) => one !== sheet,
+      );
+    }
+    return checked;
+  };
+
+  // Tokens over LONGEST are skipped because a URL or a hash has to break
+  // somewhere, as code does.
+  const checkBreaks = (): RuleResult => {
+    const LONGEST = 24;
+    const SHORT_LABEL = 32;
+    // Scripts written without spaces break between any two letters.
+    const UNSPACED =
+      /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
+    const problems: RuleProblem[] = [];
+    let checked = 0;
+    for (const node of textNodes()) {
+      const lines = linesOf(node);
+      const first = lines[0];
+      if (!first) continue;
+      checked++;
+      const { el } = first;
+      const text = node.textContent ?? "";
+      const wraps = lines.some(
+        (line) => line.rect.top >= first.rect.bottom - 1,
+      );
+      if (!wraps || closestUp(el, "pre, code, kbd, samp")) continue;
+      const range = node.ownerDocument.createRange();
+      const topAt = (index: number): number => {
+        range.setStart(node, index);
+        range.setEnd(node, index + 1);
+        return range.getBoundingClientRect().top;
+      };
+      let broken = false;
+      for (const match of text.matchAll(/\S+/g)) {
+        const [word] = match;
+        if (word.length < 4 || word.length > LONGEST) continue;
+        if (UNSPACED.test(word) || /[\u00ad\u200b]/.test(word)) continue;
+        const half = (first.rect.bottom - first.rect.top) / 2;
+        const top = topAt(match.index);
+        if (topAt(match.index + word.length - 1) - top < half) continue;
+        let cut = 1;
+        while (topAt(match.index + cut) - top < half) cut++;
+        // Digits are excluded because `well-known` may break after its
+        // hyphen in a sentence, but `INV-1042` may not.
+        const joint = /[-/–—]/.test(word[cut - 1] ?? "") && !/\d/.test(word);
+        const hyphenated = style(el).hyphens === "auto";
+        if (hyphenated || (joint && text.trim() !== word)) continue;
+        broken = true;
+        problems.push(
+          problem(
+            path(el),
+            "breaks a word",
+            `${path(el)}: ${quote(word)} breaks after ${quote(word.slice(0, cut))}`,
+          ),
+        );
+      }
+      const button = closestUp(
+        el,
+        "button, summary, [role=button], [role=tab]",
+      );
+      const label = (button?.textContent ?? "").replace(/\s+/g, " ").trim();
+      if (!button || broken || label.length > SHORT_LABEL) continue;
+      // A column header wraps on purpose, to keep its column narrow.
+      if (closestUp(button, "th, [role=columnheader]")) continue;
+      problems.push(
+        problem(
+          path(button),
+          "label wraps",
+          `${path(button)}: ${quote(label)} takes more than one line`,
+        ),
+      );
+    }
+    return { checked, problems, summary: "texts", hover: [] };
+  };
+
+  // Two texts drawn over each other. Only within one layer, since a
+  // menu, a sticky header or a dialog covers what's under it on purpose.
+  const checkCollide = (): RuleResult => {
+    const layerOf = (el: Element): Element | null => {
+      for (let node: Element | null = el; node; node = up(node)) {
+        if (/absolute|fixed|sticky/.test(style(node).position)) return node;
+      }
+      return null;
+    };
+    const lines = textNodes()
+      .flatMap(linesOf)
+      .sort((a, b) => a.top - b.top);
+    const problems: RuleProblem[] = [];
+    const seen = new Set<string>();
+    for (const [at, line] of lines.entries()) {
+      for (let next = at + 1; next < lines.length; next++) {
+        const other = lines[next];
+        if (!other || other.top >= line.base) break;
+        if (other.node === line.node) continue;
+        const height = Math.min(line.base, other.base) - other.top;
+        const width =
+          Math.min(line.rect.right, other.rect.right) -
+          Math.max(line.rect.left, other.rect.left);
+        if (width <= 2 || height <= 1) continue;
+        if (layerOf(line.el) !== layerOf(other.el)) continue;
+        const key = `${path(line.el)}|${path(other.el)}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        problems.push(
+          problem(
+            path(other.el),
+            "text over text",
+            `${path(other.el)}: ${quote(other.node.textContent ?? "")} is drawn over ${quote(line.node.textContent ?? "")}, ${px(width)} x ${px(height)} of it`,
+          ),
+        );
+      }
+    }
+    return { checked: lines.length, problems, summary: "lines", hover: [] };
+  };
+
+  // Neighbors that miss a shared edge or gap by a few pixels. A bigger
+  // difference reads as a choice, so only a near miss is a finding, and
+  // only against a majority: with two against two, nothing says which
+  // pair is right.
+  const checkNearly = (): RuleResult => {
+    const least = Math.max(tolerance, 0.9);
+    const NEAR = 6.5;
+    const problems: RuleProblem[] = [];
+    let checked = 0;
+    const majority = (values: readonly number[]): number | null => {
+      const found = values
+        .map((value) => ({
+          value,
+          shared: values.filter((v) => Math.abs(v - value) < least).length,
+        }))
+        .sort((a, b) => b.shared - a.shared)[0];
+      return found && found.shared >= 2 && found.shared * 2 > values.length
+        ? found.value
+        : null;
+    };
+    const missed = (value: number, shared: number): boolean => {
+      const off = Math.abs(value - shared);
+      return off >= least && off <= NEAR;
+    };
+    for (const parent of new Set(roots.flatMap((root) => all(root)))) {
+      if (composedChildren(parent).length < 3 || parent.closest("svg"))
+        continue;
+      const items = composedChildren(parent)
+        .filter((el) => {
+          const s = style(el);
+          return (
+            !/absolute|fixed/.test(s.position) &&
+            !/^(inline|contents|none|table-)/.test(s.display) &&
+            shown(el)
+          );
+        })
+        .map((el) => ({ el, box: el.getBoundingClientRect() }));
+      if (items.length < 3) continue;
+      const follows = (start: "left" | "top", end: "right" | "bottom") =>
+        items.every(({ box }, i) => {
+          const before = items[i - 1]?.box;
+          return !before || box[start] >= before[end] - 1;
+        });
+      const column = follows("top", "bottom");
+      const row =
+        follows("left", "right") ||
+        [...items].reverse().every(({ box }, i, list) => {
+          const before = list[i - 1]?.box;
+          return !before || box.left >= before.right - 1;
+        });
+      if (column === row) continue;
+      checked++;
+      const edges: [string, (box: DOMRect) => number][] = column
+        ? [
+            ["left edge", (box) => box.left],
+            ["right edge", (box) => box.right],
+            ["center", (box) => (box.left + box.right) / 2],
+          ]
+        : [
+            ["middle", (box) => (box.top + box.bottom) / 2],
+            ["top", (box) => box.top],
+            ["bottom", (box) => box.bottom],
+          ];
+      const read = edges.map(([name, of]) => ({
+        name,
+        values: items.map(({ box }) => of(box)),
+      }));
+      const spread = (values: readonly number[]): number =>
+        Math.max(...values) - Math.min(...values);
+      const lines = row ? items.map(({ el }) => baseline(el)) : [];
+      const known = lines.filter((line) => line !== null);
+      const onBaseline =
+        known.length === items.length && row && spread(known) < least;
+      const held = onBaseline || read.some((e) => spread(e.values) < least);
+      const off = held
+        ? undefined
+        : read
+            .map((e) => ({ ...e, shared: majority(e.values) }))
+            .find((e) => e.shared !== null);
+      for (const [i, { el }] of items.entries()) {
+        const value = off?.values[i];
+        const line = off?.shared;
+        if (value === undefined || typeof line !== "number") break;
+        if (!missed(value, line)) continue;
+        problems.push(
+          problem(
+            path(el),
+            "almost aligned",
+            `${path(el)}: its ${off?.name} is ${px(Math.abs(value - line))} off the ${off?.name} its neighbors share`,
+          ),
+        );
+      }
+      // Gaps compare only between items of one kind, since a heading or
+      // a hint is often set closer or further on purpose.
+      const tags = items.map(({ el }) => el.tagName);
+      const gaps = items.slice(1).flatMap(({ el, box }, i) => {
+        const before = items[i];
+        if (!before || before.el.tagName !== el.tagName) return [];
+        if (tags.filter((tag) => tag === el.tagName).length < 3) return [];
+        const gap = column
+          ? box.top - before.box.bottom
+          : Math.max(box.left - before.box.right, before.box.left - box.right);
+        return [{ el, gap }];
+      });
+      const shared = majority(gaps.map(({ gap }) => gap));
+      for (const { el, gap } of shared === null ? [] : gaps) {
+        if (!missed(gap, shared ?? gap)) continue;
+        problems.push(
+          problem(
+            path(el),
+            "almost even",
+            `${path(el)}: ${px(gap)} from the one before it, where the others are ${px(shared ?? gap)} apart`,
+          ),
+        );
+      }
+    }
+    return { checked, problems, summary: "rows and columns", hover: [] };
   };
 
   // Layout shift as Core Web Vitals scores it: the `layout-shift`
@@ -3764,6 +4238,14 @@ export async function measureRules(
         return checkContrast();
       case "tabular":
         return checkTabular();
+      case "icons":
+        return checkIcons();
+      case "breaks":
+        return checkBreaks();
+      case "collide":
+        return checkCollide();
+      case "nearly":
+        return checkNearly();
       case "shift":
         return checkShift();
       case "axe":
