@@ -14,7 +14,7 @@ import { readFile } from "node:fs/promises";
 import type { SettlePage } from "./settle.ts";
 import { settlePage } from "./settle.ts";
 
-export const FREEZE_VIEWPORT: Readonly<{ width: number; height: number }> = {
+const FREEZE_VIEWPORT: Readonly<{ width: number; height: number }> = {
   width: 1280,
   height: 720,
 };
@@ -171,7 +171,7 @@ export async function freezeMedia(
 
 // Pins the viewport so every lens row lays out on the same box. The
 // context holds the scale factor, this holds the box.
-export async function freezeViewport(page: FreezePage): Promise<void> {
+async function freezeViewport(page: FreezePage): Promise<void> {
   await page.setViewportSize({
     width: FREEZE_VIEWPORT.width,
     height: FREEZE_VIEWPORT.height,

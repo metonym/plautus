@@ -23,7 +23,7 @@ import { aligned, MISSING, plural, SEPARATOR } from "./terminal.ts";
 // there too.
 export const PERF_LONG_FRAME_MS = 50;
 const PERF_DEFAULT_DURATION_MS = 2_000;
-export const PERF_DEFAULT_SAMPLES = 60;
+const PERF_DEFAULT_SAMPLES = 60;
 const PERF_DEFAULT_MAX_MEDIAN_MS = 50;
 const PERF_DEFAULT_MAX_P95_MS = 100;
 const PERF_DEFAULT_MAX_LONG = 5;
