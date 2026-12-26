@@ -1192,14 +1192,11 @@ function framesFailure(
 ): Failure {
   const { stats, budget, longThreshold } = report;
   const words = FRAMES_WORDS[kind];
-  const spread =
-    stats.count === 0
-      ? paint.dim("none")
-      : joinParts(paint, [
-          `median ${ms(stats.median)}`,
-          `p95 ${ms(stats.p95)}`,
-          `${count(stats.longFrames)} long, worst ${ms(stats.max)}`,
-        ]);
+  const spread = joinParts(paint, [
+    `median ${ms(stats.median)}`,
+    `p95 ${ms(stats.p95)}`,
+    `${count(stats.longFrames)} long, worst ${ms(stats.max)}`,
+  ]);
   const body = nameRows(paint, [[words.row, spread]]);
   const over = `long is over ${ms(longThreshold)}`;
   const footer =
@@ -1229,11 +1226,20 @@ function framesFailure(
   };
 }
 
+// No samples would pass every budget, so a sampler that never ran
+// fails, with `.not` too.
 function framesResult(
+  state: ExpectMatcherState,
   kind: FramesKind,
   report: PerfReport,
   hint: string,
 ): MatcherReturnType {
+  if (report.stats.count === 0) {
+    return perfFailure(state, kind, hint, report, report.budget, {
+      verdict: `No ${FRAMES_WORDS[kind].row} to hold to the budget`,
+      footer: "check that the sampler ran",
+    });
+  }
   return {
     pass: report.pass,
     name: kind,
@@ -1300,14 +1306,14 @@ function toLatency(
     return interactionLatency(this, received, b, hint);
   }
   if (isNumericArray(received)) {
-    return framesResult("toLatency", statsFor(received, b), hint);
+    return framesResult(this, "toLatency", statsFor(received, b), hint);
   }
   if (isPerfStats(received)) {
-    return framesResult("toLatency", checkBudget(received, b), hint);
+    return framesResult(this, "toLatency", checkBudget(received, b), hint);
   }
   if (isPerfPage(received)) {
     return sampleLatency(received, {}).then(
-      (frames) => framesResult("toLatency", statsFor(frames, b), hint),
+      (frames) => framesResult(this, "toLatency", statsFor(frames, b), hint),
       (error: unknown) =>
         samplerFailure(this, "toLatency", hint, received, budget, error),
     );
@@ -1329,14 +1335,15 @@ function toScrollFrames(
   });
   const b: PerfBudget = budget ?? DEFAULT_BUDGET;
   if (isNumericArray(received)) {
-    return framesResult("toScrollFrames", statsFor(received, b), hint);
+    return framesResult(this, "toScrollFrames", statsFor(received, b), hint);
   }
   if (isPerfStats(received)) {
-    return framesResult("toScrollFrames", checkBudget(received, b), hint);
+    return framesResult(this, "toScrollFrames", checkBudget(received, b), hint);
   }
   if (isPerfPage(received)) {
     return sampleScrollFrames(received, {}).then(
-      (frames) => framesResult("toScrollFrames", statsFor(frames, b), hint),
+      (frames) =>
+        framesResult(this, "toScrollFrames", statsFor(frames, b), hint),
       (error: unknown) =>
         samplerFailure(this, "toScrollFrames", hint, received, budget, error),
     );
