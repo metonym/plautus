@@ -1602,11 +1602,17 @@ async function collectSweep<P extends SweepPage, C extends SweepCases>(
   // the page would open under it. One set after the page opens goes
   // first when the next sets its family another way, since its apply
   // keeps what it finds set (`zoom` then `zoom=1.5` would stay at 2).
-  const resetOthers = async (variant: Variant): Promise<void> => {
+  // Any set after the page opens goes before another one opens, since
+  // an offline browser can't open it.
+  const resetOthers = async (
+    variant: Variant,
+    opens: boolean,
+  ): Promise<void> => {
     for (const [family, axis] of applied) {
       const own = variant.axes.find((next) => next.axis === family);
       if (
         own &&
+        !(opens && axis.when === "after-open") &&
         !(
           own.when === "after-open" &&
           ((axis.when ?? "before-open") !== own.when || axis.name !== own.name)
@@ -1666,7 +1672,10 @@ async function collectSweep<P extends SweepPage, C extends SweepCases>(
     first: boolean,
     ran: readonly Set<string>[],
   ): Promise<void> => {
-    await resetOthers(variant);
+    await resetOthers(
+      variant,
+      options.open !== undefined || (first && base !== undefined),
+    );
     await setAxes(variant, "before-open");
     await open(visit, first);
     await setAxes(variant, "after-open");
