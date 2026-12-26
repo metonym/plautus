@@ -1691,8 +1691,9 @@ async function collectSweep<P extends SweepPage, C extends SweepCases>(
       const runs = variant.rules
         ? variant.rules.includes(entry.rule)
         : !onlyNamed.has(entry.rule) && seen !== undefined && !seen.has(key);
+      if (!runs) continue;
       seen?.add(key);
-      if (runs) await runRule(visit, variant, entry);
+      await runRule(visit, variant, entry);
     }
   };
   try {
