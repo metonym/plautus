@@ -137,7 +137,7 @@ export function summarizeFrames(
   } else {
     medianValue = sorted[Math.floor(n / 2)] ?? 0;
   }
-  const p95Index = Math.floor(0.95 * (n - 1));
+  const p95Index = Math.ceil(0.95 * n) - 1;
   const p95 = sorted[p95Index] ?? 0;
   const longFrames = frames.filter((value) => value > longThreshold).length;
   const max = sorted[n - 1] ?? 0;
