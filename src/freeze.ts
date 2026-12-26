@@ -258,9 +258,10 @@ export async function freezeNetwork(
   }
 }
 
-// Page side, before the clock: keeps the real timers for settlePage,
-// seeds Math.random with mulberry32, and hides the caret. It reads
-// every global through globalThis, so a test can run it on a stand-in.
+// Page side, before the clock: keeps the real timers for settlePage
+// and the perf samplers, seeds Math.random with mulberry32, and hides
+// the caret. It reads every global through globalThis, so a test can
+// run it on a stand-in.
 function freezeInPage(arg: FreezeScriptArg): void {
   if (Reflect.get(globalThis, "__plautusTimers") === undefined) {
     Reflect.set(globalThis, "__plautusTimers", {
@@ -269,6 +270,7 @@ function freezeInPage(arg: FreezeScriptArg): void {
         typeof globalThis.requestAnimationFrame === "function"
           ? globalThis.requestAnimationFrame.bind(globalThis)
           : undefined,
+      now: globalThis.performance.now.bind(globalThis.performance),
     });
   }
   const imul = globalThis.Math.imul;

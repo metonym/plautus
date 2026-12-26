@@ -209,6 +209,88 @@ function isNumericArray(value: unknown): value is readonly number[] {
   );
 }
 
+interface SampleRequest {
+  readonly kind: "frames" | "scroll" | "latency";
+  // Milliseconds, or for `latency` the number of samples.
+  readonly amount: number;
+}
+
+// Runs in the page, so it is self-contained. A frozen page's clock
+// holds requestAnimationFrame and performance.now, so it samples on
+// the ones freeze kept.
+async function sampleInPage(request: SampleRequest): Promise<number[]> {
+  const { kind, amount } = request;
+  const kept: unknown = Reflect.get(window, "__plautusTimers");
+  const keep = (name: string): unknown =>
+    typeof kept === "object" && kept !== null
+      ? Reflect.get(kept, name)
+      : undefined;
+  const keptFrame = keep("requestAnimationFrame");
+  const keptNow = keep("now");
+  const now = (): number => {
+    const read: unknown =
+      typeof keptNow === "function"
+        ? Reflect.apply(keptNow, undefined, [])
+        : undefined;
+    return typeof read === "number" ? read : performance.now();
+  };
+  const frame = (): Promise<void> =>
+    new Promise((resolve) => {
+      const done = (): void => resolve();
+      if (typeof keptFrame === "function") {
+        Reflect.apply(keptFrame, undefined, [done]);
+      } else {
+        requestAnimationFrame(done);
+      }
+    });
+  const deltas: number[] = [];
+
+  if (kind === "frames") {
+    const start = now();
+    let last = start;
+    do {
+      await frame();
+      const at = now();
+      deltas.push(at - last);
+      last = at;
+    } while (last - start < amount);
+    return deltas;
+  }
+
+  if (kind === "scroll") {
+    const doc = document.documentElement;
+    const maxScroll = Math.max(0, doc.scrollHeight - window.innerHeight);
+    const totalSteps = Math.max(6, Math.floor(amount / 33));
+    for (let i = 0; i < totalSteps; i++) {
+      const target = (i + 1) * (maxScroll / totalSteps);
+      const t0 = now();
+      window.scrollTo(0, target);
+      await frame();
+      await frame();
+      deltas.push(now() - t0);
+    }
+    window.scrollTo(0, 0);
+    return deltas;
+  }
+
+  const el = document.createElement("div");
+  el.style.position = "absolute";
+  el.style.left = "0px";
+  el.style.width = "10px";
+  el.style.height = "10px";
+  el.style.background = "rgb(200,200,200)";
+  document.body.appendChild(el);
+  for (let i = 0; i < amount; i++) {
+    const t0 = now();
+    el.style.transform = `translateX(${i % 2 === 0 ? "10px" : "0px"})`;
+    await frame();
+    await frame();
+    deltas.push(now() - t0);
+  }
+  el.remove();
+  return deltas;
+}
+
 /**
  * Samples requestAnimationFrame deltas in the page for
  * `durationMs` and returns them in milliseconds. The first
@@ -220,25 +302,7 @@ export async function sampleFrames(
   options: SampleOptions = {},
 ): Promise<number[]> {
   const durationMs = options.durationMs ?? PERF_DEFAULT_DURATION_MS;
-  return page.evaluate(async (duration: number): Promise<number[]> => {
-    const deltas: number[] = [];
-    const start = performance.now();
-    let last = start;
-    await new Promise<void>((resolve) => {
-      function tick(): void {
-        const now = performance.now();
-        deltas.push(now - last);
-        last = now;
-        if (performance.now() - start < duration) {
-          requestAnimationFrame(tick);
-        } else {
-          resolve();
-        }
-      }
-      requestAnimationFrame(tick);
-    });
-    return deltas;
-  }, durationMs);
+  return page.evaluate(sampleInPage, { kind: "frames", amount: durationMs });
 }
 
 /**
@@ -253,25 +317,7 @@ export async function sampleScrollFrames(
   options: ScrollSampleOptions = {},
 ): Promise<number[]> {
   const durationMs = options.durationMs ?? PERF_DEFAULT_DURATION_MS;
-  return page.evaluate(async (duration: number): Promise<number[]> => {
-    const doc = document.documentElement;
-    const maxScroll = Math.max(0, doc.scrollHeight - window.innerHeight);
-    const totalSteps = Math.max(6, Math.floor(duration / 33));
-    const deltas: number[] = [];
-    for (let i = 0; i < totalSteps; i++) {
-      const target = (i + 1) * (maxScroll / totalSteps);
-      const t0 = performance.now();
-      window.scrollTo(0, target);
-      await new Promise<void>((resolve) => {
-        requestAnimationFrame(() => {
-          requestAnimationFrame(() => resolve());
-        });
-      });
-      deltas.push(performance.now() - t0);
-    }
-    window.scrollTo(0, 0);
-    return deltas;
-  }, durationMs);
+  return page.evaluate(sampleInPage, { kind: "scroll", amount: durationMs });
 }
 
 /**
@@ -285,28 +331,7 @@ export async function sampleLatency(
   options: LatencySampleOptions = {},
 ): Promise<number[]> {
   const samples = options.samples ?? PERF_DEFAULT_SAMPLES;
-  return page.evaluate(async (count: number): Promise<number[]> => {
-    const el = document.createElement("div");
-    el.style.position = "absolute";
-    el.style.left = "0px";
-    el.style.width = "10px";
-    el.style.height = "10px";
-    el.style.background = "rgb(200,200,200)";
-    document.body.appendChild(el);
-    const latencies: number[] = [];
-    for (let i = 0; i < count; i++) {
-      const t0 = performance.now();
-      el.style.transform = `translateX(${i % 2 === 0 ? "10px" : "0px"})`;
-      await new Promise<void>((resolve) => {
-        requestAnimationFrame(() => {
-          requestAnimationFrame(() => resolve());
-        });
-      });
-      latencies.push(performance.now() - t0);
-    }
-    el.remove();
-    return latencies;
-  }, samples);
+  return page.evaluate(sampleInPage, { kind: "latency", amount: samples });
 }
 
 // Event Timing reports no entry under this, the smallest

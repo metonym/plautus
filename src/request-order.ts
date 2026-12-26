@@ -604,28 +604,36 @@ function parseSeq(value: unknown): number | undefined {
 export async function readRenderedSeq(
   page: RenderedSeqPage,
 ): Promise<number | undefined> {
+  await nextFrames(page);
   const value = await page.evaluate(
-    async (attribute: string): Promise<string | null> => {
-      await new Promise((resolve) =>
-        requestAnimationFrame(() => requestAnimationFrame(resolve)),
-      );
-      return (
-        document.querySelector(`[${attribute}]`)?.getAttribute(attribute) ??
-        null
-      );
-    },
+    (attribute: string): string | null =>
+      document.querySelector(`[${attribute}]`)?.getAttribute(attribute) ?? null,
     RENDERED_SEQ_ATTRIBUTE,
   );
   return parseSeq(value);
 }
 
+// Two frames. A frozen page's clock holds requestAnimationFrame, so it
+// waits on the one freeze kept, as settlePage does.
 async function nextFrames(page: RenderedSeqPage): Promise<void> {
-  await page.evaluate(
-    async (): Promise<void> =>
-      new Promise((resolve) =>
-        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
-      ),
-  );
+  await page.evaluate(async (): Promise<void> => {
+    const kept: unknown = Reflect.get(window, "__plautusTimers");
+    const keptFrame: unknown =
+      typeof kept === "object" && kept !== null
+        ? Reflect.get(kept, "requestAnimationFrame")
+        : undefined;
+    const frame = (): Promise<void> =>
+      new Promise((resolve) => {
+        const done = (): void => resolve();
+        if (typeof keptFrame === "function") {
+          Reflect.apply(keptFrame, undefined, [done]);
+        } else {
+          requestAnimationFrame(done);
+        }
+      });
+    await frame();
+    await frame();
+  });
 }
 
 /** What a rendered response check found. */
