@@ -3,7 +3,12 @@ import { dirname, join, relative, resolve } from "node:path";
 
 import type { PlautusConfig } from "./config.ts";
 import { PlautusError } from "./errors.ts";
-import { type AnyRuleOptions, isDefaultKey, ownKeys } from "./rules-page.ts";
+import {
+  type AnyRuleOptions,
+  isDefaultKey,
+  OPTION_KEYS,
+  ownKeys,
+} from "./rules-page.ts";
 import { type RuleName, RULES } from "./rules.ts";
 import { didYouMean } from "./suggest.ts";
 import { type CaseOf, casesOf } from "./sweep.ts";
@@ -25,45 +30,7 @@ const KEYS = [
   "sweeps",
   "cases",
 ];
-const RULE_KEYS = [
-  "rule",
-  "selector",
-  "edge",
-  "ink",
-  "grid",
-  "skip",
-  "vertical",
-  "states",
-  "tokensFile",
-  "colors",
-  "fontSizes",
-  "lineHeights",
-  "fontWeights",
-  "fromRoot",
-  "scale",
-  "items",
-  "ratio",
-  "min",
-  "minPx",
-  "maxLineChars",
-  "maxPx",
-  "include",
-  "maxShift",
-  "within",
-  "close",
-  "scrollLock",
-  "timeoutMs",
-  "max",
-  "ms",
-  "hidden",
-  "tolerance",
-  "unstableIds",
-  "unstableClasses",
-  "tooltips",
-  "tooltipTriggers",
-  "hoverTimeoutMs",
-  "hoverBudgetMs",
-];
+const RULE_KEYS = ["rule", "selector", "tokensFile", ...OPTION_KEYS];
 const BROWSERS = ["chromium", "webkit"] as const;
 const CLEAN_KEYS = ["ignore"];
 

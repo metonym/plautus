@@ -192,6 +192,11 @@ const DEFAULT_KEYS: readonly (keyof RuleDefaults)[] = [
   "hoverBudgetMs",
 ];
 
+export const OPTION_KEYS: readonly string[] = [
+  ...Object.values(OWN_KEYS).flat(),
+  ...DEFAULT_KEYS,
+];
+
 export function ownKeys(rule: RuleName): readonly string[] {
   return OWN_KEYS[rule];
 }
