@@ -1142,16 +1142,22 @@ function sweepOffline(): SweepAxis {
   });
 }
 
+// The glob beside the name, which drops its punctuation, so two globs
+// that share a name still count as two settings.
+interface FailAxis extends SweepAxis {
+  readonly glob: string;
+}
+
 // The requests whose URL matches `glob` answer 500 at once, as a
 // failing backend does, so the page shows its error state.
-function sweepFail(glob: string): SweepAxis {
+function sweepFail(glob: string): FailAxis {
   const token = `fail=${glob}`;
   const slug =
     glob
       .toLowerCase()
       .match(/[a-z\d]+/g)
       ?.join("-") ?? "all";
-  return sweepNetwork(token, `fail-${slug}`, "before-open", (page) =>
+  const axis = sweepNetwork(token, `fail-${slug}`, "before-open", (page) =>
     routed(page, token, urlPattern(glob), async (route) => {
       await route
         .fulfill({
@@ -1162,6 +1168,7 @@ function sweepFail(glob: string): SweepAxis {
         .catch(() => undefined);
     }),
   );
+  return { ...axis, glob };
 }
 
 interface Variant {
@@ -1417,12 +1424,15 @@ function toRule(rule: RuleName | SweepRule): SweepRule {
   return job;
 }
 
+const settingOf = (axis: SweepAxis | FailAxis): string =>
+  "glob" in axis ? axis.glob : axis.name;
+
 // The settings a variant makes that can change `rule`. A variant whose
 // settings match one that already ran the rule would find the same.
 function signature(variant: Variant, rule: RuleName): string {
   return variant.axes
     .filter((axis) => axis.rules.includes(rule))
-    .map((axis) => `${axis.axis}=${axis.name}`)
+    .map((axis) => `${axis.axis}=${settingOf(axis)}`)
     .sort()
     .join(" ");
 }
