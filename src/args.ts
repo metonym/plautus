@@ -114,6 +114,15 @@ function parseBoolean(
   );
 }
 
+// The argument after a flag, unless it's a flag too, so `--rule --help`
+// is a missing value and still help.
+function valueAfter(argv: readonly string[], i: number): string | undefined {
+  const next = argv[i + 1];
+  if (next === undefined || next.startsWith("--") || SHORT.has(next))
+    return undefined;
+  return next;
+}
+
 // Flags in any position, as `--flag value` or `--flag=value`. `-h` and
 // `--help` win over every other problem, so help is never out of reach.
 export function parseArgs(argv: readonly string[]): Args {
@@ -151,12 +160,9 @@ export function parseArgs(argv: readonly string[]): Args {
       );
       continue;
     }
-    const value = eq === -1 ? argv[++i] : arg.slice(eq + 1);
-    if (
-      value === undefined ||
-      value === "" ||
-      (eq === -1 && value.startsWith("--"))
-    ) {
+    const value = eq === -1 ? valueAfter(argv, i) : arg.slice(eq + 1);
+    if (eq === -1 && value !== undefined) i++;
+    if (value === undefined || value === "") {
       problems.push(`--${name} needs a value`);
       continue;
     }
