@@ -101,17 +101,10 @@ function usage(command: Command | undefined, message: string): PlautusError {
   );
 }
 
-function parseBoolean(
-  command: Command | undefined,
-  flag: string,
-  value: string,
-): boolean {
+function parseBoolean(value: string): boolean | undefined {
   if (value === "true" || value === "1") return true;
   if (value === "false" || value === "0") return false;
-  throw usage(
-    command,
-    `--${flag} takes true or false, not ${JSON.stringify(value)}`,
-  );
+  return undefined;
 }
 
 // The argument after a flag, unless it's a flag too, so `--rule --help`
@@ -154,10 +147,13 @@ export function parseArgs(argv: readonly string[]): Args {
       continue;
     }
     if (spec.type === "boolean") {
-      booleans.set(
-        name,
-        eq === -1 ? true : parseBoolean(command, name, arg.slice(eq + 1)),
-      );
+      const text = arg.slice(eq + 1);
+      const on = eq === -1 ? true : parseBoolean(text);
+      if (on !== undefined) booleans.set(name, on);
+      else
+        problems.push(
+          `--${name} takes true or false, not ${JSON.stringify(text)}`,
+        );
       continue;
     }
     const value = eq === -1 ? valueAfter(argv, i) : arg.slice(eq + 1);
