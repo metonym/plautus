@@ -1240,6 +1240,13 @@ function framesResult(
       footer: "check that the sampler ran",
     });
   }
+  const { mean, median, p95 } = report.stats;
+  if ([mean, median, p95].some(Number.isNaN)) {
+    return perfFailure(state, kind, hint, report, report.budget, {
+      verdict: `The ${FRAMES_WORDS[kind].row} hold NaN, not a time`,
+      footer: "check what the sampler subtracted",
+    });
+  }
   return {
     pass: report.pass,
     name: kind,
