@@ -2495,8 +2495,9 @@ function toHold(
   const hint = this.utils.matcherHint(name, "received", callOf(args), {
     isNot: this.isNot,
   });
+  // `.not` turns a pass into a failure, so this reports one there.
   const fail = (failure: Failure): MatcherReturnType => ({
-    pass: false,
+    pass: this.isNot,
     name,
     actual: received,
     message: () => failureMessage(hint, failure),

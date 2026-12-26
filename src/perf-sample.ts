@@ -1123,6 +1123,7 @@ function unmeasuredFailure(paint: Paint, report: InteractionReport): Failure {
 }
 
 function interactionLatency(
+  state: ExpectMatcherState,
   report: InteractionReport,
   budget: PerfBudget,
   hint: string,
@@ -1132,7 +1133,7 @@ function interactionLatency(
   );
   if (missing || report.count === 0) {
     return {
-      pass: false,
+      pass: state.isNot,
       name: "toLatency",
       actual: report,
       expected: budget,
@@ -1245,7 +1246,9 @@ function framesResult(
   };
 }
 
+// `.not` turns a pass into a failure, so it reports one there.
 function perfFailure(
+  state: ExpectMatcherState,
   kind: FramesKind,
   hint: string,
   received: unknown,
@@ -1253,7 +1256,7 @@ function perfFailure(
   failure: Failure,
 ): MatcherReturnType {
   return {
-    pass: false,
+    pass: state.isNot,
     name: kind,
     actual: received,
     expected: budget,
@@ -1264,6 +1267,7 @@ function perfFailure(
 // A page that throws mid-sample still fails as a message, since a
 // rejected matcher would print a stack instead of the reason.
 function samplerFailure(
+  state: ExpectMatcherState,
   kind: FramesKind,
   hint: string,
   received: unknown,
@@ -1271,7 +1275,7 @@ function samplerFailure(
   error: unknown,
 ): MatcherReturnType {
   const reason = error instanceof Error ? error.message : String(error);
-  return perfFailure(kind, hint, received, budget, {
+  return perfFailure(state, kind, hint, received, budget, {
     verdict:
       kind === "toLatency"
         ? "Couldn't sample latency"
@@ -1293,7 +1297,7 @@ function toLatency(
   });
   const b: PerfBudget = budget ?? DEFAULT_BUDGET;
   if (isInteractionReport(received)) {
-    return interactionLatency(received, b, hint);
+    return interactionLatency(this, received, b, hint);
   }
   if (isNumericArray(received)) {
     return framesResult("toLatency", statsFor(received, b), hint);
@@ -1305,10 +1309,10 @@ function toLatency(
     return sampleLatency(received, {}).then(
       (frames) => framesResult("toLatency", statsFor(frames, b), hint),
       (error: unknown) =>
-        samplerFailure("toLatency", hint, received, budget, error),
+        samplerFailure(this, "toLatency", hint, received, budget, error),
     );
   }
-  return perfFailure("toLatency", hint, received, budget, {
+  return perfFailure(this, "toLatency", hint, received, budget, {
     verdict:
       "Received isn't a page, samples, a perf summary, or an interaction report",
     footer: "expect(await sampleInteractions(page, steps)).toLatency()",
@@ -1334,10 +1338,10 @@ function toScrollFrames(
     return sampleScrollFrames(received, {}).then(
       (frames) => framesResult("toScrollFrames", statsFor(frames, b), hint),
       (error: unknown) =>
-        samplerFailure("toScrollFrames", hint, received, budget, error),
+        samplerFailure(this, "toScrollFrames", hint, received, budget, error),
     );
   }
-  return perfFailure("toScrollFrames", hint, received, budget, {
+  return perfFailure(this, "toScrollFrames", hint, received, budget, {
     verdict: "Received isn't a page, frame samples, or a perf summary",
     footer: "expect(page).toScrollFrames({ maxP95: 60 })",
   });

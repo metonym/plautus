@@ -938,7 +938,7 @@ function toRenderLatestResponse(
     { isNot: this.isNot },
   );
   const usage = (verdict: string): MatcherReturnType =>
-    usageFailure("toRenderLatestResponse", hint, received, responses, {
+    usageFailure(this, "toRenderLatestResponse", hint, received, responses, {
       verdict,
       footer:
         "pass startResponseOrder(page), its log, its entries, or the seqs",
@@ -1075,8 +1075,10 @@ function reportMessage(
 }
 
 // A matcher handed something it can't read fails with one verdict and
-// the call that works, never a stack of what it tried.
+// the call that works, never a stack of what it tried. `.not` turns a
+// pass into a failure, so it reports one there.
 function usageFailure(
+  state: ExpectMatcherState,
   name: "toRequestInOrder" | "toRenderLatestResponse",
   hint: string,
   received: unknown,
@@ -1084,7 +1086,7 @@ function usageFailure(
   failure: Failure,
 ): MatcherReturnType {
   return {
-    pass: false,
+    pass: state.isNot,
     name,
     actual: received,
     expected,
@@ -1107,7 +1109,7 @@ function toRequestInOrder(
     { isNot: this.isNot },
   );
   if (!Array.isArray(expected)) {
-    return usageFailure("toRequestInOrder", hint, received, expected, {
+    return usageFailure(this, "toRequestInOrder", hint, received, expected, {
       verdict: "Expected order isn't paths or seqs",
       footer: REQUEST_USAGE,
     });
@@ -1117,7 +1119,7 @@ function toRequestInOrder(
     ? received
     : urlsFromReceived(received);
   if (actualUrls === undefined) {
-    return usageFailure("toRequestInOrder", hint, received, expected, {
+    return usageFailure(this, "toRequestInOrder", hint, received, expected, {
       verdict: "Received isn't a request log, its entries, or URLs",
       footer: REQUEST_USAGE,
     });
@@ -1127,7 +1129,7 @@ function toRequestInOrder(
     report = compareRequestOrder(actualUrls, expected, options ?? {});
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
-    return usageFailure("toRequestInOrder", hint, received, expected, {
+    return usageFailure(this, "toRequestInOrder", hint, received, expected, {
       verdict: "Couldn't compare the request order",
       body: [`  ${reason.replace(/^plautus: /, "")}`],
     });

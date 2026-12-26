@@ -483,7 +483,8 @@ function toBeClean(
   const state = stateOf(received);
   if (!isWatch(received) || state === undefined) {
     return {
-      pass: false,
+      // `.not` turns a pass into a failure, so this reports one there.
+      pass: this.isNot,
       name,
       actual: received,
       message: () =>

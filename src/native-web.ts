@@ -283,8 +283,9 @@ async function matchNative(
   const hint = this.utils.matcherHint("toMatchNative", "page", "row", {
     isNot: this.isNot,
   });
+  // `.not` turns a pass into a failure, so this reports one there.
   const failure = (failed: Failure): MatcherReturnType => ({
-    pass: false,
+    pass: this.isNot,
     name: "toMatchNative",
     actual: received,
     expected: row,
