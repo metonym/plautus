@@ -307,7 +307,7 @@ const BUILT_IN: ResolvedDefaults = {
 };
 
 // The suite's defaults: one object a setup file sets once, so every
-// `toHold`, `audit` and `sweepRules` read the same.
+// `toHold`, `audit` and `sweep` read the same.
 const suite: { defaults: ResolvedDefaults } = { defaults: BUILT_IN };
 
 function resolve(base: ResolvedDefaults, over: RuleDefaults): ResolvedDefaults {

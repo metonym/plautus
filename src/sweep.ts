@@ -1644,7 +1644,7 @@ async function collectSweep<P extends SweepPage, C extends SweepCases>(
       rule: entry.rule,
       options: { ...defaults, ...entry.options },
     };
-    // invariant: sweepRules checked each entry's keys against its rule,
+    // invariant: collectSweep checked each entry's keys against its rule,
     // and the defaults are keys every rule reads.
     if (!isRuleJob(job)) throw new Error(`plautus: ${entry.rule}: bad options`);
     const findings = await audit(
@@ -1760,7 +1760,7 @@ function sweepMessage(
       : "",
     stale.length > 0 ? `${count(stale.length)} no longer found` : "",
   ].filter(Boolean);
-  return failureMessage(`sweepRules(${JSON.stringify(name)})`, {
+  return failureMessage(`sweep(${JSON.stringify(name)})`, {
     verdict: parts.join(", "),
     body: shown,
     footer: [
