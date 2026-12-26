@@ -2085,7 +2085,9 @@ export async function measureRules(
       document.defaultView?.matchMedia("(prefers-reduced-motion: reduce)")
         .matches ?? false;
     if (!reduced) return { checked, problems, summary: "elements", hover: [] };
-    const seen = new Set<Element>();
+    // Every element, not only the animated ones, since a page whose
+    // stylesheet turns them all off is what the rule asks for.
+    checked = new Set(roots.flatMap((root) => all(root)).filter(visible)).size;
     const named = new Set<Element>();
     const isEl = (value: unknown): value is Element =>
       typeof value === "object" &&
@@ -2097,8 +2099,6 @@ export async function measureRules(
       if (!isEl(target) || !visible(target)) continue;
       if (!roots.some((root) => root === target || root.contains(target)))
         continue;
-      if (!seen.has(target)) checked++;
-      seen.add(target);
       if (animation.playState !== "running" || named.has(target)) continue;
       named.add(target);
       const rawName: unknown = Reflect.get(animation, "animationName");
