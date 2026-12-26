@@ -175,7 +175,12 @@ export function parseArgs(argv: readonly string[]): Args {
 
   const help = booleans.get("help") === true;
   const version = booleans.get("version") === true;
-  if (help || version) return { ...EMPTY, command, help, version };
+  const color = booleans.get("color")
+    ? true
+    : booleans.get("no-color")
+      ? false
+      : undefined;
+  if (help || version) return { ...EMPTY, command, help, version, color };
   if (problems.length > 0) throw usage(command, problems.join("; "));
 
   const first = positionals[0];
@@ -274,12 +279,7 @@ export function parseArgs(argv: readonly string[]): Args {
   if (problems.length > 0) throw usage(command, problems.join("; "));
 
   return {
-    color:
-      booleans.get("color") === true
-        ? true
-        : booleans.get("no-color") === true
-          ? false
-          : undefined,
+    color,
     command,
     help,
     version,
