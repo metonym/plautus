@@ -1322,7 +1322,7 @@ export async function measureRules(
         .join("")}`;
     const backdrop = (el: Element): Color | null => {
       const layers: Color[] = [];
-      for (let node: Element | null = el; node; node = node.parentElement) {
+      for (let node: Element | null = el; node; node = up(node)) {
         const s = style(node);
         if (s.backgroundImage !== "none") return null;
         const layer = parse(s.backgroundColor);
