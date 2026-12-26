@@ -196,6 +196,7 @@ interface PngParts {
   readonly height: number;
   readonly colorType: number;
   readonly palette: Uint8Array | undefined;
+  readonly transparency: Uint8Array | undefined;
   readonly stream: Uint8Array<ArrayBuffer>;
 }
 
@@ -215,6 +216,7 @@ function readParts(png: Uint8Array): PngParts {
   let height = 0;
   let colorType = 0;
   let palette: Uint8Array | undefined;
+  let transparency: Uint8Array | undefined;
   const idat: Uint8Array[] = [];
   let seenIend = false;
   while (offset + 8 <= png.length) {
@@ -237,6 +239,8 @@ function readParts(png: Uint8Array): PngParts {
       if (interlace !== 0) throw new Error("plautus: interlaced PNG");
     } else if (name === "PLTE") {
       palette = png.subarray(dataStart, dataEnd);
+    } else if (name === "tRNS") {
+      transparency = png.subarray(dataStart, dataEnd);
     } else if (name === "IDAT") {
       idat.push(png.subarray(dataStart, dataEnd));
     } else if (name === "IEND") {
@@ -251,7 +255,7 @@ function readParts(png: Uint8Array): PngParts {
   // copied first.
   const only = idat.length === 1 ? idat[0] : undefined;
   const stream = ownsArrayBuffer(only) ? only : concatBytes(idat);
-  return { width, height, colorType, palette, stream };
+  return { width, height, colorType, palette, transparency, stream };
 }
 
 /** Unfilters `height` rows of `rowBytes` from `raw` into `out`. */
@@ -350,7 +354,8 @@ function inflate(stream: Uint8Array<ArrayBuffer>): Uint8Array {
 }
 
 function decodeWith(png: Uint8Array, unfilter: Unfilter): DecodedImage {
-  const { width, height, colorType, palette, stream } = readParts(png);
+  const { width, height, colorType, palette, transparency, stream } =
+    readParts(png);
   const channels = channelsFor(colorType);
   const bytesPerRow = width * channels;
   const raw = inflate(stream);
@@ -368,7 +373,7 @@ function decodeWith(png: Uint8Array, unfilter: Unfilter): DecodedImage {
     rgba:
       colorType === 6
         ? unfiltered
-        : toRgba(unfiltered, width * height, colorType, palette),
+        : toRgba(unfiltered, width * height, colorType, palette, transparency),
   };
 }
 
@@ -405,6 +410,7 @@ function toRgba(
   pixels: number,
   colorType: number,
   palette: Uint8Array | undefined,
+  transparency: Uint8Array | undefined,
 ): Uint8Array {
   const rgba = new Uint8Array(pixels * 4);
   if (colorType === 2) {
@@ -433,11 +439,23 @@ function toRgba(
   } else if (colorType === 3) {
     if (!palette) throw new Error("plautus: palette PNG without PLTE");
     for (let i = 0, d = 0; i < pixels; i++, d += 4) {
-      const index = (bytes[i] ?? 0) * 3;
+      const entry = bytes[i] ?? 0;
+      const index = entry * 3;
       rgba[d] = palette[index] ?? 0;
       rgba[d + 1] = palette[index + 1] ?? 0;
       rgba[d + 2] = palette[index + 2] ?? 0;
-      rgba[d + 3] = 255;
+      rgba[d + 3] = transparency?.[entry] ?? 255;
+    }
+  }
+  // spec: for gray and RGB, tRNS names the one color that is clear, each
+  // sample in 2 bytes, of which 8-bit samples use the low one.
+  if (transparency && (colorType === 0 || colorType === 2)) {
+    const at = (channel: number): number | undefined =>
+      transparency[(colorType === 0 ? 0 : channel * 2) + 1];
+    const [r, g, b] = [at(0), at(1), at(2)];
+    for (let d = 0; d < rgba.length; d += 4) {
+      if (rgba[d] === r && rgba[d + 1] === g && rgba[d + 2] === b)
+        rgba[d + 3] = 0;
     }
   }
   return rgba;
