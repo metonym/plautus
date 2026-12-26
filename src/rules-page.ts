@@ -2086,6 +2086,7 @@ export async function measureRules(
         .matches ?? false;
     if (!reduced) return { checked, problems, summary: "elements", hover: [] };
     const seen = new Set<Element>();
+    const named = new Set<Element>();
     const isEl = (value: unknown): value is Element =>
       typeof value === "object" &&
       value !== null &&
@@ -2093,13 +2094,13 @@ export async function measureRules(
     for (const animation of document.getAnimations()) {
       const effect = animation.effect;
       const target = effect && "target" in effect ? effect.target : null;
-      if (!isEl(target) || seen.has(target)) continue;
-      seen.add(target);
-      if (!visible(target)) continue;
+      if (!isEl(target) || !visible(target)) continue;
       if (!roots.some((root) => root === target || root.contains(target)))
         continue;
-      checked++;
-      if (animation.playState !== "running") continue;
+      if (!seen.has(target)) checked++;
+      seen.add(target);
+      if (animation.playState !== "running" || named.has(target)) continue;
+      named.add(target);
       const rawName: unknown = Reflect.get(animation, "animationName");
       const name =
         typeof rawName === "string" && rawName !== "" ? rawName : "transition";
