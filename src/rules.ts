@@ -785,8 +785,8 @@ function request(
       ? {}
       : { timeoutMs: options.timeoutMs }),
     hidden: settings.hidden.join(", "),
-    unstableIds: settings.unstableIds?.source ?? "",
-    unstableClasses: settings.unstableClasses?.source ?? "",
+    unstableIds: String(settings.unstableIds ?? ""),
+    unstableClasses: String(settings.unstableClasses ?? ""),
     tooltipTriggers: settings.tooltipTriggers,
   };
 }

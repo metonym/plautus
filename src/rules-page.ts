@@ -298,7 +298,7 @@ export interface RuleTokens {
 }
 
 // What the node side asks for: plain data, since it crosses into the
-// page. The pattern options travel as RegExp sources.
+// page. The pattern options travel as RegExp literals.
 export interface RuleRequest {
   readonly rule: RuleName;
   readonly tolerance: number;
@@ -525,10 +525,24 @@ export async function measureRules(
   const LINE_SLACK = 1;
   const SIDES = ["top", "right", "bottom", "left"] as const;
   const px = (n: number): string => `${Math.round(n * 100) / 100}px`;
-  let unstableId =
-    request.unstableIds === "" ? null : new RegExp(request.unstableIds);
-  let unstableClass =
-    request.unstableClasses === "" ? null : new RegExp(request.unstableClasses);
+  const patterns = new Map<string, RegExp | null>();
+  const pattern = (literal: string): RegExp | null => {
+    let compiled = patterns.get(literal);
+    if (compiled === undefined) {
+      const end = literal.lastIndexOf("/");
+      compiled =
+        literal === ""
+          ? null
+          : new RegExp(literal.slice(1, end), literal.slice(end + 1));
+      patterns.set(literal, compiled);
+    }
+    return compiled;
+  };
+  // `search` ignores `lastIndex`, so a `g` flag can't skip a match.
+  const matches = (text: string, by: RegExp | null): boolean =>
+    by !== null && text.search(by) !== -1;
+  let unstableId = pattern(request.unstableIds);
+  let unstableClass = pattern(request.unstableClasses);
 
   // A frozen page's clock holds requestAnimationFrame and
   // performance.now, so a step waits on the ones freeze kept.
@@ -622,7 +636,7 @@ export async function measureRules(
       const testId = node.getAttribute("data-testid");
       const suffix = crossedShadow ? "::shadow" : "";
       crossedShadow = false;
-      if (node.id && !unstableId?.test(node.id)) {
+      if (node.id && !matches(node.id, unstableId)) {
         steps.unshift(`${tag}#${CSS.escape(node.id)}${suffix}`);
         break;
       }
@@ -631,7 +645,7 @@ export async function measureRules(
         break;
       }
       const classes = [...node.classList]
-        .filter((c) => !unstableClass?.test(c))
+        .filter((c) => !matches(c, unstableClass))
         .slice(0, 2);
       let step = tag + classes.map((c) => `.${CSS.escape(c)}`).join("");
       const parent: Element | null = node.parentElement;
@@ -4291,15 +4305,6 @@ export async function measureRules(
   };
 
   if (!request.jobs) return runResting(request.rule);
-  const patterns = new Map<string, RegExp | null>();
-  const pattern = (source: string): RegExp | null => {
-    let compiled = patterns.get(source);
-    if (compiled === undefined) {
-      compiled = source === "" ? null : new RegExp(source);
-      patterns.set(source, compiled);
-    }
-    return compiled;
-  };
   let checked = 0;
   let summary = "";
   const problems: RuleProblem[] = [];
