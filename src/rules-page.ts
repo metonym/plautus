@@ -530,6 +530,27 @@ export async function measureRules(
   let unstableClass =
     request.unstableClasses === "" ? null : new RegExp(request.unstableClasses);
 
+  // A frozen page's clock holds requestAnimationFrame and
+  // performance.now, so a step waits on the ones freeze kept.
+  const kept: unknown = Reflect.get(window, "__plautusTimers");
+  const keep = (name: string): unknown =>
+    typeof kept === "object" && kept !== null
+      ? Reflect.get(kept, name)
+      : undefined;
+  const nextFrame = (): Promise<void> =>
+    new Promise((done) => {
+      const next = (): void => done();
+      const frame = keep("requestAnimationFrame");
+      if (typeof frame === "function") Reflect.apply(frame, undefined, [next]);
+      else requestAnimationFrame(next);
+    });
+  const realNow = (): number => {
+    const now = keep("now");
+    const read: unknown =
+      typeof now === "function" ? Reflect.apply(now, undefined, []) : undefined;
+    return typeof read === "number" ? read : performance.now();
+  };
+
   // The composed tree: an open shadow root's host, and a frame's
   // element, are parents too. Closed shadow roots and cross-origin
   // frames stay unreachable, and rules skip what they can't reach.
@@ -1913,25 +1934,18 @@ export async function measureRules(
       entries.push(...list.getEntries());
     });
     observer.observe({ type: "layout-shift", buffered: true });
-    // A frozen page's clock holds requestAnimationFrame, so a frame
-    // waits on the one freeze kept, and on a timer when frames stop.
-    const kept: unknown = Reflect.get(window, "__plautusTimers");
-    const keep = (name: string): unknown =>
-      typeof kept === "object" && kept !== null
-        ? Reflect.get(kept, name)
-        : undefined;
-    const keptFrame = keep("requestAnimationFrame");
+    // Raced with a timer, since a page's frames can stop.
     const keptTimeout = keep("setTimeout");
     const tick = (): Promise<void> =>
-      new Promise((done) => {
-        const next = (): void => done();
-        if (typeof keptFrame === "function")
-          Reflect.apply(keptFrame, undefined, [next]);
-        else requestAnimationFrame(next);
-        if (typeof keptTimeout === "function")
-          Reflect.apply(keptTimeout, undefined, [next, 100]);
-        else setTimeout(next, 100);
-      });
+      Promise.race([
+        nextFrame(),
+        new Promise<void>((done) => {
+          const next = (): void => done();
+          if (typeof keptTimeout === "function")
+            Reflect.apply(keptTimeout, undefined, [next, 100]);
+          else setTimeout(next, 100);
+        }),
+      ]);
     // Two frames in a row with no new entry, so a shift the last
     // frame drew is in; a page that never stops shifting is read
     // after about 2 s of frames.
@@ -3735,8 +3749,6 @@ export async function measureRules(
     summary: "",
     hover: [],
   });
-  const nextFrame = (): Promise<number> =>
-    new Promise((done) => requestAnimationFrame(done));
   const isOpen = (el: Element): boolean =>
     el.isConnected && visible(el) && hasArea(el.getBoundingClientRect());
   const openedDialog = (): Element | null =>
@@ -3809,7 +3821,7 @@ export async function measureRules(
   // one is on top. Its Tab stops are marked 1 and up, and where focus
   // landed and the control `close` names too, so later steps find them.
   const dialogOpened = async (): Promise<RuleResult> => {
-    let deadline = performance.now() + dialogTimeoutMs;
+    let deadline = realNow() + dialogTimeoutMs;
     let dialog: Element | null;
     for (;;) {
       const found = all(document.body).filter(
@@ -3822,13 +3834,13 @@ export async function measureRules(
               !found.some((other) => other !== el && containsUp(other, el)),
           )
           .at(-1) ?? null;
-      if (dialog || performance.now() >= deadline) break;
+      if (dialog || realNow() >= deadline) break;
       await nextFrame();
     }
     if (!dialog) return { ...nothing(), dialog: dialogRead(null) };
     dialog.setAttribute(DIALOG, "open");
-    deadline = performance.now() + dialogTimeoutMs;
-    while (!dialogRead(dialog).inside && performance.now() < deadline)
+    deadline = realNow() + dialogTimeoutMs;
+    while (!dialogRead(dialog).inside && realNow() < deadline)
       await nextFrame();
     const stops = all(dialog).filter(
       (el) => tabStop(el) && !closestUp(el, "[inert]"),
@@ -3927,10 +3939,10 @@ export async function measureRules(
     const moved = (): number =>
       Math.abs(scroller.scrollTop - from.top) +
       Math.abs(scroller.scrollLeft - from.left);
-    const deadline = performance.now() + dialogTimeoutMs;
+    const deadline = realNow() + dialogTimeoutMs;
     for (
       let frame = 0;
-      frame < WHEEL_FRAMES && moved() === 0 && performance.now() < deadline;
+      frame < WHEEL_FRAMES && moved() === 0 && realNow() < deadline;
       frame++
     )
       await nextFrame();
@@ -3939,7 +3951,7 @@ export async function measureRules(
       for (;;) {
         await nextFrame();
         const now = moved();
-        if (now === last || performance.now() >= deadline) break;
+        if (now === last || realNow() >= deadline) break;
         last = now;
       }
       last = moved();
@@ -3960,17 +3972,16 @@ export async function measureRules(
   // dialog closes, so both are waited for.
   const dialogClosed = async (): Promise<RuleResult> => {
     const dialog = openedDialog();
-    let deadline = performance.now() + dialogTimeoutMs;
-    while (dialog && isOpen(dialog) && performance.now() < deadline)
-      await nextFrame();
+    let deadline = realNow() + dialogTimeoutMs;
+    while (dialog && isOpen(dialog) && realNow() < deadline) await nextFrame();
     if (dialog && isOpen(dialog))
       return { ...nothing(), dialog: dialogRead(dialog) };
     const back = (): boolean => {
       const read = dialogRead(dialog);
       return read.triggerShown ? read.onTrigger : read.focus !== null;
     };
-    deadline = performance.now() + dialogTimeoutMs;
-    while (!back() && performance.now() < deadline) await nextFrame();
+    deadline = realNow() + dialogTimeoutMs;
+    while (!back() && realNow() < deadline) await nextFrame();
     return { ...nothing(), dialog: dialogRead(dialog) };
   };
 
@@ -4190,9 +4201,8 @@ export async function measureRules(
       const rest = lookOf(other);
       other.focus({ focusVisible: true });
       // A framework sets a focused class on its next update.
-      await new Promise((done) =>
-        requestAnimationFrame(() => requestAnimationFrame(done)),
-      );
+      await nextFrame();
+      await nextFrame();
       finishTransitions();
       looks.push({ frame: lookOf(frame), rest, on: lookOf(other) });
       other.blur();
