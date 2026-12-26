@@ -84,11 +84,24 @@ const isOneOf = <T extends string>(
   value: string,
 ): value is T => options.some((option) => option === value);
 
+// The argument after a flag, unless it's a flag too, so `--rule --help`
+// is a missing value and still help.
+function valueAfter(argv: readonly string[], i: number): string | undefined {
+  const next = argv[i + 1];
+  if (next === undefined || next.startsWith("--") || SHORT.has(next))
+    return undefined;
+  return next;
+}
+
 // The command named in `argv`, if any, for an error raised before the
 // rest parses, so it can say which command it's about.
 export function commandIn(argv: readonly string[]): Command | undefined {
-  for (const arg of argv) {
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i] ?? "";
     if (isOneOf(COMMANDS, arg)) return arg;
+    const spec = arg.startsWith("--") ? FLAGS.get(arg.slice(2)) : undefined;
+    const takesValue = spec !== undefined && spec.type !== "boolean";
+    if (takesValue && valueAfter(argv, i) !== undefined) i++;
   }
   return undefined;
 }
@@ -105,15 +118,6 @@ function parseBoolean(value: string): boolean | undefined {
   if (value === "true" || value === "1") return true;
   if (value === "false" || value === "0") return false;
   return undefined;
-}
-
-// The argument after a flag, unless it's a flag too, so `--rule --help`
-// is a missing value and still help.
-function valueAfter(argv: readonly string[], i: number): string | undefined {
-  const next = argv[i + 1];
-  if (next === undefined || next.startsWith("--") || SHORT.has(next))
-    return undefined;
-  return next;
 }
 
 // Flags in any position, as `--flag value` or `--flag=value`. `-h` and
