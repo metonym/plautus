@@ -3700,10 +3700,10 @@ export async function measureRules(
     const chains = new Map<Element, readonly number[]>();
     for (const el of hidden) {
       const chain: number[] = [];
-      let parent = el.parentElement;
+      let parent = up(el);
       while (parent !== null && !isPage(parent)) {
         chain.push(markOf(parent));
-        parent = parent.parentElement;
+        parent = up(parent);
       }
       chains.set(el, chain);
     }

@@ -1024,6 +1024,46 @@ function stepOf(
 const field = (value: unknown, name: string): unknown =>
   Reflect.get(Object(value), name);
 
+// Runs in the page, so it is self-contained.
+function markedInShadow(
+  tree: Document | ShadowRoot,
+  selector: string,
+): Element | null {
+  for (const { shadowRoot } of tree.querySelectorAll("*")) {
+    const hit =
+      shadowRoot &&
+      (shadowRoot.querySelector(selector) ??
+        markedInShadow(shadowRoot, selector));
+    if (hit) return hit;
+  }
+  return null;
+}
+
+// DevTools' node for a marked element, or undefined when it's gone or
+// in a frame. `DOM.querySelector` stops at a shadow root, so the page
+// looks inside the open ones for a mark it didn't find.
+async function markedNode(
+  session: RulesCdpSession,
+  root: unknown,
+  id: number,
+): Promise<number | undefined> {
+  const selector = `[data-plautus-mark="${id}"]`;
+  const nodeOf = (found: unknown): number | undefined => {
+    const nodeId = field(found, "nodeId");
+    return typeof nodeId === "number" && nodeId !== 0 ? nodeId : undefined;
+  };
+  const light = nodeOf(
+    await session.send("DOM.querySelector", { nodeId: root, selector }),
+  );
+  if (light !== undefined) return light;
+  const evaluated = await session.send("Runtime.evaluate", {
+    expression: `(${markedInShadow.toString()})(document, ${JSON.stringify(selector)})`,
+  });
+  const objectId = field(field(evaluated, "result"), "objectId");
+  if (typeof objectId !== "string") return undefined;
+  return nodeOf(await session.send("DOM.requestNode", { objectId }));
+}
+
 // Forces each state on each element through DevTools'
 // `CSS.forcePseudoState`, which only Chromium has, and compares the
 // element's box and its siblings' to their boxes at rest.
@@ -1037,18 +1077,16 @@ async function holdStates(steps: Steps): Promise<RuleResult> {
   const session = await page.context().newCDPSession(page);
   const { marks = [] } = await stepOf(steps, "mark");
   const problems: RuleProblem[] = [];
+  let checked = 0;
   try {
     await session.send("DOM.enable");
     await session.send("CSS.enable");
     const doc = await session.send("DOM.getDocument", { depth: 0 });
     const root = field(field(doc, "root"), "nodeId");
     for (const mark of marks) {
-      const found = await session.send("DOM.querySelector", {
-        nodeId: root,
-        selector: `[data-plautus-mark="${mark.id}"]`,
-      });
-      const nodeId = field(found, "nodeId");
-      if (typeof nodeId !== "number" || nodeId === 0) continue;
+      const nodeId = await markedNode(session, root, mark.id);
+      if (nodeId === undefined) continue;
+      checked++;
       for (const state of states) {
         await session.send("CSS.forcePseudoState", {
           nodeId,
@@ -1078,7 +1116,7 @@ async function holdStates(steps: Steps): Promise<RuleResult> {
     await session.send("DOM.disable").catch(() => undefined);
     await session.detach();
   }
-  return { checked: marks.length, problems, summary: "elements", hover: [] };
+  return { checked, problems, summary: "elements", hover: [] };
 }
 
 // Forces hover on each hidden control's ancestors through DevTools,
@@ -1110,13 +1148,7 @@ async function workOnTouch(steps: Steps): Promise<RuleResult> {
     const nodeIds = new Map<number, number | undefined>();
     const nodeIdOf = async (id: number): Promise<number | undefined> => {
       if (nodeIds.has(id)) return nodeIds.get(id);
-      const found = await session.send("DOM.querySelector", {
-        nodeId: root,
-        selector: `[data-plautus-mark="${id}"]`,
-      });
-      const nodeId = field(found, "nodeId");
-      const known =
-        typeof nodeId === "number" && nodeId !== 0 ? nodeId : undefined;
+      const known = await markedNode(session, root, id);
       nodeIds.set(id, known);
       return known;
     };
