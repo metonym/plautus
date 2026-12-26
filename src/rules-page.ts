@@ -684,11 +684,13 @@ export async function measureRules(
     el.checkVisibility({ visibilityProperty: true, opacityProperty: true });
   const alpha = (color: string): number => {
     if (color === "transparent") return 0;
-    const match = /rgba?\(([^)]+)\)/.exec(color);
-    if (!match) return 1;
-    const parts = (match[1] ?? "").split(/[\s,/]+/).filter(Boolean);
-    return parts.length > 3 ? num(parts[3] ?? "1") : 1;
+    // compat: oklch() and color() hold their alpha after a slash.
+    const inner = /\(([^)]*)\)/.exec(color)?.[1] ?? "";
+    return num(inner.split("/")[1] ?? inner.split(",")[3] ?? "1");
   };
+  // compat: a computed color keeps the function it was written in.
+  const shadowColor = (layer: string): string =>
+    /[a-z]+\([^)]*\)/.exec(layer)?.[0] ?? "transparent";
   // Every element under a root in the composed tree: light
   // children, open shadow trees, same-origin frames, never a
   // closed root or a cross-origin frame.
@@ -1269,38 +1271,47 @@ export async function measureRules(
     return null;
   };
 
+  // The canvas turns any color the page paints into sRGB bytes, so
+  // oklch and color() need no parser here; a transparent one reads
+  // back alpha 0.
+  type Color = [number, number, number, number];
+  let swatch: CanvasRenderingContext2D | null = null;
+  const parsed = new Map<string, Color>();
+  const parse = (value: string): Color => {
+    const cached = parsed.get(value);
+    if (cached) return cached;
+    swatch ??= document
+      .createElement("canvas")
+      .getContext("2d", { willReadFrequently: true });
+    const ctx = swatch;
+    if (!ctx) throw new Error("plautus: no 2d context to read a color");
+    ctx.clearRect(0, 0, 1, 1);
+    ctx.fillStyle = "rgba(0, 0, 0, 0)";
+    ctx.fillStyle = value;
+    ctx.fillRect(0, 0, 1, 1);
+    const data = ctx.getImageData(0, 0, 1, 1).data;
+    let opacity = (data[3] ?? 0) / 255;
+    // The bitmap rounds alpha to 1/255 steps, so an rgba() fillStyle
+    // gives the exact one.
+    const exact = /^rgba\(.*,\s*([0-9.]+)\)$/.exec(String(ctx.fillStyle));
+    if (exact && opacity > 0) opacity = Number(exact[1]);
+    const color: Color = [data[0] ?? 0, data[1] ?? 0, data[2] ?? 0, opacity];
+    parsed.set(value, color);
+    return color;
+  };
+  // An rgb() keeps its fractions, which the canvas would round.
+  const rgbOf = (value: string): string => {
+    if (/^rgba?\(/.test(value)) return value;
+    const [r, g, b, a] = parse(value);
+    return a < 1 ? `rgba(${r}, ${g}, ${b}, ${a})` : `rgb(${r}, ${g}, ${b})`;
+  };
+
   // Text against the background a reader sees: the element's own and
   // its ancestors' background colors composited down to the first
   // opaque one, or the white canvas. A background image on the way
   // leaves the contrast unknown, which is a finding, since a pass
   // would claim what wasn't measured.
   const checkContrast = (): RuleResult => {
-    type Color = [number, number, number, number];
-    // The canvas turns any color the page paints into sRGB bytes, so
-    // oklch and color() need no parser here; a transparent one reads
-    // back alpha 0.
-    const ctx = document
-      .createElement("canvas")
-      .getContext("2d", { willReadFrequently: true });
-    if (!ctx) throw new Error("plautus: no 2d context to read a color");
-    const parsed = new Map<string, Color>();
-    const parse = (value: string): Color => {
-      const cached = parsed.get(value);
-      if (cached) return cached;
-      ctx.clearRect(0, 0, 1, 1);
-      ctx.fillStyle = "rgba(0, 0, 0, 0)";
-      ctx.fillStyle = value;
-      ctx.fillRect(0, 0, 1, 1);
-      const data = ctx.getImageData(0, 0, 1, 1).data;
-      let alpha = (data[3] ?? 0) / 255;
-      // The bitmap rounds alpha to 1/255 steps, so an rgba() fillStyle
-      // gives the exact one.
-      const exact = /^rgba\(.*,\s*([0-9.]+)\)$/.exec(String(ctx.fillStyle));
-      if (exact && alpha > 0) alpha = Number(exact[1]);
-      const color: Color = [data[0] ?? 0, data[1] ?? 0, data[2] ?? 0, alpha];
-      parsed.set(value, color);
-      return color;
-    };
     const over = (top: Color, below: Color): Color => [
       top[0] * top[3] + below[0] * (1 - top[3]),
       top[1] * top[3] + below[1] * (1 - top[3]),
@@ -2289,7 +2300,7 @@ export async function measureRules(
     };
     const shadowRing = (el: Element, s: CSSStyleDeclaration): Edge | null => {
       for (const shadow of s.boxShadow.split(/,(?![^(]*\))/)) {
-        const color = /rgba?\([^)]*\)/.exec(shadow)?.[0] ?? "transparent";
+        const color = shadowColor(shadow);
         const [x, y, blur, spread = 0] = [
           ...shadow.replace(color, "").matchAll(/-?[\d.]+px/g),
         ].map((match) => num(match[0]));
@@ -3500,12 +3511,12 @@ export async function measureRules(
   const backdropOf = (el: Element): string => {
     for (let node: Element | null = up(el); node; node = up(node)) {
       const color = style(node).backgroundColor;
-      if (alpha(color) >= 1) return color;
+      if (alpha(color) >= 1) return rgbOf(color);
     }
     const probe = document.createElement("div");
     probe.style.backgroundColor = "Canvas";
     document.body.append(probe);
-    const canvas = style(probe).backgroundColor;
+    const canvas = rgbOf(style(probe).backgroundColor);
     probe.remove();
     return canvas;
   };
@@ -3520,15 +3531,18 @@ export async function measureRules(
   // as a slider thumb's arrow turning blue does.
   const inkOf = (el: SVGElement, s: CSSStyleDeclaration): string => {
     if (!visible(el)) return "transparent";
-    const paint = /^rgba?\(/.test(s.fill) ? s.fill : s.stroke;
-    return /^rgba?\(/.test(paint) && alpha(paint) > 0 ? paint : "transparent";
+    // compat: a paint can also be `none` or a gradient's `url()`.
+    const isColor = (paint: string): boolean =>
+      /^(?!url\()[a-z]+\(/.test(paint);
+    const paint = isColor(s.fill) ? s.fill : s.stroke;
+    return isColor(paint) && alpha(paint) > 0 ? rgbOf(paint) : "transparent";
   };
   const lookOf = (el: Element, pseudo?: string): RuleLook => {
     const s = style(el, pseudo);
     // invariant: a pseudo-element paints over its element, so its
     // backdrop is the element's fill.
     const backdrop = pseudo
-      ? over(style(el).backgroundColor, backdropOf(el))
+      ? over(rgbOf(style(el).backgroundColor), backdropOf(el))
       : backdropOf(el);
     const shadows =
       s.boxShadow === "none"
@@ -3536,7 +3550,7 @@ export async function measureRules(
         : s.boxShadow
             .split(/,(?![^(]*\))/)
             .map((part) => ({
-              color: /rgba?\([^)]*\)/.exec(part)?.[0] ?? "transparent",
+              color: rgbOf(shadowColor(part)),
               inset: /\binset\b/.test(part),
             }))
             .filter((part) => alpha(part.color) > 0);
@@ -3544,7 +3558,7 @@ export async function measureRules(
       outline: {
         style: s.outlineStyle,
         width: s.outlineStyle === "none" ? 0 : num(s.outlineWidth),
-        color: s.outlineColor,
+        color: rgbOf(s.outlineColor),
         offset: num(s.outlineOffset) || 0,
       },
       shadows,
@@ -3552,9 +3566,9 @@ export async function measureRules(
         width: /none|hidden/.test(side(s, `border-${at}-style`))
           ? 0
           : num(side(s, `border-${at}-width`)),
-        color: side(s, `border-${at}-color`),
+        color: rgbOf(side(s, `border-${at}-color`)),
       })),
-      fill: over(s.backgroundColor, backdrop),
+      fill: over(rgbOf(s.backgroundColor), backdrop),
       backdrop,
       ...(el instanceof SVGElement && !pseudo ? { ink: inkOf(el, s) } : {}),
     };
