@@ -94,7 +94,7 @@ read.hash; // same hex on every run
 It pins:
 
 - **The clock.**
-  statius's `page.clock` is installed at `time`
+  statius's `page.clock` is held at `time`
   (default 2025-01-01T00:00:00Z), so `Date.now()`, `new Date()`,
   and `performance.now()` read the same on every run.
   `performance.now()` counts from the install, at 0.

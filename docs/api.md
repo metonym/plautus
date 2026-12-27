@@ -695,7 +695,7 @@ Options for `freeze`.
 | Field | Type | What it is |
 | --- | --- | --- |
 | `theme?` | `"light" \| "dark"` | Color scheme to emulate. Default `"light"`. |
-| `time?` | `number \| string \| Date` | The instant the clock is installed at. Default 2025-01-01T00:00:00Z. |
+| `time?` | `number \| string \| Date` | The instant the clock is held at. Default 2025-01-01T00:00:00Z. |
 | `seed?` | `number` | Seed for the page's `Math.random`. Default 1. |
 | `fonts?` | `readonly FreezeFont[]` | Font requests answered from local files, matched first. |
 | `baseURL?` | `string` | The page's origin. Default: the origin of the first request, which is the document the first `goto` opens. |

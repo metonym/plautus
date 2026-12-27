@@ -56,6 +56,8 @@ export interface FreezePage extends SettlePage {
     install(options?: {
       readonly time?: number | string | Date;
     }): Promise<void>;
+    /** Before 0.15.0, statius has none: its clock stands still. */
+    pauseAt?(time: number | string | Date): Promise<void>;
   };
 }
 
@@ -112,7 +114,7 @@ export interface FreezeFont {
 export interface FreezeOptions {
   /** Color scheme to emulate. Default `"light"`. */
   readonly theme?: "light" | "dark";
-  /** The instant the clock is installed at. Default 2025-01-01T00:00:00Z. */
+  /** The instant the clock is held at. Default 2025-01-01T00:00:00Z. */
   readonly time?: number | string | Date;
   /** Seed for the page's `Math.random`. Default 1. */
   readonly seed?: number;
@@ -320,14 +322,20 @@ async function freezeInitScript(
   await page.evaluate(source);
 }
 
-// Installs statius's clock at `time` (default `FREEZE_TIME`): `Date`,
+// Holds statius's clock at `time` (default `FREEZE_TIME`): `Date`,
 // `performance.now`, timers, and frames then move only when the test
-// runs the clock with `page.clock.runFor(ms)`.
+// runs the clock with `page.clock.runFor(ms)`. An installed clock flows
+// until it's paused, and pauses only at a time still ahead of it, so it
+// starts a minute early.
 async function freezeClock(
   page: FreezePage,
   options: Pick<FreezeOptions, "time"> = {},
 ): Promise<void> {
-  await page.clock.install({ time: options.time ?? FREEZE_TIME });
+  const time = new Date(options.time ?? FREEZE_TIME).getTime();
+  if (page.clock.pauseAt) {
+    await page.clock.install({ time: time - 60_000 });
+    await page.clock.pauseAt(time);
+  } else await page.clock.install({ time });
   const source = pageScript(pinPerformanceInPage, undefined);
   await page.addInitScript(source);
   await page.evaluate(source);
