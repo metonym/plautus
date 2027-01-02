@@ -1358,12 +1358,27 @@ export async function measureRules(
       for (const layer of layers.reverse()) base = over(layer, base);
       return base;
     };
+    // WCAG 1.4.3 exempts text in an inactive control. The nearest control
+    // decides, since a disabled fieldset leaves its links and its first
+    // legend's controls active.
+    const inactive = (el: Element): boolean =>
+      !!closestUp(el, "[aria-disabled=true]") ||
+      !!closestUp(
+        el,
+        "a[href], button, select, textarea, fieldset, :disabled",
+      )?.matches(":disabled");
     const problems: RuleProblem[] = [];
     let checked = 0;
+    let exempt = 0;
     for (const el of roots.flatMap((root) => all(root))) {
       if (el.closest("svg") || skipped(el)) continue;
       const own = union(ownLines(el));
       if (!own || !hasArea(inView(own, el))) continue;
+      const labeled = el.closest("label")?.control;
+      if (inactive(el) || (labeled && inactive(labeled))) {
+        exempt++;
+        continue;
+      }
       checked++;
       const s = style(el);
       const size = num(s.fontSize);
@@ -1398,7 +1413,14 @@ export async function measureRules(
           ),
         );
     }
-    return { checked, problems, summary: "text elements", hover: [] };
+    return {
+      checked,
+      problems,
+      summary: exempt
+        ? `text elements (${exempt} disabled skipped)`
+        : "text elements",
+      hover: [],
+    };
   };
 
   // Numbers that line up in a column or change in place: a table cell
